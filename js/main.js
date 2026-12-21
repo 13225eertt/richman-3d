@@ -1,7 +1,9 @@
 /** Solo loop, online rooms, and 3D board wiring. */
 
-import { CHARACTERS, CARDS } from "./data.js";
-import { aiDevelop, decide, pickCard } from "./ai.js";
+import { CHARACTERS, CARDS, TILES } from "./data.js";
+import { cutoutFile } from "./chroma.js";
+import { aiDevelop, chooseDice, decide, pickCard } from "./ai.js";
+import * as audio from "./audio.js";
 import {
   applyDecision,
   canEnd,
@@ -14,6 +16,7 @@ import {
   listTargets,
   manageAsset,
   rollAndMove,
+  setDicePick,
   settleLanding,
   startTurn,
   upgradeOwned,
@@ -27,8 +30,10 @@ const SAVE_KEY = "dushi-dafuweng-v1";
 const PREF_KEY = "dushi-dafuweng-prefs";
 const NET_KEY = "dushi-dafuweng-net";
 
-const setup = { human: 0, opponents: 2, days: 20, dice: 2 };
+const setup = { human: 0, opponents: 2, days: 20, dice: 1, useCustom: false, customSprite: "" };
 const session = { autoplay: false, fast: false, sound: true, online: false, you: 0 };
+let lastSfxKey = "";
+let lastTurnKey = "";
 let state = null;
 let generation = 0;
 let decisionWait = null;
@@ -61,6 +66,11 @@ function ensureScene() {
       }
       targetWait(index);
     },
+    onSfx: (name) => audio.play(name),
+    onEngine: (kind) => {
+      if (kind) audio.startEngine(kind);
+      else audio.stopEngine();
+    },
   });
   ui.setScenePick((indices) => scene.setPick(indices));
   return scene;
@@ -74,10 +84,57 @@ function loadPrefs() {
   } catch {
     /* ignore */
   }
+  session.sound = !audio.isMuted();
   ui.setMuted(!session.sound);
 }
 function savePrefs() {
   localStorage.setItem(PREF_KEY, JSON.stringify({ fast: session.fast, sound: session.sound }));
+  audio.setMuted(!session.sound);
+}
+function toggleSound() {
+  session.sound = !session.sound;
+  audio.setMuted(!session.sound);
+  ui.setMuted(!session.sound);
+  savePrefs();
+  paint();
+}
+function sfxForPending(state) {
+  if (!state) return;
+  const turnKey = `${state.day}:${state.current}:${state.beganTurn ? 1 : 0}`;
+  if (state.beganTurn && turnKey !== lastTurnKey) {
+    lastTurnKey = turnKey;
+    audio.play("turn");
+  }
+  const top = state.log[0]?.text || "";
+  if (/召唤出/.test(top) && lastSfxKey !== top) {
+    lastSfxKey = top;
+    audio.play("summon");
+  }
+  if (/附身/.test(top) && lastSfxKey !== top) {
+    lastSfxKey = top;
+    audio.play(/穷神|衰神|糊涂神/.test(top) ? "spiritBad" : "spiritGood");
+  }
+  if (state.over) {
+    if (lastSfxKey !== "over") {
+      lastSfxKey = "over";
+      audio.play("win");
+    }
+    return;
+  }
+  const p = state.pending;
+  const key = p ? `${p.type}:${p.fateId || p.newsId || p.tile || ""}:${state.current}` : "";
+  if (!p || key === lastSfxKey) return;
+  lastSfxKey = key;
+  if (p.type === "buy" || p.type === "upgrade") audio.play(p.type === "buy" ? "buy" : "build");
+  else if (p.type === "toll" || p.type === "tax") audio.play("toll");
+  else if (p.type === "bank" || p.type === "stock") audio.play("bank");
+  else if (p.type === "lottery" || p.type === "lotteryResult") audio.play("lottery");
+  else if (p.type === "fate" || p.type === "news") audio.play("news");
+  else if (p.type === "detain" || p.whereKey === "hospital" || p.whereKey === "jail") audio.play("siren");
+  else if (p.type === "info" && /医院|监狱/.test(p.title || "")) audio.play("siren");
+  else if (p.type === "info" && p.tone === "bad" && /破产/.test(p.title || "")) audio.play("bankrupt");
+  const tile = TILES[state.players[state.current]?.pos];
+  if (p.type === "info" && tile && (tile.kind === "hospital" || tile.kind === "jail")) audio.play("siren");
 }
 function saveGame() {
   if (!state || session.online) return;
@@ -98,6 +155,13 @@ function loadGame() {
     data.ending = false;
     data.toast = "";
     data.lastMove = null;
+    for (const p of data.players) {
+      if (!p.vehicle) p.vehicle = "foot";
+      if (!p.dicePick) p.dicePick = 1;
+      if (!("spirit" in p)) p.spirit = null;
+      if (!p.spiritLeft) p.spiritLeft = 0;
+    }
+    if (!Array.isArray(data.boardSpirits)) data.boardSpirits = [];
     if (data.needLanding && !data.pending && !data.over) settleLanding(data);
     return data;
   } catch {
@@ -116,20 +180,27 @@ function rivalsText() {
   for (let i = 1; i <= setup.opponents; i++) names.push(CHARACTERS[(setup.human + i) % CHARACTERS.length].name);
   $("rival-line").textContent = `对手：${names.join("、")}`;
 }
+function charFace(c) {
+  if (c.preset) return `<img class="face" src="/assets/preset-char/custom-char-preset.png" alt="">`;
+  return `<span class="emoji">${c.emoji}</span>`;
+}
 function paintChars() {
   const row = $("char-row");
   row.innerHTML = CHARACTERS.map(
-    (c, i) => `<button type="button" class="char${i === setup.human ? " on" : ""}" data-char="${i}">
-      <span class="emoji">${c.emoji}</span><b>${c.name}</b><small>${c.blurb}</small>
+    (c, i) => `<button type="button" class="char${!setup.useCustom && i === setup.human ? " on" : ""}" data-char="${i}">
+      ${charFace(c)}<b>${c.name}</b><small>${c.blurb}</small>
     </button>`,
   ).join("");
   row.querySelectorAll("[data-char]").forEach((btn) => {
     btn.onclick = () => {
+      setup.useCustom = false;
       setup.human = Number(btn.dataset.char);
       paintChars();
       rivalsText();
     };
   });
+  const upload = $("btn-upload-solo");
+  if (upload) upload.classList.toggle("primary", !!setup.useCustom);
 }
 function bindSeg(id, key, parse) {
   const root = $(id);
@@ -170,6 +241,7 @@ function paint() {
   if (!state) return;
   ensureScene().sync(state);
   ui.render(state, session);
+  sfxForPending(state);
 }
 function resolveAmounts(decision) {
   if (!state?.pending) return;
@@ -296,7 +368,10 @@ async function playOneTurn(gen) {
     if (mode === "auto" || session.autoplay || !current(state).human) {
       await aiPrelude(gen);
       if (!alive(gen) || state.over || !state.beganTurn) return;
-      if (!state.hasRolled) rollAndMove(state, state.forcedRoll);
+      if (!state.hasRolled) {
+        setDicePick(state, current(state), chooseDice(state));
+        rollAndMove(state, state.forcedRoll);
+      }
     }
     if (state.diceFaces?.length) {
       ui.suppress(true);
@@ -362,7 +437,10 @@ function bootSolo(next) {
   }, 30);
 }
 function startNew() {
-  const human = { ...CHARACTERS[setup.human], human: true, look: CHARACTERS[setup.human].id };
+  const picked = CHARACTERS[Math.max(0, setup.human)] || CHARACTERS[0];
+  const human = setup.useCustom
+    ? { id: "custom", name: ($("nick-home").value || "我").slice(0, 8) || "我", emoji: "🧍", color: "#ff7a18", persona: "balanced", human: true, look: "custom", sprite: setup.customSprite }
+    : { ...picked, human: true, look: picked.id, sprite: "" };
   const players = [human];
   for (let i = 1; i <= setup.opponents; i++) {
     const c = CHARACTERS[(setup.human + i) % CHARACTERS.length];
@@ -371,7 +449,7 @@ function startNew() {
   bootSolo(createGame({
     players,
     maxDays: setup.days > 0 ? setup.days : null,
-    diceCount: setup.dice,
+    diceCount: 1,
     seed: (Date.now() ^ Math.floor(Math.random() * 1e9)) | 0 || 1,
     setup: { human: setup.human, opponents: setup.opponents, days: setup.days, dice: setup.dice },
   }));
@@ -469,7 +547,7 @@ function renderLobby() {
   const me = lobby.seats[net.you];
   const used = new Set(lobby.seats.filter((s) => s.index !== net.you).map((s) => s.look));
   $("lobby-chars").innerHTML = CHARACTERS.map((c) => `<button type="button" class="char${me?.look === c.id ? " on" : ""}" data-look="${c.id}" ${used.has(c.id) ? "disabled" : ""}>
-    <span class="emoji">${c.emoji}</span><b>${c.name}</b><small>${c.blurb}</small>
+    ${c.preset ? `<img class="face" src="/assets/preset-char/custom-char-preset.png" alt="">` : `<span class="emoji">${c.emoji}</span>`}<b>${c.name}</b><small>${c.blurb}</small>
   </button>`).join("");
   $("lobby-chars").querySelectorAll("[data-look]").forEach((btn) => {
     btn.onclick = () => send({ type: "look", look: btn.dataset.look });
@@ -520,6 +598,10 @@ async function useFromHand(uid) {
     return;
   }
   const res = useCard(state, uid, target);
+  if (res.ok) {
+    const sfx = { remote: "remote", block: "block", mine: "boom", bomb: "boom", monster: "monster", free: "shield", reverse: "teleport", banish: "banish", moto: "summon", car: "summon" }[card.id] || "card";
+    audio.play(sfx);
+  }
   ui.toast(res.reason || (res.ok ? "已使用" : "用不了"));
   paint();
   if (res.ok && (state.pending || state.lastMove || state.needLanding)) await drain(generation);
@@ -546,11 +628,30 @@ function askTarget(spec, cardId) {
     };
   });
 }
+function myPlayer() {
+  return session.online ? state.players[session.you] : current(state);
+}
+function onDicePick(count) {
+  if (!state || state.over) return;
+  const me = myPlayer();
+  if (!me || current(state).id !== me.id || !canRoll(state)) return;
+  audio.play("ui");
+  if (session.online) {
+    send({ type: "action", action: { kind: "dice", count } });
+    return;
+  }
+  const res = setDicePick(state, me, count);
+  if (!res.ok) ui.toast(res.reason);
+  paint();
+}
 function onRollClick() {
   if (!state || state.over) return;
+  audio.play("ui");
   if (session.online) {
     if (canEnd(state) && current(state).id === session.you) send({ type: "action", action: { kind: "end" } });
-    else if (canRoll(state) && current(state).id === session.you) send({ type: "action", action: { kind: "roll" } });
+    else if (canRoll(state) && current(state).id === session.you) {
+      send({ type: "action", action: { kind: "roll", dice: myPlayer()?.dicePick || 1 } });
+    }
     return;
   }
   if (canEnd(state) && !canRoll(state)) {
@@ -602,9 +703,7 @@ function handleDrawer(data) {
     return;
   }
   if (data.d === "sound") {
-    session.sound = !session.sound;
-    ui.setMuted(!session.sound);
-    savePrefs();
+    toggleSound();
     ui.openDrawer(ui.menuHTML(session.sound));
     return;
   }
@@ -670,11 +769,43 @@ function bind() {
   };
   hostSeg("lobby-seats-n", "seats");
   hostSeg("lobby-days", "days");
-  hostSeg("lobby-dice", "dice");
   bindSeg("seg-opponents", "opponents", Number);
   bindSeg("seg-days", "days", Number);
-  bindSeg("seg-dice", "dice", Number);
+  async function useUpload(file, online) {
+    try {
+      const url = await cutoutFile(file);
+      if (online) send({ type: "look", look: "custom", sprite: url });
+      else {
+        setup.useCustom = true;
+        setup.customSprite = url;
+        paintChars();
+        ui.toast("自定义角色已抠好");
+      }
+    } catch (err) {
+      ui.toast(err.message || "上传失败");
+    }
+  }
+  $("btn-upload-solo").onclick = () => $("file-solo").click();
+  $("file-solo").onchange = () => {
+    const file = $("file-solo").files?.[0];
+    if (file) useUpload(file, false);
+    $("file-solo").value = "";
+  };
+  $("btn-upload-lobby").onclick = () => $("file-lobby").click();
+  $("file-lobby").onchange = () => {
+    const file = $("file-lobby").files?.[0];
+    if (file) useUpload(file, true);
+    $("file-lobby").value = "";
+  };
   $("btn-roll").onclick = onRollClick;
+  $("dice-pick").querySelectorAll("[data-dice]").forEach((btn) => {
+    btn.onclick = () => onDicePick(Number(btn.dataset.dice));
+  });
+  $("btn-audio").onclick = () => {
+    audio.unlock();
+    toggleSound();
+    audio.play("ui");
+  };
   $("btn-cards").onclick = () => {
     if (!state || !canPlayCards(state) || current(state).id !== (session.online ? session.you : current(state).id)) {
       ui.toast("现在不能出牌");
@@ -683,6 +814,7 @@ function bind() {
     ui.openDrawer(ui.handHTML(state));
   };
   $("btn-assets").onclick = () => openAssets(session.online ? session.you : state.players.find((p) => p.human)?.id ?? 0);
+  $("portrait").onclick = () => openAssets(session.online ? session.you : state?.players.find((p) => p.human)?.id ?? 0);
   $("btn-map").onclick = () => scene?.overview();
   $("btn-center").onclick = () => state && scene?.recenter(current(state).pos);
   $("btn-speed").onclick = () => { session.fast = !session.fast; savePrefs(); paint(); };
@@ -717,10 +849,14 @@ ui.bindUI({
   drawer: handleDrawer,
 });
 
+audio.bindUnlock();
 loadPrefs();
 paintChars();
 rivalsText();
 bind();
+document.addEventListener("click", (e) => {
+  if (e.target.closest("button")) audio.play("ui");
+}, true);
 refreshContinue();
 ui.showStart();
 

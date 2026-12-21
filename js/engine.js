@@ -13,12 +13,17 @@ import {
   NEWS,
   SALARY,
   START_CASH,
+  BAD_SPIRITS,
+  SPIRITS,
   START_POINTS,
   STOCKS,
   TILES,
+  VEHICLES,
   bailOf,
   findTile,
+  maxDiceOf,
   tileLabel,
+  vehicleOf,
 } from "./data.js";
 import { mod, pick, rand, randInt } from "./util.js";
 
@@ -37,6 +42,7 @@ export function createGame(opts) {
       persona: c.persona || "balanced",
       human: !!c.human,
       look: c.look || c.id || "shu",
+      sprite: c.sprite || "",
       bot: !!c.bot,
       cash: START_CASH,
       deposit: 0,
@@ -48,6 +54,10 @@ export function createGame(opts) {
       turtle: 0,
       freeTolls: 0,
       bankrupt: false,
+      vehicle: "foot",
+      dicePick: 1,
+      spirit: null,
+      spiritLeft: 0,
       cards: [],
       shares: { estate: 0, tech: 0, energy: 0 },
     })),
@@ -60,7 +70,7 @@ export function createGame(opts) {
     current: 0,
     day: 1,
     maxDays: opts.maxDays ?? null,
-    diceCount: opts.diceCount === 1 ? 1 : 2,
+    diceCount: 1,
     turnsInDay: 0,
     beganTurn: false,
     hasRolled: false,
@@ -82,10 +92,50 @@ export function createGame(opts) {
     diceFaces: null,
     shop: [],
     toast: "",
+    boardSpirits: [],
+    spiritFx: null,
     setup: opts.setup || null,
   };
+  ensureBoardSpirits(state);
   pushLog(state, "游戏开始。经过起点领取薪水，祝各位发财。");
   return state;
+}
+
+export function landPrice(player, cost) {
+  if (player?.spirit === "fortune") return Math.max(1, Math.round(cost * 0.5));
+  return cost;
+}
+
+function payerToll(payer, amount) {
+  if (!amount) return 0;
+  if (payer?.spirit === "wealth") return 0;
+  if (payer?.spirit === "poverty") return Math.round(amount * 2);
+  return amount;
+}
+
+export function ensureBoardSpirits(state) {
+  state.boardSpirits = state.boardSpirits || [];
+  const target = 2 + (state.day % 2);
+  const ids = Object.keys(SPIRITS);
+  let guard = 0;
+  while (state.boardSpirits.length < target && guard++ < 80) {
+    const tile = randInt(state, BOARD_LEN);
+    if (tile === 0) continue;
+    if (state.boardSpirits.some((s) => s.tile === tile)) continue;
+    if (state.items.some((it) => it.tile === tile)) continue;
+    state.boardSpirits.push({ id: ids[randInt(state, ids.length)], tile });
+  }
+}
+
+function possess(state, player, id) {
+  const spec = SPIRITS[id];
+  if (!spec) return;
+  player.spirit = id;
+  player.spiritLeft = spec.turns;
+  state.spiritFx = { playerId: player.id, id, good: spec.good, at: state.log.length };
+  const line = `${player.name} 被${spec.name}附身，持续 ${spec.turns} 回合。`;
+  pushLog(state, line);
+  state.toast = line;
 }
 
 export function current(state) {
@@ -140,6 +190,9 @@ export function computeToll(state, tileIndex, level, ownerId) {
   if (n === total && total > 1) toll = Math.round(toll * 2);
   else if (n >= 2) toll = Math.round(toll * (1 + 0.22 * (n - 1)));
   toll = Math.round(toll * (state.tollMul || 1));
+  const owner = state.players[ownerId];
+  if (owner?.spirit === "wealth") toll = Math.round(toll * 1.5);
+  if (owner?.spirit === "badluck") toll = Math.round(toll * 0.9);
   return Math.max(0, toll);
 }
 
@@ -444,6 +497,7 @@ function closeDay(state) {
     finish(state, "rich");
   } else {
     state.headline = `第 ${state.day} 日开始了。`;
+    ensureBoardSpirits(state);
   }
 }
 
@@ -471,6 +525,16 @@ export function endTurn(state) {
     finish(state, "last");
     state.ending = false;
     return;
+  }
+  const leaving = current(state);
+  if (leaving?.spirit) {
+    leaving.spiritLeft -= 1;
+    if (leaving.spiritLeft <= 0) {
+      const spec = SPIRITS[leaving.spirit];
+      pushLog(state, `${spec?.name || "神明"}离开了${leaving.name}。`);
+      leaving.spirit = null;
+      leaving.spiritLeft = 0;
+    }
   }
   state.turnsInDay += 1;
   if (state.turnsInDay >= countLiving(state)) {
@@ -524,7 +588,33 @@ export function startTurn(state) {
   state.resume = null;
   const monster = state.monster ? moveMonster(state) : null;
   const player = current(state);
+  ensureBoardSpirits(state);
   pushLog(state, `—— ${player.name}的回合 · 第 ${state.day} 日 ——`);
+  if (player.detained <= 0 && player.spirit === "poverty" && player.cash >= 200) {
+    player.cash -= 200;
+    pushLog(state, `穷神向${player.name}收走 200 元。`);
+  }
+  if (player.detained <= 0 && player.spirit === "badluck" && rand(state) < 0.4) {
+    const loss = Math.min(player.cash, 300);
+    if (loss > 0) {
+      player.cash -= loss;
+      pushLog(state, `衰神作祟，${player.name} 掉了 ${loss.toLocaleString("zh-CN")} 元。`);
+    }
+  }
+  if (player.detained <= 0 && player.spirit === "fortune") giveCard(state, player, pick(state, Object.keys(CARDS)));
+  if (player.detained <= 0 && player.spirit === "confusion") {
+    if (player.cards.length && rand(state) < 0.7) {
+      const drop = player.cards.splice(randInt(state, player.cards.length), 1)[0];
+      const name = CARDS[drop.id]?.name || "卡牌";
+      state.toast = `糊涂神发作！手滑把一张${name}扔掉了！`;
+      pushLog(state, state.toast);
+    } else {
+      const max = allowedDice(player);
+      player.dicePick = 1 + randInt(state, max);
+      state.toast = `糊涂神发作！骰子被拨成 ${player.dicePick} 颗！`;
+      pushLog(state, state.toast);
+    }
+  }
   if (player.detained > 0) {
     const whereKey = player.detainWhere === "jail" ? "jail" : "hospital";
     const where = whereKey === "jail" ? "监狱" : "医院";
@@ -533,17 +623,62 @@ export function startTurn(state) {
   return { monster };
 }
 
+export function allowedDice(player) {
+  if (!player || player.turtle > 0) return 1;
+  return maxDiceOf(player.vehicle);
+}
+
+export function clampDicePick(player, count) {
+  const max = allowedDice(player);
+  const n = Math.max(1, Math.min(max, Number(count) || 1));
+  return n;
+}
+
+export function setDicePick(state, player, count) {
+  if (!player) return { ok: false, reason: "没有这名玩家" };
+  const n = clampDicePick(player, count);
+  if (player.turtle > 0 && Number(count) !== 1) return { ok: false, reason: "乌龟卡生效时只能掷一颗骰子" };
+  if (Number(count) > allowedDice({ ...player, turtle: 0 })) {
+    return { ok: false, reason: `${vehicleOf(player.vehicle).name}最多掷 ${maxDiceOf(player.vehicle)} 颗骰子` };
+  }
+  player.dicePick = n;
+  return { ok: true, dice: n };
+}
+
 export function diceRange(state, player = current(state)) {
-  const n = player.turtle > 0 ? 1 : state.diceCount;
+  const n = clampDicePick(player, player.dicePick || 1);
   return { min: n, max: n * 6, dice: n };
 }
 
 function splitDice(state, total, n) {
-  if (n === 1) return [total];
-  const min = Math.max(1, total - 6);
-  const max = Math.min(6, total - 1);
-  const d1 = min + randInt(state, Math.max(1, max - min + 1));
-  return [d1, total - d1];
+  if (n <= 1) return [Math.max(1, Math.min(6, total))];
+  const faces = [];
+  let remain = total;
+  for (let i = 0; i < n - 1; i++) {
+    const left = n - 1 - i;
+    const min = Math.max(1, remain - 6 * left);
+    const max = Math.min(6, remain - left);
+    const d = min + randInt(state, Math.max(1, max - min + 1));
+    faces.push(d);
+    remain -= d;
+  }
+  faces.push(remain);
+  return faces;
+}
+
+export function grantVehicle(state, player, kind) {
+  const want = kind === "car" ? "car" : kind === "moto" ? "moto" : "foot";
+  const rank = { foot: 0, moto: 1, car: 2 };
+  if (rank[want] <= rank[player.vehicle || "foot"]) {
+    const pts = want === "car" ? 16 : 10;
+    player.points += pts;
+    pushLog(state, `${player.name} 已经有更好的车，改得 ${pts} 点券。`);
+    return false;
+  }
+  player.vehicle = want;
+  player.dicePick = maxDiceOf(want);
+  pushLog(state, `${player.name} 得到了${vehicleOf(want).name}，现在最多可掷 ${maxDiceOf(want)} 颗骰子。`);
+  return true;
 }
 
 export function previewPosition(state, player, steps) {
@@ -572,6 +707,21 @@ function movePlayer(state, player, steps) {
       player.points += 5;
       events.push({ at: path.length - 1, text: `+${SALARY}`, kind: "good" });
       pushLog(state, `${player.name} 经过起点，领取薪水 ${SALARY.toLocaleString("zh-CN")} 元，点券 +5。`);
+    }
+    const spirit = (state.boardSpirits || []).find((s) => s.tile === pos);
+    if (spirit) {
+      state.boardSpirits = state.boardSpirits.filter((s) => s !== spirit);
+      possess(state, player, spirit.id);
+      const spec = SPIRITS[spirit.id];
+      events.push({ at: path.length - 1, text: spec.name, kind: spec.good ? "good" : "bad" });
+    }
+    if (player.spirit === "angel") {
+      const owned = state.props[pos];
+      if (owned && owned.owner === player.id && !owned.mortgaged && owned.level < 3) {
+        owned.level += 1;
+        events.push({ at: path.length - 1, text: "升级", kind: "good" });
+        pushLog(state, `小天使让${tileLabel(TILES[pos])}免费升到${LEVEL_NAMES[owned.level]}。`);
+      }
     }
     const block = state.items.find((it) => it.tile === pos && it.kind === "roadblock");
     if (block) {
@@ -621,11 +771,14 @@ function movePlayer(state, player, steps) {
   return { path, events, playerId: player.id };
 }
 
-export function rollAndMove(state, forced) {
+export function rollAndMove(state, forced, dicePick) {
   const player = current(state);
+  if (dicePick != null) setDicePick(state, player, dicePick);
+  player.dicePick = clampDicePick(player, player.dicePick || 1);
   const range = diceRange(state, player);
   if (player.turtle > 0) {
     player.turtle -= 1;
+    player.dicePick = 1;
     pushLog(state, `${player.name} 行动迟缓，这次只掷一颗骰子。`);
   }
   let total;
@@ -649,10 +802,13 @@ export function rollAndMove(state, forced) {
 }
 
 function rollShop(state) {
-  const ids = Object.keys(CARDS);
+  const ids = Object.keys(CARDS).filter((id) => id !== "moto" && id !== "car");
   const bag = [...ids];
-  const out = [];
-  while (out.length < 4 && bag.length) {
+  const out = [
+    { id: "moto", sold: false },
+    { id: "car", sold: false },
+  ];
+  while (out.length < 6 && bag.length) {
     out.push({ id: bag.splice(randInt(state, bag.length), 1)[0], sold: false });
   }
   return out;
@@ -766,7 +922,7 @@ function settleProperty(state, player, index) {
   const tile = TILES[index];
   const g = GROUPS[tile.group];
   if (prop.owner == null) {
-    state.pending = { type: "buy", tile: index, price: g.land };
+    state.pending = { type: "buy", tile: index, price: landPrice(player, g.land) };
     return;
   }
   if (prop.owner === player.id) {
@@ -784,7 +940,20 @@ function settleProperty(state, player, index) {
       };
       return;
     }
-    state.pending = { type: "upgrade", tile: index, cost: g.up[prop.level], level: prop.level };
+    state.pending = { type: "upgrade", tile: index, cost: landPrice(player, g.up[prop.level]), level: prop.level };
+    return;
+  }
+  if (player.spirit === "earth" && !prop.mortgaged && prop.level <= 1) {
+    const prev = state.players[prop.owner];
+    prop.owner = player.id;
+    pushLog(state, `土地公帮${player.name}收下了${prev.name}的${tileLabel(tile)}。`);
+    state.pending = {
+      type: "info",
+      title: "土地公",
+      text: `${tileLabel(tile)}被土地公转到你名下。`,
+      tone: "good",
+      then: "post",
+    };
     return;
   }
   const owner = state.players[prop.owner];
@@ -798,7 +967,18 @@ function settleProperty(state, player, index) {
     };
     return;
   }
-  const amount = tollOf(state, index);
+  const amount = payerToll(player, tollOf(state, index));
+  if (amount <= 0) {
+    pushLog(state, `${player.name} 有财神附身，免掉了${tileLabel(tile)}的过路费。`);
+    state.pending = {
+      type: "info",
+      title: "财神",
+      text: "财神护体，这次不用付过路费。",
+      tone: "good",
+      then: "post",
+    };
+    return;
+  }
   if (player.freeTolls > 0 && amount > 0) {
     player.freeTolls -= 1;
     pushLog(state, `${player.name} 用免费卡抵消了${tileLabel(tile)}的过路费 ${amount.toLocaleString("zh-CN")} 元。`);
@@ -926,6 +1106,9 @@ function applyFate(state, fate) {
       player.points += 8;
       player.cash += 600;
       break;
+    case "vehicle":
+      giveCard(state, player, fate.vehicle === "car" ? "car" : "moto");
+      break;
     default:
       break;
   }
@@ -1007,6 +1190,16 @@ function applyNews(state, news) {
     case "points":
       for (const p of livingPlayers(state)) p.points += 10;
       break;
+    case "moto":
+      for (const p of livingPlayers(state)) {
+        if ((p.vehicle || "foot") === "foot" && !p.cards.some((c) => c.id === "moto" || c.id === "car")) giveCard(state, p, "moto");
+      }
+      break;
+    case "car": {
+      const lead = livingPlayers(state).slice().sort((a, b) => totalAssets(state, b) - totalAssets(state, a))[0];
+      if (lead && lead.vehicle !== "car") giveCard(state, lead, "car");
+      break;
+    }
     default:
       break;
   }
@@ -1041,6 +1234,12 @@ function validateTarget(state, cardId, target, player) {
     if (!other || other.bankrupt) return "要选一名仍在场的玩家";
     return "";
   }
+  if (cardId === "banish") {
+    const other = state.players[target];
+    if (!other || other.bankrupt) return "要选一名仍在场的玩家";
+    if (!BAD_SPIRITS.includes(other.spirit)) return "对方没有可送走的恶神";
+    return "";
+  }
   if (cardId === "buy") {
     const tile = TILES[target];
     const prop = state.props[target];
@@ -1062,6 +1261,7 @@ function validateTarget(state, cardId, target, player) {
     if (state.monster) return "城里已经有一只怪兽了";
     return "";
   }
+  if (cardId === "moto" || cardId === "car") return "";
   return "";
 }
 
@@ -1129,6 +1329,15 @@ export function useCard(state, uid, target) {
   } else if (cardId === "monster") {
     state.monster = { pos: player.pos, dir: player.dir || 1, left: 4, ownerId: player.id };
     extra = "怪兽将在之后的回合里沿街拆房子。";
+  } else if (cardId === "banish") {
+    const other = state.players[target];
+    const spec = SPIRITS[other.spirit];
+    other.spirit = null;
+    other.spiritLeft = 0;
+    extra = `${spec?.name || "恶神"}离开了${other.name}。`;
+  } else if (cardId === "moto" || cardId === "car") {
+    const summoned = grantVehicle(state, player, cardId);
+    extra = summoned ? `召唤出${vehicleOf(cardId).name}！` : "已经有更好的车，这张卡换成了点券。";
   }
   pushLog(state, `${player.name} 使用「${spec.name}」。${extra}`);
   return { ok: true, reason: extra || `使用了${spec.name}` };
@@ -1186,7 +1395,7 @@ export function upgradeOwned(state, tileIndex) {
   if (!tile || tile.kind !== "property" || !prop || prop.owner !== player.id || prop.mortgaged || prop.level >= 3) {
     return { ok: false, reason: "这处地产不能升级" };
   }
-  const cost = GROUPS[tile.group].up[prop.level];
+  const cost = landPrice(player, GROUPS[tile.group].up[prop.level]);
   if (!spend(state, player, cost)) return { ok: false, reason: "钱不够升级" };
   prop.level += 1;
   state.upgradesThisTurn = 1;
@@ -1474,6 +1683,11 @@ export function listTargets(state, cardId) {
       label: `${p.emoji} ${p.name}${p.id === player.id ? "（自己）" : ""}　${p.dir === 1 ? "顺时针" : "逆时针"}`,
     }));
   }
+  if (cardId === "banish") {
+    return livingPlayers(state)
+      .filter((p) => BAD_SPIRITS.includes(p.spirit))
+      .map((p) => ({ value: p.id, label: `${p.emoji} ${p.name} · ${SPIRITS[p.spirit].name}` }));
+  }
   if (cardId === "buy") {
     const out = [];
     for (let i = 0; i < BOARD_LEN; i++) {
@@ -1547,6 +1761,7 @@ export function resolveAll(state, decideFn, limit = 48) {
     const before = state.pending;
     const d = decideFn(state);
     if (!d) throw new Error(`AI 没有处理：${before.type}`);
+    state.toast = "";
     applyDecision(state, d);
     if (state.pending === before && state.toast) {
       state.toast = "";
@@ -1566,4 +1781,4 @@ export function stockMeta(id) {
   return STOCKS.find((s) => s.id === id);
 }
 
-export { TILES, GROUPS, CARDS, LEVEL_NAMES, tileLabel, LOTTERY_COST, HAND_LIMIT };
+export { TILES, GROUPS, CARDS, LEVEL_NAMES, tileLabel, LOTTERY_COST, HAND_LIMIT, VEHICLES, vehicleOf, maxDiceOf };

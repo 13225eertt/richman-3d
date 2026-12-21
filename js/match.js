@@ -1,6 +1,6 @@
 /** Authoritative turn driver for online rooms. No DOM. */
 
-import { aiDevelop, decide, pickCard } from "./ai.js";
+import { aiDevelop, chooseDice, decide, pickCard } from "./ai.js";
 import {
   applyDecision,
   canEnd,
@@ -11,6 +11,7 @@ import {
   endTurn,
   manageAsset,
   rollAndMove,
+  setDicePick,
   settleLanding,
   startTurn,
   upgradeOwned,
@@ -28,12 +29,13 @@ export function makeGame(seats, settings) {
     human: !s.bot,
     bot: !!s.bot,
     look: s.look,
+    sprite: s.sprite || "",
     id: s.look,
   }));
   return createGame({
     players,
     maxDays: settings.days > 0 ? settings.days : null,
-    diceCount: settings.dice,
+    diceCount: 1,
     seed: (Date.now() ^ Math.floor(Math.random() * 1e9)) | 0 || 1,
     setup: { online: true, days: settings.days, dice: settings.dice, seats: seats.length },
   });
@@ -148,6 +150,7 @@ export function createRoomLoop(room, api) {
           if (controlledByAI(room, state.current)) {
             await aiCards();
             if (state.beganTurn && !state.hasRolled && !state.over) {
+              setDicePick(state, state.players[state.current], chooseDice(state));
               const move = rollAndMove(state, state.forcedRoll);
               state.lastMove = null;
               await push({ dice: state.diceFaces, move });
@@ -164,6 +167,7 @@ export function createRoomLoop(room, api) {
               if (msg?.timeout) {
                 await aiCards();
                 if (state.beganTurn && !state.hasRolled) {
+                  setDicePick(state, state.players[state.current], chooseDice(state));
                   const move = rollAndMove(state, state.forcedRoll);
                   state.lastMove = null;
                   await push({ dice: state.diceFaces, move });
@@ -232,8 +236,19 @@ export function createRoomLoop(room, api) {
       return res;
     }
 
+    if (action.kind === "dice") {
+      if (state.current !== seatIndex || !canRoll(state)) return { ok: false, reason: "现在不能改骰子数" };
+      const res = setDicePick(state, state.players[seatIndex], action.count);
+      if (res.ok) push(null);
+      return res;
+    }
+
     if (action.kind === "roll") {
       if (state.current !== seatIndex || !canRoll(state)) return { ok: false, reason: "现在不能掷骰" };
+      if (action.dice != null) {
+        const picked = setDicePick(state, state.players[seatIndex], action.dice);
+        if (!picked.ok) return picked;
+      }
       const move = rollAndMove(state, state.forcedRoll);
       state.lastMove = null;
       push({ dice: state.diceFaces, move });

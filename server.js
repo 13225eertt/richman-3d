@@ -20,6 +20,7 @@ const mime = {
   ".css": "text/css; charset=utf-8",
   ".json": "application/json; charset=utf-8",
   ".png": "image/png",
+  ".webp": "image/webp",
   ".svg": "image/svg+xml",
   ".ico": "image/x-icon",
   ".map": "application/json",
@@ -53,6 +54,7 @@ function lobbyView(room) {
       bot: !!s.bot,
       ready: !!s.ready,
       connected: !!s.connected,
+      sprite: s.sprite || "",
       host: s.token === room.host,
     })),
   };
@@ -100,6 +102,7 @@ function fillSeat(partial) {
     color: c.color,
     emoji: c.emoji,
     persona: c.persona,
+    sprite: partial.sprite || "",
     bot: !!partial.bot,
     ready: !!partial.bot,
     connected: !!partial.bot || !!partial.ws,
@@ -109,7 +112,7 @@ function fillSeat(partial) {
 }
 
 function takenLooks(room, except) {
-  return new Set(room.seats.filter((s) => s !== except).map((s) => s.look));
+  return new Set(room.seats.filter((s) => s !== except && s.look !== "custom").map((s) => s.look));
 }
 
 function startRoom(room) {
@@ -262,12 +265,27 @@ function handle(ws, msg) {
     return;
   }
   if (msg.type === "look" && room.phase === "lobby") {
+    if (msg.look === "custom") {
+      const sprite = String(msg.sprite || "");
+      if (!sprite.startsWith("data:image/") || sprite.length > 1800000) {
+        send(ws, { type: "error", message: "角色图片太大或格式不对" });
+        return;
+      }
+      seat.look = "custom";
+      seat.sprite = sprite;
+      seat.color = "#ff7a18";
+      seat.emoji = "🧍";
+      seat.persona = "balanced";
+      broadcastLobby(room);
+      return;
+    }
     if (takenLooks(room, seat).has(msg.look)) {
       send(ws, { type: "error", message: "这个角色已被选择" });
       return;
     }
     const c = characterOf(msg.look);
     seat.look = c.id;
+    seat.sprite = "";
     seat.color = c.color;
     seat.emoji = c.emoji;
     seat.persona = c.persona;

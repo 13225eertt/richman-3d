@@ -1,15 +1,18 @@
 /** Heuristic opponents. Decisions are deterministic so a saved game stays stable. */
 
-import { BOARD_LEN, CARDS, GROUPS, TILES } from "./data.js";
+import { BOARD_LEN, CARDS, GROUPS, TILES, VEHICLES } from "./data.js";
 import { mod } from "./util.js";
 import {
+  allowedDice,
   canPlayCards,
   canSpend,
   computeToll,
   current,
   diceRange,
+  setDicePick,
   endTurn,
   liquidationOptions,
+  landPrice,
   upgradeOwned,
   livingPlayers,
   previewPosition,
@@ -200,7 +203,8 @@ function bestLot(state, player) {
     if (tile.kind !== "property" || !prop || prop.mortgaged) continue;
     if (prop.owner === player.id) continue;
     if (prop.owner != null && prop.level > 0) continue;
-    const price = prop.owner == null ? GROUPS[tile.group].land : Math.floor(GROUPS[tile.group].land * 1.5);
+    const raw = prop.owner == null ? GROUPS[tile.group].land : Math.floor(GROUPS[tile.group].land * 1.5);
+    const price = landPrice(player, raw);
     if (!wantBuy(state, player, i, price)) continue;
     const set = setProgress(state, i, player.id);
     const score = (set.n === set.total ? 100000 : 0) + GROUPS[tile.group].land - price;
@@ -210,9 +214,21 @@ function bestLot(state, player) {
   return { uid: card.uid, target: best.i };
 }
 
+function bestSummon(player) {
+  const rank = { foot: 0, moto: 1, car: 2 };
+  const have = rank[player.vehicle || "foot"] || 0;
+  const car = cardById(player, "car");
+  if (car && have < 2) return { uid: car.uid, target: null };
+  const moto = cardById(player, "moto");
+  if (moto && have < 1) return { uid: moto.uid, target: null };
+  return null;
+}
+
 export function pickCard(state) {
   if (!canPlayCards(state)) return null;
   const player = current(state);
+  const summon = bestSummon(player);
+  if (summon) return summon;
   const foes = others(state, player);
   if (!foes.length) return null;
 
@@ -255,6 +271,13 @@ export function pickCard(state) {
   }
 
   const leader = foes.slice().sort((a, b) => totalAssets(state, b) - totalAssets(state, a))[0];
+  const banish = cardById(player, "banish");
+  if (banish) {
+    const victims = livingPlayers(state).filter((p) => ["poverty", "badluck", "confusion"].includes(p.spirit));
+    victims.sort((a, b) => (a.id === player.id ? -1 : 1));
+    if (victims.length) return { uid: banish.uid, target: victims[0].id };
+  }
+
   const turtle = cardById(player, "turtle");
   if (turtle && leader && leader.turtle <= 0 && totalAssets(state, leader) > totalAssets(state, player) * 1.12) {
     return { uid: turtle.uid, target: leader.id };
@@ -332,7 +355,7 @@ function decideMoneyPlace(state, player, pnd) {
 
 function shopPrefs(persona) {
   if (persona === "aggressive") return ["bomb", "wreck", "audit", "block", "mine", "monster", "remote"];
-  if (persona === "careful") return ["free", "block", "remote", "turtle", "reverse", "buy"];
+  if (persona === "careful") return ["free", "banish", "block", "remote", "turtle", "reverse", "buy"];
   if (persona === "gambler") return ["remote", "monster", "equal", "buy", "bomb"];
   return ["remote", "buy", "free", "wreck", "block", "turtle"];
 }
@@ -379,6 +402,25 @@ export function decide(state) {
       return decideMoneyPlace(state, player, pnd);
     case "shop": {
       if ((pnd.buys || 0) >= 1) return { act: "done" };
+      const rank = { foot: 0, moto: 1, car: 2 };
+      const have = rank[player.vehicle || "foot"] || 0;
+      const wantCar = player.points >= VEHICLES.car.cost + (player.persona === "careful" ? 8 : 0);
+      const wantMoto = player.points >= VEHICLES.moto.cost + (player.persona === "careful" ? 6 : 0);
+      const held = new Set(player.cards.map((c) => c.id));
+      if (have < 2 && wantCar && !held.has("car")) {
+        const item = state.shop.find((s) => s.id === "car" && !s.sold);
+        if (item && player.cards.length < 8) {
+          pnd.buys = 1;
+          return { act: "buy", cardId: "car" };
+        }
+      }
+      if (have < 1 && wantMoto && !held.has("moto") && !held.has("car")) {
+        const item = state.shop.find((s) => s.id === "moto" && !s.sold);
+        if (item && player.cards.length < 8) {
+          pnd.buys = 1;
+          return { act: "buy", cardId: "moto" };
+        }
+      }
       for (const id of shopPrefs(player.persona)) {
         const item = state.shop.find((s) => s.id === id && !s.sold);
         if (!item) continue;
@@ -418,11 +460,38 @@ export function aiFullTurn(state) {
     if (state.over || !state.beganTurn) return;
   }
   if (!state.hasRolled && state.beganTurn && !state.over) {
+    setDicePick(state, current(state), chooseDice(state));
     rollAndMove(state, state.forcedRoll);
     resolveAll(state, decide);
   }
   if (state.beganTurn && !state.over && !state.pending) aiDevelop(state);
   if (state.beganTurn && !state.over) endTurn(state);
+}
+
+export function chooseDice(state) {
+  const player = current(state);
+  const max = allowedDice(player);
+  if (player.spirit === "confusion") return Math.max(1, Math.min(max, player.dicePick || 1));
+  if (max <= 1) return 1;
+  let best = 1;
+  let bestScore = -Infinity;
+  for (let n = 1; n <= max; n++) {
+    let sum = 0;
+    let count = 0;
+    for (let t = n; t <= n * 6; t++) {
+      sum += scoreStop(state, player, previewPosition(state, player, t));
+      count += 1;
+    }
+    let score = sum / count;
+    if (player.persona === "gambler") score += n * 0.55;
+    if (player.persona === "careful") score -= (n - 1) * 0.7;
+    if (player.persona === "aggressive") score += n * 0.2;
+    if (score > bestScore) {
+      bestScore = score;
+      best = n;
+    }
+  }
+  return best;
 }
 
 export function aiDevelop(state) {
@@ -431,7 +500,7 @@ export function aiDevelop(state) {
   for (let i = 0; i < TILES.length; i++) {
     const prop = state.props[i];
     if (!prop || prop.owner !== player.id || prop.mortgaged || prop.level >= 3) continue;
-    const cost = GROUPS[TILES[i].group].up[prop.level];
+    const cost = landPrice(player, GROUPS[TILES[i].group].up[prop.level]);
     if (!wantUpgrade(state, player, i, cost, prop.level)) continue;
     const score = computeToll(state, i, prop.level + 1, player.id);
     if (!best || score > best.score) best = { i, score };
