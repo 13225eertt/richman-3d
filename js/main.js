@@ -1,6 +1,7 @@
 /** Solo loop, online rooms, and 3D board wiring. */
 
 import { CHARACTERS, CARDS, TILES } from "./data.js";
+import { cutoutFile } from "./chroma.js";
 import { aiDevelop, chooseDice, decide, pickCard } from "./ai.js";
 import * as audio from "./audio.js";
 import {
@@ -29,7 +30,7 @@ const SAVE_KEY = "dushi-dafuweng-v1";
 const PREF_KEY = "dushi-dafuweng-prefs";
 const NET_KEY = "dushi-dafuweng-net";
 
-const setup = { human: 0, opponents: 2, days: 20, dice: 1 };
+const setup = { human: 0, opponents: 2, days: 20, dice: 1, useCustom: false, customSprite: "" };
 const session = { autoplay: false, fast: false, sound: true, online: false, you: 0 };
 let lastSfxKey = "";
 let lastTurnKey = "";
@@ -105,6 +106,10 @@ function sfxForPending(state) {
     audio.play("turn");
   }
   const top = state.log[0]?.text || "";
+  if (/召唤出/.test(top) && lastSfxKey !== top) {
+    lastSfxKey = top;
+    audio.play("summon");
+  }
   if (/附身/.test(top) && lastSfxKey !== top) {
     lastSfxKey = top;
     audio.play(/穷神|衰神|糊涂神/.test(top) ? "spiritBad" : "spiritGood");
@@ -175,20 +180,27 @@ function rivalsText() {
   for (let i = 1; i <= setup.opponents; i++) names.push(CHARACTERS[(setup.human + i) % CHARACTERS.length].name);
   $("rival-line").textContent = `对手：${names.join("、")}`;
 }
+function charFace(c) {
+  if (c.preset) return `<img class="face" src="/assets/preset-char/custom-char-preset.png" alt="">`;
+  return `<span class="emoji">${c.emoji}</span>`;
+}
 function paintChars() {
   const row = $("char-row");
   row.innerHTML = CHARACTERS.map(
-    (c, i) => `<button type="button" class="char${i === setup.human ? " on" : ""}" data-char="${i}">
-      <span class="emoji">${c.emoji}</span><b>${c.name}</b><small>${c.blurb}</small>
+    (c, i) => `<button type="button" class="char${!setup.useCustom && i === setup.human ? " on" : ""}" data-char="${i}">
+      ${charFace(c)}<b>${c.name}</b><small>${c.blurb}</small>
     </button>`,
   ).join("");
   row.querySelectorAll("[data-char]").forEach((btn) => {
     btn.onclick = () => {
+      setup.useCustom = false;
       setup.human = Number(btn.dataset.char);
       paintChars();
       rivalsText();
     };
   });
+  const upload = $("btn-upload-solo");
+  if (upload) upload.classList.toggle("primary", !!setup.useCustom);
 }
 function bindSeg(id, key, parse) {
   const root = $(id);
@@ -425,7 +437,10 @@ function bootSolo(next) {
   }, 30);
 }
 function startNew() {
-  const human = { ...CHARACTERS[setup.human], human: true, look: CHARACTERS[setup.human].id };
+  const picked = CHARACTERS[Math.max(0, setup.human)] || CHARACTERS[0];
+  const human = setup.useCustom
+    ? { id: "custom", name: ($("nick-home").value || "我").slice(0, 8) || "我", emoji: "🧍", color: "#ff7a18", persona: "balanced", human: true, look: "custom", sprite: setup.customSprite }
+    : { ...picked, human: true, look: picked.id, sprite: "" };
   const players = [human];
   for (let i = 1; i <= setup.opponents; i++) {
     const c = CHARACTERS[(setup.human + i) % CHARACTERS.length];
@@ -532,7 +547,7 @@ function renderLobby() {
   const me = lobby.seats[net.you];
   const used = new Set(lobby.seats.filter((s) => s.index !== net.you).map((s) => s.look));
   $("lobby-chars").innerHTML = CHARACTERS.map((c) => `<button type="button" class="char${me?.look === c.id ? " on" : ""}" data-look="${c.id}" ${used.has(c.id) ? "disabled" : ""}>
-    <span class="emoji">${c.emoji}</span><b>${c.name}</b><small>${c.blurb}</small>
+    ${c.preset ? `<img class="face" src="/assets/preset-char/custom-char-preset.png" alt="">` : `<span class="emoji">${c.emoji}</span>`}<b>${c.name}</b><small>${c.blurb}</small>
   </button>`).join("");
   $("lobby-chars").querySelectorAll("[data-look]").forEach((btn) => {
     btn.onclick = () => send({ type: "look", look: btn.dataset.look });
@@ -584,7 +599,7 @@ async function useFromHand(uid) {
   }
   const res = useCard(state, uid, target);
   if (res.ok) {
-    const sfx = { remote: "remote", block: "block", mine: "boom", bomb: "boom", monster: "monster", free: "shield", reverse: "teleport", banish: "banish" }[card.id] || "card";
+    const sfx = { remote: "remote", block: "block", mine: "boom", bomb: "boom", monster: "monster", free: "shield", reverse: "teleport", banish: "banish", moto: "summon", car: "summon" }[card.id] || "card";
     audio.play(sfx);
   }
   ui.toast(res.reason || (res.ok ? "已使用" : "用不了"));
@@ -756,6 +771,32 @@ function bind() {
   hostSeg("lobby-days", "days");
   bindSeg("seg-opponents", "opponents", Number);
   bindSeg("seg-days", "days", Number);
+  async function useUpload(file, online) {
+    try {
+      const url = await cutoutFile(file);
+      if (online) send({ type: "look", look: "custom", sprite: url });
+      else {
+        setup.useCustom = true;
+        setup.customSprite = url;
+        paintChars();
+        ui.toast("自定义角色已抠好");
+      }
+    } catch (err) {
+      ui.toast(err.message || "上传失败");
+    }
+  }
+  $("btn-upload-solo").onclick = () => $("file-solo").click();
+  $("file-solo").onchange = () => {
+    const file = $("file-solo").files?.[0];
+    if (file) useUpload(file, false);
+    $("file-solo").value = "";
+  };
+  $("btn-upload-lobby").onclick = () => $("file-lobby").click();
+  $("file-lobby").onchange = () => {
+    const file = $("file-lobby").files?.[0];
+    if (file) useUpload(file, true);
+    $("file-lobby").value = "";
+  };
   $("btn-roll").onclick = onRollClick;
   $("dice-pick").querySelectorAll("[data-dice]").forEach((btn) => {
     btn.onclick = () => onDicePick(Number(btn.dataset.dice));

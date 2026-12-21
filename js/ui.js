@@ -197,7 +197,7 @@ export function render(state, session = {}) {
     .map((p) => {
       const assets = totalAssets(state, p);
       return `<button type="button" class="pchip${p.id === state.current && !state.over ? " now" : ""}${p.bankrupt ? " out" : ""}" data-player="${p.id}">
-        <div class="top"><span>${p.emoji} ${esc(p.name)}</span><b>${p.bankrupt ? "破产" : formatCompact(assets)}</b></div>
+        <div class="top"><span>${p.look === "chao" ? `<img class="chip-face" src="/assets/preset-char/custom-char-preset.png" alt="">` : p.sprite ? `<img class="chip-face" src="${esc(p.sprite)}" alt="">` : p.emoji} ${esc(p.name)}</span><b>${p.bankrupt ? "破产" : formatCompact(assets)}</b></div>
         <div class="sub">现金 ${formatCompact(p.cash)} · 存款 ${formatCompact(p.deposit)}</div>
         <div class="sub">点券 ${p.points} · ${vehicleOf(p.vehicle).emoji}${vehicleOf(p.vehicle).name}${p.spirit ? ` · ${SPIRITS[p.spirit]?.emoji || ""}${p.spiritLeft}` : ""}${p.dir === -1 ? " · 反向" : ""}${p.turtle ? " · 乌龟" : ""}</div>
       </button>`;
@@ -221,7 +221,15 @@ export function render(state, session = {}) {
     badge.textContent = `${v.emoji} ${v.name}`;
   }
   const portrait = $("portrait-emoji");
-  if (portrait) portrait.textContent = me.emoji;
+  const portraitBtn = $("portrait");
+  if (portrait) {
+    const photo = me.look === "chao" ? "/assets/preset-char/custom-char-preset.png" : me.sprite || "";
+    portrait.textContent = photo ? "" : me.emoji;
+    if (portraitBtn) {
+      portraitBtn.classList.toggle("photo", !!photo);
+      portraitBtn.style.backgroundImage = photo ? `url("${photo.replace(/"/g, "")}")` : "";
+    }
+  }
   const spiritBadge = $("portrait-spirit");
   if (spiritBadge) {
     const spec = me.spirit ? SPIRITS[me.spirit] : null;
@@ -684,16 +692,6 @@ function moneyHTML(state, player, type) {
 }
 
 function shopHTML(state, player) {
-  const rank = { foot: 0, moto: 1, car: 2 };
-  const have = rank[player.vehicle || "foot"] || 0;
-  const rides = ["moto", "car"].map((id) => {
-    const spec = VEHICLES[id];
-    const owned = have >= rank[id];
-    const afford = player.points >= spec.cost;
-    return `<button type="button" class="choice" data-act="buyVehicle" data-vehicle="${id}"${owned || !afford ? " disabled" : ""}>
-      ${spec.emoji} ${esc(spec.name)} · ${spec.cost} 点券${owned ? "（已拥有）" : ""}<br><small>${esc(spec.desc)}</small>
-    </button>`;
-  }).join("");
   const goods = state.shop
     .map((item) => {
       const spec = CARDS[item.id];
@@ -712,8 +710,8 @@ function shopHTML(state, player) {
   return sheet(
     "道具店",
     `<p>你有 <b>${player.points}</b> 点券，手牌 ${player.cards.length}/8。当前载具：${vehicleOf(player.vehicle).emoji}${vehicleOf(player.vehicle).name}</p>
-     <h3>载具</h3>${rides}
-     <h3 style="margin-top:12px">道具卡</h3>${goods}
+     <p class="muted">机车卡和汽车卡要先买到手牌，打出来才会召唤载具。</p>
+     <h3>道具卡</h3>${goods}
      ${hand ? `<h3 style="margin-top:12px">卖回手牌</h3>${hand}` : ""}`,
     `<button type="button" class="btn primary" data-act="done">离开</button>`,
   );
@@ -852,7 +850,7 @@ export function menuHTML(hasSound) {
 export function rulesHTML() {
   return `<div class="sheet"><h3>规则摘要</h3>
     <p>棋盘是一条绕运河、桥和半岛的弯路，不是方框。步行只能掷 1 颗骰子。摩托车可选 1 或 2 颗，轿车可选 1 到 3 颗。乌龟卡生效时只能掷 1 颗。</p>
-    <p>道具店可用点券买摩托车、轿车和送神卡。路过路边的神明会被附身。小天使、财神、福神、土地公是好神；穷神、衰神、糊涂神可以用送神卡送走。</p>
+    <p>道具店可以买机车卡和汽车卡。打出卡片才会召唤摩托车或轿车。路过路边的神明会被附身。穷神、衰神、糊涂神可以用送神卡送走。</p>
     <p>土地分九个城区。同一人收齐一组，过路费翻倍；同组越多，也会先加一截。等级从空地到大厦，租金逐级升高。</p>
     <p>银行可存取。存款每天计息，但有上限。点券在道具店买卡，也能把卡卖回一半点券。</p>
     <p>付不起钱时可以卖楼、抵押、抛股票。抵押期间不收租，赎回要多付两成。仍然不够就破产，地产收回。</p>

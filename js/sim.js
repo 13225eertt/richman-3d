@@ -1,5 +1,7 @@
 /** Headless rules check. Run: node js/sim.js */
+import fs from "node:fs";
 import { CHARACTERS, GROUPS, SALARY, TILES } from "./data.js";
+import { keyOut } from "./chroma.js";
 import { tileXY } from "./util.js";
 import {
   applyDecision,
@@ -160,8 +162,13 @@ function scripted() {
   rollAndMove(ride);
   assert(ride.diceFaces.length === 1, "步行掷骰应只有 1 颗");
 
-  grantVehicle(ride, ride.players[0], "moto");
-  assert(ride.players[0].vehicle === "moto", "应该得到摩托车");
+  ride.pending = null;
+  ride.cardsUsed = 0;
+  ride.players[0].cards = [{ uid: "moto-card", id: "moto" }];
+  const playedMoto = useCard(ride, "moto-card", null);
+  assert(playedMoto.ok, playedMoto.reason);
+  assert(ride.players[0].vehicle === "moto", "打出机车卡后才召唤摩托车");
+  assert(!ride.players[0].cards.some((c) => c.id === "moto"), "机车卡打出后应离开手牌");
   assert(setDicePick(ride, ride.players[0], 2).ok, "摩托车应能选 2 颗");
   assert(!setDicePick(ride, ride.players[0], 3).ok, "摩托车不能选 3 颗");
   ride.hasRolled = false;
@@ -169,8 +176,13 @@ function scripted() {
   rollAndMove(ride);
   assert(ride.diceFaces.length === 2, "摩托车选 2 骰时应掷出 2 颗");
 
-  grantVehicle(ride, ride.players[0], "car");
-  assert(ride.players[0].vehicle === "car", "应该得到轿车");
+  ride.pending = null;
+  ride.cardsUsed = 0;
+  ride.hasRolled = false;
+  ride.players[0].cards = [{ uid: "car-card", id: "car" }];
+  const playedCar = useCard(ride, "car-card", null);
+  assert(playedCar.ok, playedCar.reason);
+  assert(ride.players[0].vehicle === "car", "打出汽车卡后才召唤轿车");
   assert(setDicePick(ride, ride.players[0], 3).ok, "轿车应能选 3 颗");
   ride.hasRolled = false;
   ride.players[0].dicePick = 3;
@@ -185,12 +197,18 @@ function scripted() {
   const shop = make(8, 6, 2);
   shop.beganTurn = true;
   shop.pending = { type: "shop" };
-  shop.shop = [];
+  shop.shop = [
+    { id: "moto", sold: false },
+    { id: "car", sold: false },
+  ];
   shop.players[0].points = 80;
-  applyDecision(shop, { act: "buyVehicle", vehicle: "moto" });
-  assert(shop.players[0].vehicle === "moto", "道具店应能买摩托车");
-  applyDecision(shop, { act: "buyVehicle", vehicle: "car" });
-  assert(shop.players[0].vehicle === "car", "道具店应能买轿车");
+  applyDecision(shop, { act: "buy", cardId: "moto" });
+  assert(shop.players[0].vehicle === "foot", "买到机车卡时仍应步行");
+  assert(shop.players[0].cards.some((c) => c.id === "moto"), "道具店应卖出机车卡");
+  shop.pending = null;
+  shop.cardsUsed = 0;
+  useCard(shop, shop.players[0].cards.find((c) => c.id === "moto").uid, null);
+  assert(shop.players[0].vehicle === "moto", "打出刚买的机车卡才召唤");
 
   const gods = make(15, 8, 2);
   gods.boardSpirits = [{ id: "angel", tile: 2 }];
@@ -286,7 +304,33 @@ function playMany() {
   );
 }
 
+function checkPreset() {
+  const chao = CHARACTERS.find((c) => c.id === "chao");
+  assert(chao?.preset, "缺少潮酷少年预设");
+  const idle = fs.readFileSync("assets/preset-char/custom-char-preset.png");
+  assert(idle.readUInt32BE(16) === 511 && idle.readUInt32BE(20) === 1742, "预设立绘被缩小了");
+  const side = fs.readFileSync("assets/preset-char/char-walk-side.png");
+  assert(side.readUInt32BE(16) === 2144 && side.readUInt32BE(20) === 512, "侧走图被缩小了");
+  const back = fs.readFileSync("assets/preset-char/char-walk-back.png");
+  assert(back.readUInt32BE(16) === 1312 && back.readUInt32BE(20) === 512, "背走图被缩小了");
+  const run = fs.readFileSync("assets/preset-char/char-run-side.png");
+  assert(run.readUInt32BE(16) === 2264 && run.readUInt32BE(20) === 512, "跑步图被缩小了");
+  const px = new Uint8ClampedArray([0, 180, 0, 255, 200, 40, 40, 255]);
+  keyOut(px, 2, 1);
+  assert(px[3] < 40, "绿幕应该被抠掉");
+  assert(px[7] === 255, "非绿像素应保留");
+  const cut = new Uint8ClampedArray(16);
+  cut[3] = 0;
+  cut[7] = 0;
+  cut[11] = 255;
+  cut[15] = 255;
+  const before = cut[11];
+  keyOut(cut, 2, 2);
+  assert(cut[11] === before, "已经透明的图不应再抠");
+}
+
 checkBoard();
+checkPreset();
 scripted();
 playMany();
 console.log("全部规则检查通过");

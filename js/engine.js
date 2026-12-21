@@ -42,6 +42,7 @@ export function createGame(opts) {
       persona: c.persona || "balanced",
       human: !!c.human,
       look: c.look || c.id || "shu",
+      sprite: c.sprite || "",
       bot: !!c.bot,
       cash: START_CASH,
       deposit: 0,
@@ -801,10 +802,13 @@ export function rollAndMove(state, forced, dicePick) {
 }
 
 function rollShop(state) {
-  const ids = Object.keys(CARDS);
+  const ids = Object.keys(CARDS).filter((id) => id !== "moto" && id !== "car");
   const bag = [...ids];
-  const out = [];
-  while (out.length < 4 && bag.length) {
+  const out = [
+    { id: "moto", sold: false },
+    { id: "car", sold: false },
+  ];
+  while (out.length < 6 && bag.length) {
     out.push({ id: bag.splice(randInt(state, bag.length), 1)[0], sold: false });
   }
   return out;
@@ -1103,7 +1107,7 @@ function applyFate(state, fate) {
       player.cash += 600;
       break;
     case "vehicle":
-      grantVehicle(state, player, fate.vehicle);
+      giveCard(state, player, fate.vehicle === "car" ? "car" : "moto");
       break;
     default:
       break;
@@ -1188,12 +1192,12 @@ function applyNews(state, news) {
       break;
     case "moto":
       for (const p of livingPlayers(state)) {
-        if ((p.vehicle || "foot") === "foot") grantVehicle(state, p, "moto");
+        if ((p.vehicle || "foot") === "foot" && !p.cards.some((c) => c.id === "moto" || c.id === "car")) giveCard(state, p, "moto");
       }
       break;
     case "car": {
       const lead = livingPlayers(state).slice().sort((a, b) => totalAssets(state, b) - totalAssets(state, a))[0];
-      if (lead) grantVehicle(state, lead, "car");
+      if (lead && lead.vehicle !== "car") giveCard(state, lead, "car");
       break;
     }
     default:
@@ -1257,6 +1261,7 @@ function validateTarget(state, cardId, target, player) {
     if (state.monster) return "城里已经有一只怪兽了";
     return "";
   }
+  if (cardId === "moto" || cardId === "car") return "";
   return "";
 }
 
@@ -1330,6 +1335,9 @@ export function useCard(state, uid, target) {
     other.spirit = null;
     other.spiritLeft = 0;
     extra = `${spec?.name || "恶神"}离开了${other.name}。`;
+  } else if (cardId === "moto" || cardId === "car") {
+    const summoned = grantVehicle(state, player, cardId);
+    extra = summoned ? `召唤出${vehicleOf(cardId).name}！` : "已经有更好的车，这张卡换成了点券。";
   }
   pushLog(state, `${player.name} 使用「${spec.name}」。${extra}`);
   return { ok: true, reason: extra || `使用了${spec.name}` };
@@ -1596,23 +1604,6 @@ export function applyDecision(state, decision) {
   }
 
   if (pnd.type === "shop") {
-    if (act === "buyVehicle") {
-      const kind = decision.vehicle === "car" ? "car" : "moto";
-      const spec = VEHICLES[kind];
-      const rank = { foot: 0, moto: 1, car: 2 };
-      if (rank[player.vehicle || "foot"] >= rank[kind]) {
-        note(state, `已经有${vehicleOf(player.vehicle).name}了`);
-        return;
-      }
-      if (player.points < spec.cost) {
-        note(state, "点券不够");
-        return;
-      }
-      player.points -= spec.cost;
-      grantVehicle(state, player, kind);
-      pushLog(state, `${player.name} 用 ${spec.cost} 点券买下${spec.name}。`);
-      return;
-    }
     if (act === "buy") {
       const item = state.shop.find((s) => s.id === decision.cardId && !s.sold);
       const spec = CARDS[decision.cardId];

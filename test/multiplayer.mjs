@@ -70,8 +70,12 @@ function decide(state, you) {
   if (p.type === "shop") {
     const costs = { remote: 18, block: 8, mine: 10, bomb: 14, equal: 16, free: 12, audit: 12, buy: 20, wreck: 14, turtle: 10, reverse: 10, monster: 22, banish: 16 };
     const me = state.players[you];
-    if ((me.vehicle || "foot") === "foot" && me.points >= 22) return { act: "buyVehicle", vehicle: "moto" };
-    if (me.vehicle === "moto" && me.points >= 42) return { act: "buyVehicle", vehicle: "car" };
+    if ((me.vehicle || "foot") === "foot" && me.points >= 22 && (state.shop || []).some((s) => s.id === "moto" && !s.sold) && !me.cards.some((c) => c.id === "moto" || c.id === "car")) {
+      return { act: "buy", cardId: "moto" };
+    }
+    if (me.vehicle === "moto" && me.points >= 42 && (state.shop || []).some((s) => s.id === "car" && !s.sold) && !me.cards.some((c) => c.id === "car")) {
+      return { act: "buy", cardId: "car" };
+    }
     const item = (state.shop || []).find((s) => !s.sold && me.points >= (costs[s.id] || 99));
     if (item && me.cards.length < 8) return { act: "buy", cardId: item.id };
     return { act: "done" };
@@ -87,7 +91,7 @@ async function drive(c, you, flags, initial) {
     const msg = primed || await c.wait((m) => m.type === "state" || m.type === "error", "state", 8000);
     primed = null;
     if (msg.type === "error") {
-      if (/现在不能|决定已过期|还没轮到|没有待处理|不是你做决定|不能放道具|乌龟卡|最多掷|没有可送走/.test(msg.message)) continue;
+      if (/现在不能|决定已过期|还没轮到|没有待处理|不是你做决定|不能放道具|乌龟卡|最多掷|没有可送走|手里没有这张卡/.test(msg.message)) continue;
       throw new Error(msg.message);
     }
     const state = msg.state;
@@ -103,8 +107,16 @@ async function drive(c, you, flags, initial) {
     }
     if (state.current !== you || state.pending) continue;
     const me = state.players[you];
+    const vehicleCard = !flags.vehicleSent && !state.hasRolled && me.cards.find((c) => c.id === "car" || (c.id === "moto" && me.vehicle === "foot"));
+    if (vehicleCard) {
+      flags.vehicleSent = true;
+      c.ws.send(JSON.stringify({ type: "action", action: { kind: "card", uid: vehicleCard.uid, target: null } }));
+      flags.card = true;
+      flags.vehicle = vehicleCard.id;
+      continue;
+    }
     if (!state.hasRolled && me.cards.length && !flags.card) {
-      const card = me.cards.find((c) => c.id !== "buy" && c.id !== "wreck");
+      const card = me.cards.find((c) => c.id !== "buy" && c.id !== "wreck" && c.id !== "moto" && c.id !== "car");
       if (card) {
         let target = null;
         if (card.id === "remote") target = state.diceCount === 1 ? 3 : 6;
@@ -155,6 +167,10 @@ try {
   const lobbyA = await a.wait((m) => m.type === "lobby", "lobby A");
   const code = lobbyA.lobby.code;
   assert(code && code.length === 5, "房间码长度不对");
+  const sprite = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+  a.ws.send(JSON.stringify({ type: "look", look: "custom", sprite }));
+  const customLobby = await a.wait((m) => m.type === "lobby" && m.lobby.seats[0]?.look === "custom", "custom look");
+  assert(customLobby.lobby.seats[0].sprite === sprite, "自定义角色没有进房间");
   b.ws.send(JSON.stringify({ type: "join", code, nickname: "阿乙", look: "fu" }));
   await b.wait((m) => m.type === "joined", "joined B");
   await b.wait((m) => m.type === "lobby" && m.lobby.seats.length === 2, "lobby B");
@@ -167,6 +183,9 @@ try {
   assert(startB.state.players[0].cash === startA.state.players[0].cash, "开局状态不同步");
   assert((startA.state.boardSpirits || []).length >= 2, "开局应刷新神明");
   assert(JSON.stringify(startA.state.boardSpirits) === JSON.stringify(startB.state.boardSpirits), "神明没有同步");
+  assert(startA.state.players[0].sprite === sprite, "自定义角色没有同步到对局");
+  assert(startB.state.players[0].sprite === sprite, "对手看不到自定义角色");
+  assert(startA.state.players[0].look === "custom", "自定义角色外观不对");
   assert(startA.state.players[0].vehicle === "foot", "开局应是步行");
   assert(startB.state.players[1].vehicle === "foot", "对方开局也应是步行");
 

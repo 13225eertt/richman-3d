@@ -214,9 +214,21 @@ function bestLot(state, player) {
   return { uid: card.uid, target: best.i };
 }
 
+function bestSummon(player) {
+  const rank = { foot: 0, moto: 1, car: 2 };
+  const have = rank[player.vehicle || "foot"] || 0;
+  const car = cardById(player, "car");
+  if (car && have < 2) return { uid: car.uid, target: null };
+  const moto = cardById(player, "moto");
+  if (moto && have < 1) return { uid: moto.uid, target: null };
+  return null;
+}
+
 export function pickCard(state) {
   if (!canPlayCards(state)) return null;
   const player = current(state);
+  const summon = bestSummon(player);
+  if (summon) return summon;
   const foes = others(state, player);
   if (!foes.length) return null;
 
@@ -394,13 +406,20 @@ export function decide(state) {
       const have = rank[player.vehicle || "foot"] || 0;
       const wantCar = player.points >= VEHICLES.car.cost + (player.persona === "careful" ? 8 : 0);
       const wantMoto = player.points >= VEHICLES.moto.cost + (player.persona === "careful" ? 6 : 0);
-      if (have < 2 && wantCar) {
-        pnd.buys = 1;
-        return { act: "buyVehicle", vehicle: "car" };
+      const held = new Set(player.cards.map((c) => c.id));
+      if (have < 2 && wantCar && !held.has("car")) {
+        const item = state.shop.find((s) => s.id === "car" && !s.sold);
+        if (item && player.cards.length < 8) {
+          pnd.buys = 1;
+          return { act: "buy", cardId: "car" };
+        }
       }
-      if (have < 1 && wantMoto) {
-        pnd.buys = 1;
-        return { act: "buyVehicle", vehicle: "moto" };
+      if (have < 1 && wantMoto && !held.has("moto") && !held.has("car")) {
+        const item = state.shop.find((s) => s.id === "moto" && !s.sold);
+        if (item && player.cards.length < 8) {
+          pnd.buys = 1;
+          return { act: "buy", cardId: "moto" };
+        }
       }
       for (const id of shopPrefs(player.persona)) {
         const item = state.shop.find((s) => s.id === id && !s.sold);

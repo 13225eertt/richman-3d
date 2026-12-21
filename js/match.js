@@ -29,6 +29,7 @@ export function makeGame(seats, settings) {
     human: !s.bot,
     bot: !!s.bot,
     look: s.look,
+    sprite: s.sprite || "",
     id: s.look,
   }));
   return createGame({

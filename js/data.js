@@ -14,6 +14,7 @@ export const CHARACTERS = [
   { id: "fu", name: "阿福", emoji: "🐼", color: "#1f6bff", persona: "careful", blurb: "金丝眼镜大亨" },
   { id: "qian", name: "钱多多", emoji: "🐯", color: "#12c46a", persona: "gambler", blurb: "街头帽衫少年" },
   { id: "lin", name: "林晓", emoji: "🐰", color: "#c44dff", persona: "balanced", blurb: "旗袍马甲千金" },
+  { id: "chao", name: "潮酷少年", emoji: "🧑", color: "#ff7a18", persona: "balanced", blurb: "真人主角", preset: true },
 ];
 
 export const VEHICLES = {
@@ -151,6 +152,8 @@ export const CARDS = {
   reverse: { name: "转向卡", emoji: "🔄", cost: 10, desc: "让一名玩家掉转方向", target: "anyplayer" },
   monster: { name: "怪兽卡", emoji: "👾", cost: 22, desc: "召唤怪兽，沿途拆毁建筑", target: "none" },
   banish: { name: "送神卡", emoji: "🧿", cost: 16, desc: "立刻送走穷神、衰神或糊涂神", target: "spirit" },
+  moto: { name: "机车卡", emoji: "🏍️", cost: 22, desc: "打出后召唤摩托车，可选 1 或 2 颗骰子", target: "none" },
+  car: { name: "汽车卡", emoji: "🚗", cost: 42, desc: "打出后召唤轿车，可选 1、2 或 3 颗骰子", target: "none" },
 };
 
 export const SPIRITS = {
@@ -184,8 +187,8 @@ export const FATES = [
   { id: "ill", title: "突然不适", text: "去医院休息，下回合无法行动。", effect: "hospital" },
   { id: "lost", title: "钱包落在车上", text: "现金 -1,200。", effect: "cash", amount: -1200 },
   { id: "fame", title: "上了本地头条", text: "点券 +8，现金 +600。", effect: "mix" },
-  { id: "moto", title: "路边的摩托车", text: "有人把一辆摩托车借给你。之后可以选 1 或 2 颗骰子。已经有更好的车就改得点券。", effect: "vehicle", vehicle: "moto" },
-  { id: "car", title: "展厅试驾", text: "难得抽到轿车钥匙。之后可以选 1 到 3 颗骰子。已经有轿车就改得一大笔点券。", effect: "vehicle", vehicle: "car" },
+  { id: "moto", title: "机车卡", text: "得到一张机车卡。打出后才能召唤摩托车。手牌满了就换成点券。", effect: "vehicle", vehicle: "moto" },
+  { id: "car", title: "汽车卡", text: "得到一张汽车卡。打出后才能召唤轿车。手牌满了就换成点券。", effect: "vehicle", vehicle: "car" },
 ];
 
 export const NEWS = [
@@ -199,8 +202,8 @@ export const NEWS = [
   { id: "rate", title: "银行加息", text: "本日存款利息上调，日终按更高比例结算，仍有上限。", effect: "rate" },
   { id: "demo", title: "拆迁通知", text: "两处最高建筑各降一级。", effect: "demolish" },
   { id: "rain", title: "点券大派送", text: "每人点券 +10。", effect: "points" },
-  { id: "moto", title: "机车巡游", text: "城里办机车节，还在步行的人领到一辆摩托车。", effect: "moto" },
-  { id: "car", title: "豪车抽奖", text: "总资产领先的人抽中一辆轿车。", effect: "car" },
+  { id: "moto", title: "机车巡游", text: "城里办机车节，还在步行的人得到一张机车卡。", effect: "moto" },
+  { id: "car", title: "豪车抽奖", text: "总资产领先的人得到一张汽车卡。", effect: "car" },
 ];
 
 export function bailOf(where) {

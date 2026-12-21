@@ -301,6 +301,10 @@ export function play(name) {
       tone(220, 0.2, "sawtooth", 0.08, sfxGain, 110);
       tone(160, 0.28, "square", 0.05);
       break;
+    case "summon":
+      chord([523.25, 659.25, 783.99, 1046.5], 0.34, "triangle", 0.11);
+      noise(0.12, 0.07, 500);
+      break;
     case "banish":
       tone(880, 0.08, "sine", 0.07, sfxGain, 440);
       chord([523, 659, 784], 0.22, "triangle", 0.08);

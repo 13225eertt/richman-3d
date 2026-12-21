@@ -1,0 +1,54 @@
+{
+  "walk-side": {
+    "file": "char-walk-side.png",
+    "frames": 8,
+    "frameWidth": 268,
+    "frameHeight": 512,
+    "sheetSize": [
+      2144,
+      512
+    ],
+    "bytes": 572392,
+    "srcDuration": 6.04,
+    "sampledWindow": [
+      0.8,
+      5.69
+    ],
+    "facing": "right"
+  },
+  "walk-back": {
+    "file": "char-walk-back.png",
+    "frames": 8,
+    "frameWidth": 164,
+    "frameHeight": 512,
+    "sheetSize": [
+      1312,
+      512
+    ],
+    "bytes": 562980,
+    "facing": "back"
+  },
+  "run-side": {
+    "file": "char-run-side.png",
+    "frames": 8,
+    "frameWidth": 283,
+    "frameHeight": 512,
+    "sheetSize": [
+      2264,
+      512
+    ],
+    "bytes": 662775,
+    "srcDuration": 6.04,
+    "sampledWindow": [
+      0.8,
+      5.69
+    ],
+    "facing": "right"
+  },
+  "idle": {
+    "file": "custom-char-preset.png",
+    "width": 511,
+    "height": 1742,
+    "facing": "front"
+  }
+}

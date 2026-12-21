@@ -104,6 +104,25 @@ button { cursor: pointer; }
 }
 .char.on { border-color: var(--lacquer); background: #fff; box-shadow: 0 0 0 3px rgba(157, 36, 48, .15); }
 .char .emoji { font-size: 28px; display: block; }
+.char img.face {
+  width: 46px;
+  height: 46px;
+  object-fit: cover;
+  object-position: center top;
+  border-radius: 50%;
+  display: block;
+  margin: 0 auto 2px;
+}
+.chip-face {
+  width: 18px;
+  height: 18px;
+  object-fit: cover;
+  object-position: center top;
+  border-radius: 50%;
+  vertical-align: -3px;
+}
+#portrait.photo { background-size: cover; background-position: center top; }
+#portrait.photo #portrait-emoji { opacity: 0; }
 .char b { display: block; font-size: 13px; }
 .char small { display: block; color: var(--muted); font-size: 10px; line-height: 1.25; }
 .seg { display: flex; gap: 6px; }
