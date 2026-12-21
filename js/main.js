@@ -1,0 +1,740 @@
+/** Solo loop, online rooms, and 3D board wiring. */
+
+import { CHARACTERS, CARDS } from "./data.js";
+import { aiDevelop, decide, pickCard } from "./ai.js";
+import {
+  applyDecision,
+  canEnd,
+  canManage,
+  canPlayCards,
+  canRoll,
+  createGame,
+  current,
+  endTurn,
+  listTargets,
+  manageAsset,
+  rollAndMove,
+  settleLanding,
+  startTurn,
+  upgradeOwned,
+  useCard,
+} from "./engine.js";
+import { createCityScene } from "./scene3d.js";
+import { wait } from "./util.js";
+import * as ui from "./ui.js";
+
+const SAVE_KEY = "dushi-dafuweng-v1";
+const PREF_KEY = "dushi-dafuweng-prefs";
+const NET_KEY = "dushi-dafuweng-net";
+
+const setup = { human: 0, opponents: 2, days: 20, dice: 2 };
+const session = { autoplay: false, fast: false, sound: true, online: false, you: 0 };
+let state = null;
+let generation = 0;
+let decisionWait = null;
+let rollWait = null;
+let endWait = null;
+let targetWait = null;
+let scene = null;
+let socket = null;
+let net = { code: "", token: "", you: 0 };
+let lobby = null;
+let animChain = Promise.resolve();
+let netEpoch = 0;
+
+function $(id) {
+  return document.getElementById(id);
+}
+
+function ensureScene() {
+  if (scene) {
+    scene.resize();
+    return scene;
+  }
+  const canvas = $("city");
+  scene = createCityScene(canvas, {
+    onTile: (index) => {
+      if (!targetWait || !ui.hasPick()) return;
+      if (!ui.isPickable(index)) {
+        ui.toast("这个格子不能选");
+        return;
+      }
+      targetWait(index);
+    },
+  });
+  ui.setScenePick((indices) => scene.setPick(indices));
+  return scene;
+}
+
+function loadPrefs() {
+  try {
+    const p = JSON.parse(localStorage.getItem(PREF_KEY) || "{}");
+    if (typeof p.fast === "boolean") session.fast = p.fast;
+    if (typeof p.sound === "boolean") session.sound = p.sound;
+  } catch {
+    /* ignore */
+  }
+  ui.setMuted(!session.sound);
+}
+function savePrefs() {
+  localStorage.setItem(PREF_KEY, JSON.stringify({ fast: session.fast, sound: session.sound }));
+}
+function saveGame() {
+  if (!state || session.online) return;
+  try {
+    const copy = JSON.parse(JSON.stringify(state));
+    delete copy.toast;
+    localStorage.setItem(SAVE_KEY, JSON.stringify(copy));
+  } catch {
+    /* private mode */
+  }
+}
+function loadGame() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    if (!data || data.v !== 1 || !Array.isArray(data.players)) return null;
+    data.ending = false;
+    data.toast = "";
+    data.lastMove = null;
+    if (data.needLanding && !data.pending && !data.over) settleLanding(data);
+    return data;
+  } catch {
+    return null;
+  }
+}
+function refreshContinue() {
+  const btn = $("btn-continue");
+  const data = loadGame();
+  btn.hidden = !data;
+  btn.textContent = data?.over ? "查看上一局结果" : "继续上次单人局";
+}
+
+function rivalsText() {
+  const names = [];
+  for (let i = 1; i <= setup.opponents; i++) names.push(CHARACTERS[(setup.human + i) % CHARACTERS.length].name);
+  $("rival-line").textContent = `对手：${names.join("、")}`;
+}
+function paintChars() {
+  const row = $("char-row");
+  row.innerHTML = CHARACTERS.map(
+    (c, i) => `<button type="button" class="char${i === setup.human ? " on" : ""}" data-char="${i}">
+      <span class="emoji">${c.emoji}</span><b>${c.name}</b><small>${c.blurb}</small>
+    </button>`,
+  ).join("");
+  row.querySelectorAll("[data-char]").forEach((btn) => {
+    btn.onclick = () => {
+      setup.human = Number(btn.dataset.char);
+      paintChars();
+      rivalsText();
+    };
+  });
+}
+function bindSeg(id, key, parse) {
+  const root = $(id);
+  root.querySelectorAll("button").forEach((btn) => {
+    btn.onclick = () => {
+      setup[key] = parse(btn.dataset.value);
+      root.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b === btn));
+      rivalsText();
+    };
+  });
+}
+
+function thinkTime(type) {
+  if (session.fast) return 70;
+  if (type === "fate" || type === "news" || type === "info") return 700;
+  if (type === "buy" || type === "upgrade" || type === "toll" || type === "raise") return 480;
+  return 320;
+}
+function alive(gen) {
+  return gen === generation && state && !session.online;
+}
+function abortWaits() {
+  const token = { aborted: true };
+  if (decisionWait) { const r = decisionWait; decisionWait = null; r(token); }
+  if (rollWait) { const r = rollWait; rollWait = null; r(token); }
+  if (endWait) { const r = endWait; endWait = null; r(token); }
+  if (targetWait) { const r = targetWait; targetWait = null; r(null); }
+  ui.closeDrawer();
+  ui.setPickSet(null);
+}
+function decisionIsHuman() {
+  if (session.autoplay || !state?.pending) return false;
+  const pnd = state.pending;
+  if (pnd.type === "raise") return !!state.players[pnd.playerId]?.human;
+  return !!current(state).human;
+}
+function paint() {
+  if (!state) return;
+  ensureScene().sync(state);
+  ui.render(state, session);
+}
+function resolveAmounts(decision) {
+  if (!state?.pending) return;
+  const player = state.players[state.pending.playerId != null ? state.pending.playerId : state.current];
+  if (decision.liqIndex != null) {
+    decision.act = "liquidate";
+    decision.option = ui.liqOption(state, decision.liqIndex);
+  }
+  if ((decision.act === "deposit" || decision.act === "withdraw") && decision.amountSpec) {
+    const pool = decision.act === "deposit" ? player.cash : player.deposit;
+    if (decision.amountSpec === "all") decision.amount = pool;
+    else if (decision.amountSpec === "half") decision.amount = Math.floor(pool / 2);
+    else decision.amount = Math.min(pool, Number(decision.amountSpec) || 0);
+  }
+}
+
+async function drain(gen) {
+  let guard = 0;
+  while (guard++ < 36 && alive(gen) && state.beganTurn && !state.over) {
+    if (state.lastMove) {
+      const mv = state.lastMove;
+      state.lastMove = null;
+      ui.suppress(true);
+      await ensureScene().animateMove(mv, session.fast);
+      ui.suppress(false);
+      if (!alive(gen)) return;
+      paint();
+    }
+    if (state.needLanding && !state.pending) {
+      settleLanding(state);
+      paint();
+    }
+    if (!state.pending) break;
+    let decision;
+    if (decisionIsHuman()) {
+      paint();
+      decision = await new Promise((res) => { decisionWait = res; });
+      decisionWait = null;
+    } else {
+      paint();
+      await wait(thinkTime(state.pending.type));
+      if (!alive(gen) || !state.pending) return;
+      decision = decide(state);
+    }
+    if (!decision || decision.aborted || !alive(gen)) return;
+    resolveAmounts(decision);
+    applyDecision(state, decision);
+    if (state.toast) { ui.toast(state.toast); state.toast = ""; }
+    paint();
+    wakeIfTurnFinished();
+    if (!state.beganTurn || state.over) break;
+  }
+}
+function wakeIfTurnFinished() {
+  if (!state || (state.beganTurn && !state.over)) return;
+  if (endWait) { const r = endWait; endWait = null; r("done"); }
+  if (rollWait) { const r = rollWait; rollWait = null; r("abort"); }
+}
+async function aiPrelude(gen) {
+  for (let i = 0; i < 2; i++) {
+    if (!alive(gen) || !state.beganTurn || state.over) return;
+    const pick = pickCard(state);
+    if (!pick) return;
+    const res = useCard(state, pick.uid, pick.target);
+    ui.toast(res.reason || "");
+    paint();
+    await wait(session.fast ? 90 : 420);
+    if (state.pending || state.lastMove || state.needLanding) await drain(gen);
+  }
+}
+async function waitRoll(gen) {
+  paint();
+  while (alive(gen) && !state.hasRolled && state.beganTurn && !state.over) {
+    if (session.autoplay || !current(state).human) return "auto";
+    const msg = await new Promise((res) => { rollWait = res; });
+    rollWait = null;
+    if (!alive(gen) || !msg || msg.aborted) return "abort";
+    if (msg === "rolled" || msg === "auto") return msg;
+  }
+  return "abort";
+}
+async function waitEnd(gen) {
+  paint();
+  while (alive(gen) && canEnd(state) && !state.over) {
+    if (session.autoplay || !current(state).human) {
+      aiDevelop(state);
+      endTurn(state);
+      return;
+    }
+    const msg = await new Promise((res) => { endWait = res; });
+    endWait = null;
+    if (!alive(gen) || !msg || msg.aborted || msg === "done") return;
+    if (msg === "end" || msg === "auto") {
+      if (msg === "auto") aiDevelop(state);
+      if (state.beganTurn && !state.over) endTurn(state);
+      return;
+    }
+  }
+}
+async function playOneTurn(gen) {
+  if (!alive(gen) || state.over) return;
+  if (!state.beganTurn) {
+    const info = startTurn(state);
+    saveGame();
+    paint();
+    if (info.monster) {
+      ui.suppress(true);
+      await ensureScene().animateMonster(info.monster, session.fast);
+      ui.suppress(false);
+    }
+    if (!alive(gen)) return;
+    paint();
+    await drain(gen);
+    if (!alive(gen) || state.over || !state.beganTurn) return;
+  } else {
+    await drain(gen);
+    if (!alive(gen) || state.over || !state.beganTurn) return;
+  }
+  if (!state.hasRolled) {
+    let mode = "human";
+    if (!current(state).human || session.autoplay) mode = "auto";
+    else mode = await waitRoll(gen);
+    if (!alive(gen) || mode === "abort") return;
+    if (mode === "auto" || session.autoplay || !current(state).human) {
+      await aiPrelude(gen);
+      if (!alive(gen) || state.over || !state.beganTurn) return;
+      if (!state.hasRolled) rollAndMove(state, state.forcedRoll);
+    }
+    if (state.diceFaces?.length) {
+      ui.suppress(true);
+      await ensureScene().animateDice(state.diceFaces, session.fast);
+      ui.suppress(false);
+    }
+    if (!alive(gen)) return;
+    if (state.lastMove) {
+      const mv = state.lastMove;
+      state.lastMove = null;
+      ui.suppress(true);
+      await ensureScene().animateMove(mv, session.fast);
+      ui.suppress(false);
+    }
+    if (!alive(gen)) return;
+    paint();
+    await drain(gen);
+    if (!alive(gen) || state.over || !state.beganTurn) return;
+  }
+  if (canEnd(state)) {
+    if (!current(state).human || session.autoplay) {
+      aiDevelop(state);
+      endTurn(state);
+    } else await waitEnd(gen);
+  } else if (state.beganTurn && state.hasRolled && !state.pending && !state.needLanding && !state.over) {
+    endTurn(state);
+  }
+  paint();
+}
+async function run(gen) {
+  ui.showGame();
+  ensureScene();
+  paint();
+  if (state.over) return;
+  while (alive(gen) && !state.over) {
+    await playOneTurn(gen);
+    if (!alive(gen)) return;
+    saveGame();
+    paint();
+  }
+  if (gen === generation && state?.over) {
+    saveGame();
+    paint();
+  }
+}
+function bootSolo(next) {
+  generation += 1;
+  const gen = generation;
+  session.online = false;
+  session.autoplay = false;
+  session.you = next.players.findIndex((p) => p.human);
+  abortWaits();
+  state = next;
+  window.__DFW = { get state() { return state; }, session, scene: () => scene };
+  ui.showGame();
+  ensureScene();
+  saveGame();
+  refreshContinue();
+  setTimeout(() => {
+    if (gen !== generation) return;
+    scene.recenter(current(state).pos);
+    run(gen);
+  }, 30);
+}
+function startNew() {
+  const human = { ...CHARACTERS[setup.human], human: true, look: CHARACTERS[setup.human].id };
+  const players = [human];
+  for (let i = 1; i <= setup.opponents; i++) {
+    const c = CHARACTERS[(setup.human + i) % CHARACTERS.length];
+    players.push({ ...c, human: false, look: c.id, bot: true });
+  }
+  bootSolo(createGame({
+    players,
+    maxDays: setup.days > 0 ? setup.days : null,
+    diceCount: setup.dice,
+    seed: (Date.now() ^ Math.floor(Math.random() * 1e9)) | 0 || 1,
+    setup: { human: setup.human, opponents: setup.opponents, days: setup.days, dice: setup.dice },
+  }));
+}
+function resume() {
+  const data = loadGame();
+  if (!data) return;
+  if (data.setup) {
+    setup.human = data.setup.human ?? setup.human;
+    setup.opponents = data.setup.opponents ?? setup.opponents;
+    setup.days = data.setup.days ?? setup.days;
+    setup.dice = data.setup.dice ?? setup.dice;
+  }
+  bootSolo(data);
+}
+
+function wsUrl() {
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  return `${proto}://${location.host}/ws`;
+}
+function send(msg) {
+  if (socket && socket.readyState === 1) socket.send(JSON.stringify(msg));
+}
+function saveNet() {
+  sessionStorage.setItem(NET_KEY, JSON.stringify({ code: net.code, token: net.token }));
+}
+function connect() {
+  return new Promise((resolve, reject) => {
+    if (socket && socket.readyState === 1) { resolve(); return; }
+    socket = new WebSocket(wsUrl());
+    socket.onopen = () => resolve();
+    socket.onerror = () => reject(new Error("连不上服务器"));
+    socket.onmessage = (ev) => onNet(JSON.parse(ev.data));
+    socket.onclose = () => {
+      if (session.online && net.token) setTimeout(() => reconnect(), 800);
+    };
+  });
+}
+async function reconnect() {
+  if (!net.token || !net.code) return;
+  const epoch = netEpoch;
+  try {
+    await connect();
+    if (epoch !== netEpoch) return;
+    send({ type: "reconnect", code: net.code, token: net.token });
+  } catch {
+    setTimeout(() => reconnect(), 1500);
+  }
+}
+function onNet(msg) {
+  if (msg.type === "error") { ui.toast(msg.message); return; }
+  if (msg.type === "notice") { ui.toast(msg.message); return; }
+  if (msg.type === "joined") {
+    net = { code: msg.code, token: msg.token, you: msg.you };
+    saveNet();
+    return;
+  }
+  if (msg.type === "lobby") {
+    lobby = msg.lobby;
+    net.you = msg.you;
+    renderLobby();
+    ui.showScreen("screen-lobby");
+    return;
+  }
+  if (msg.type === "chat") {
+    ui.toast(`${msg.from}：${msg.text}`);
+    return;
+  }
+  if (msg.type === "state") {
+    session.online = true;
+    session.you = msg.you;
+    session.autoplay = false;
+    const incoming = msg.state;
+    animChain = animChain.then(async () => {
+      state = incoming;
+      ui.showGame();
+      ensureScene();
+      if (msg.anim?.dice) await scene.animateDice(msg.anim.dice, session.fast);
+      if (msg.anim?.monster) await scene.animateMonster(msg.anim.monster, session.fast);
+      if (msg.anim?.move) await scene.animateMove(msg.anim.move, session.fast);
+      paint();
+    }).catch((err) => ui.toast(err.message || "同步失败"));
+  }
+}
+
+function renderLobby() {
+  if (!lobby) return;
+  $("lobby-code").textContent = lobby.code;
+  const link = `${location.origin}${location.pathname}?room=${lobby.code}`;
+  $("lobby-link").textContent = link;
+  $("lobby-seats").innerHTML = lobby.seats.map((s) => {
+    const c = CHARACTERS.find((x) => x.id === s.look);
+    return `<div class="seat"><span>${c?.emoji || ""} ${s.nickname}${s.host ? " · 房主" : ""}${s.bot ? " · 电脑" : ""}</span><b>${s.bot ? "电脑" : s.ready ? "已准备" : s.connected ? "未准备" : "离线"}</b></div>`;
+  }).join("");
+  const me = lobby.seats[net.you];
+  const used = new Set(lobby.seats.filter((s) => s.index !== net.you).map((s) => s.look));
+  $("lobby-chars").innerHTML = CHARACTERS.map((c) => `<button type="button" class="char${me?.look === c.id ? " on" : ""}" data-look="${c.id}" ${used.has(c.id) ? "disabled" : ""}>
+    <span class="emoji">${c.emoji}</span><b>${c.name}</b><small>${c.blurb}</small>
+  </button>`).join("");
+  $("lobby-chars").querySelectorAll("[data-look]").forEach((btn) => {
+    btn.onclick = () => send({ type: "look", look: btn.dataset.look });
+  });
+  const host = me?.host;
+  $("host-settings").hidden = !host;
+  $("btn-lobby-start").hidden = !host;
+  $("btn-ready").textContent = me?.ready ? "取消准备" : "准备";
+  $("btn-ready").hidden = !!host;
+  if (host) $("btn-ready").hidden = true;
+}
+
+async function createRoom() {
+  try {
+    netEpoch += 1;
+    await connect();
+    send({ type: "create", nickname: $("nick-home").value, look: "shu" });
+  } catch (err) {
+    ui.toast(err.message);
+  }
+}
+async function joinRoom(code) {
+  try {
+    netEpoch += 1;
+    await connect();
+    send({ type: "join", code, nickname: $("nick-home").value, look: "fu" });
+  } catch (err) {
+    ui.toast(err.message);
+  }
+}
+
+async function useFromHand(uid) {
+  const player = session.online ? state.players[session.you] : current(state);
+  const card = player.cards.find((c) => c.uid === uid);
+  if (!card) return;
+  if (!canPlayCards(state) || current(state).id !== player.id) {
+    ui.toast("现在不能出牌");
+    return;
+  }
+  const spec = CARDS[card.id];
+  let target = null;
+  if (spec.target !== "none") {
+    target = await askTarget(spec, card.id);
+    if (target == null) return;
+  }
+  if (session.online) {
+    send({ type: "action", action: { kind: "card", uid, target } });
+    return;
+  }
+  const res = useCard(state, uid, target);
+  ui.toast(res.reason || (res.ok ? "已使用" : "用不了"));
+  paint();
+  if (res.ok && (state.pending || state.lastMove || state.needLanding)) await drain(generation);
+  paint();
+  saveGame();
+}
+function askTarget(spec, cardId) {
+  const targets = listTargets(state, cardId);
+  if (!targets.length) {
+    ui.toast(cardId === "buy" ? "没有能买的地" : "没有合适的目标");
+    return Promise.resolve(null);
+  }
+  const tileLike = spec.target === "tile" || spec.target === "lot" || spec.target === "building";
+  if (tileLike) ui.setPickSet(targets.map((t) => t.value));
+  paint();
+  ui.openDrawer(ui.targetHTML(`使用${spec.name}`, targets));
+  return new Promise((resolve) => {
+    targetWait = (value) => {
+      targetWait = null;
+      ui.setPickSet(null);
+      ui.closeDrawer();
+      paint();
+      resolve(value);
+    };
+  });
+}
+function onRollClick() {
+  if (!state || state.over) return;
+  if (session.online) {
+    if (canEnd(state) && current(state).id === session.you) send({ type: "action", action: { kind: "end" } });
+    else if (canRoll(state) && current(state).id === session.you) send({ type: "action", action: { kind: "roll" } });
+    return;
+  }
+  if (canEnd(state) && !canRoll(state)) {
+    if (endWait) { const r = endWait; endWait = null; r("end"); }
+    return;
+  }
+  if (!canRoll(state)) return;
+  rollAndMove(state, state.forcedRoll);
+  if (navigator.vibrate) navigator.vibrate(12);
+  if (rollWait) { const r = rollWait; rollWait = null; r("rolled"); }
+}
+function openAssets(playerId) {
+  const id = playerId != null ? Number(playerId) : (session.online ? session.you : current(state).id);
+  const manage = !session.online && canManage(state) && id === current(state).id;
+  const onlineManage = session.online && state.current === session.you && id === session.you && !state.pending;
+  ui.openDrawer(ui.assetHTML(state, id, manage || onlineManage));
+}
+function handleDrawer(data) {
+  if (!data || !state) return;
+  if (data.d === "cancel") {
+    if (targetWait) targetWait(null);
+    else ui.closeDrawer();
+    return;
+  }
+  if (data.d === "target") {
+    if (targetWait) targetWait(Number(data.value));
+    return;
+  }
+  if (data.d === "card") {
+    ui.closeDrawer();
+    useFromHand(data.uid);
+    return;
+  }
+  if (data.d === "player") { openAssets(data.id); return; }
+  if (data.d === "upgrade" || data.d === "down" || data.d === "mortgage" || data.d === "redeem") {
+    const tile = Number(data.tile);
+    if (session.online) {
+      send({ type: "action", action: { kind: "manage", op: data.d === "down" ? "down" : data.d, tile } });
+      ui.closeDrawer();
+      return;
+    }
+    const res = data.d === "upgrade"
+      ? upgradeOwned(state, tile)
+      : manageAsset(state, { kind: data.d === "down" ? "down" : data.d, tile });
+    if (!res.ok) ui.toast(res.reason);
+    paint();
+    openAssets(current(state).id);
+    saveGame();
+    return;
+  }
+  if (data.d === "sound") {
+    session.sound = !session.sound;
+    ui.setMuted(!session.sound);
+    savePrefs();
+    ui.openDrawer(ui.menuHTML(session.sound));
+    return;
+  }
+  if (data.d === "rules") { ui.openDrawer(ui.rulesHTML()); return; }
+  if (data.d === "save") {
+    if (!session.online) saveGame();
+    generation += 1;
+    abortWaits();
+    session.online = false;
+    ui.showStart();
+    refreshContinue();
+  }
+}
+function leaveOver(action) {
+  if (action === "again" && !session.online && state?.setup) {
+    setup.human = state.setup.human;
+    setup.opponents = state.setup.opponents;
+    setup.days = state.setup.days;
+    setup.dice = state.setup.dice;
+    startNew();
+    return;
+  }
+  generation += 1;
+  abortWaits();
+  session.online = false;
+  ui.showStart();
+  refreshContinue();
+}
+
+function bind() {
+  $("btn-solo").onclick = () => ui.showScreen("screen-solo");
+  $("btn-online").onclick = () => { $("online-box").hidden = !$("online-box").hidden; };
+  $("btn-create").onclick = createRoom;
+  $("btn-join").onclick = () => joinRoom($("room-code").value.trim());
+  $("btn-back-home").onclick = () => ui.showStart();
+  $("btn-start").onclick = startNew;
+  $("btn-continue").onclick = resume;
+  $("btn-copy").onclick = async () => {
+    const link = $("lobby-link").textContent;
+    try { await navigator.clipboard.writeText(link); ui.toast("邀请链接已复制"); }
+    catch { ui.toast(link); }
+  };
+  $("btn-ready").onclick = () => {
+    const me = lobby?.seats?.[net.you];
+    send({ type: "ready", ready: !me?.ready });
+  };
+  $("btn-lobby-start").onclick = () => send({ type: "start" });
+  $("btn-add-bot").onclick = () => send({ type: "addBot" });
+  $("btn-remove-bot").onclick = () => send({ type: "removeBot" });
+  $("btn-leave-lobby").onclick = () => {
+    socket?.close();
+    session.online = false;
+    ui.showStart();
+  };
+  const hostSeg = (id, key) => {
+    $(id).querySelectorAll("button").forEach((btn) => {
+      btn.onclick = () => {
+        if (!lobby) return;
+        const next = { ...lobby.settings, [key]: Number(btn.dataset.value) };
+        send({ type: "settings", seats: next.seats, days: next.days, dice: next.dice });
+      };
+    });
+  };
+  hostSeg("lobby-seats-n", "seats");
+  hostSeg("lobby-days", "days");
+  hostSeg("lobby-dice", "dice");
+  bindSeg("seg-opponents", "opponents", Number);
+  bindSeg("seg-days", "days", Number);
+  bindSeg("seg-dice", "dice", Number);
+  $("btn-roll").onclick = onRollClick;
+  $("btn-cards").onclick = () => {
+    if (!state || !canPlayCards(state) || current(state).id !== (session.online ? session.you : current(state).id)) {
+      ui.toast("现在不能出牌");
+      return;
+    }
+    ui.openDrawer(ui.handHTML(state));
+  };
+  $("btn-assets").onclick = () => openAssets(session.online ? session.you : state.players.find((p) => p.human)?.id ?? 0);
+  $("btn-map").onclick = () => scene?.overview();
+  $("btn-center").onclick = () => state && scene?.recenter(current(state).pos);
+  $("btn-speed").onclick = () => { session.fast = !session.fast; savePrefs(); paint(); };
+  $("btn-auto").onclick = () => {
+    if (session.online) return;
+    session.autoplay = !session.autoplay;
+    paint();
+    if (!session.autoplay) return;
+    if (rollWait) { const r = rollWait; rollWait = null; r("auto"); }
+    if (endWait) { const r = endWait; endWait = null; r("auto"); }
+    if (decisionWait) { const r = decisionWait; decisionWait = null; r(decide(state)); }
+  };
+  $("btn-chat").onclick = () => { $("chat-bar").hidden = !$("chat-bar").hidden; };
+  $("chat-bar").querySelectorAll("[data-chat]").forEach((btn) => {
+    btn.onclick = () => send({ type: "chat", text: btn.dataset.chat });
+  });
+  $("btn-menu").onclick = () => ui.openDrawer(ui.menuHTML(session.sound));
+  $("log-peek").onclick = () => state && ui.openDrawer(ui.logHTML(state));
+}
+
+ui.bindUI({
+  decision: (d) => {
+    resolveAmounts(d);
+    if (session.online) {
+      send({ type: "action", action: { kind: "decision", decision: d } });
+      return;
+    }
+    if (decisionWait) { const r = decisionWait; decisionWait = null; r(d); }
+  },
+  over: leaveOver,
+  tile: () => {},
+  drawer: handleDrawer,
+});
+
+loadPrefs();
+paintChars();
+rivalsText();
+bind();
+refreshContinue();
+ui.showStart();
+
+const params = new URLSearchParams(location.search);
+const invite = params.get("room");
+if (invite) {
+  $("room-code").value = invite.toUpperCase();
+  $("online-box").hidden = false;
+}
+const saved = JSON.parse(sessionStorage.getItem(NET_KEY) || "null");
+if (saved?.token && saved?.code && (!invite || invite.toUpperCase() === saved.code)) {
+  net = { code: saved.code, token: saved.token, you: 0 };
+  reconnect();
+}
+
+window.addEventListener("error", (e) => ui.toast(e.message || "出现了一个错误"));
+window.__DFW = { get state() { return state; }, session, scene: () => scene };

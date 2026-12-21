@@ -1,0 +1,441 @@
+/** Heuristic opponents. Decisions are deterministic so a saved game stays stable. */
+
+import { BOARD_LEN, CARDS, GROUPS, TILES } from "./data.js";
+import { mod } from "./util.js";
+import {
+  canPlayCards,
+  canSpend,
+  computeToll,
+  current,
+  diceRange,
+  endTurn,
+  liquidationOptions,
+  upgradeOwned,
+  livingPlayers,
+  previewPosition,
+  resolveAll,
+  rollAndMove,
+  setProgress,
+  startTurn,
+  tollOf,
+  totalAssets,
+  useCard,
+} from "./engine.js";
+
+function reserveOf(persona) {
+  if (persona === "aggressive") return 1200;
+  if (persona === "careful") return 6800;
+  if (persona === "gambler") return 1800;
+  return 3400;
+}
+
+function funds(player) {
+  return player.cash + player.deposit;
+}
+
+export function wantBuy(state, player, tileIndex, price) {
+  if (!canSpend(player, price)) return false;
+  const after = funds(player) - price;
+  const set = setProgress(state, tileIndex, player.id);
+  const completes = set.total > 1 && set.n === set.total;
+  if (completes && after >= 300) return true;
+  const persona = player.persona;
+  if (persona === "careful") return after >= 6800 || (price <= 2200 && after >= 4500);
+  if (persona === "aggressive") return after >= 700;
+  if (persona === "gambler") return after >= 1400 && price <= 6800;
+  return after >= 2400;
+}
+
+function wantUpgrade(state, player, tileIndex, cost, level) {
+  if (!canSpend(player, cost)) return false;
+  const after = funds(player) - cost;
+  const set = setProgress(state, tileIndex, player.id);
+  if (set.mono && after >= 600) return true;
+  if (level === 0 && after >= reserveOf(player.persona) * 0.45) return true;
+  if (player.persona === "careful") return after >= 7500;
+  if (player.persona === "aggressive") return after >= 1000;
+  if (player.persona === "gambler") return after >= 2200 && level < 2;
+  return after >= 2800;
+}
+
+function scoreStop(state, player, index) {
+  const tile = TILES[index];
+  if (!tile) return 0;
+  if (state.items.some((it) => it.tile === index && it.kind === "bomb")) return -90;
+  if (state.items.some((it) => it.tile === index && it.kind === "mine")) return -35;
+  if (tile.kind === "property") {
+    const prop = state.props[index];
+    if (prop.owner == null) {
+      return wantBuy(state, player, index, GROUPS[tile.group].land) ? 16 + GROUPS[tile.group].land / 350 : -4;
+    }
+    if (prop.owner === player.id) {
+      if (prop.mortgaged) return 4;
+      if (prop.level < 3) return 14 + prop.level * 6;
+      return 6;
+    }
+    if (prop.mortgaged) return 5;
+    return -tollOf(state, index) / 90;
+  }
+  if (tile.kind === "tax") return -16;
+  if (tile.kind === "hospital" || tile.kind === "jail") return -8;
+  if (tile.kind === "lottery") return player.persona === "gambler" ? 14 : -3;
+  if (tile.kind === "shop") return player.points >= 12 ? 12 : 1;
+  if (tile.kind === "bank") return player.cash > reserveOf(player.persona) ? 10 : 2;
+  if (tile.kind === "stock") return player.persona === "gambler" ? 11 : 4;
+  if (tile.kind === "fate" || tile.kind === "news" || tile.kind === "park" || tile.kind === "start") return 6;
+  return 0;
+}
+
+function cardById(player, id) {
+  return player.cards.find((c) => c.id === id) || null;
+}
+
+function others(state, player) {
+  return livingPlayers(state).filter((p) => p.id !== player.id);
+}
+
+function bestRemote(state, player) {
+  if (state.hasRolled || player.turtle > 0) return null;
+  const card = cardById(player, "remote");
+  if (!card) return null;
+  const range = diceRange(state, player);
+  let best = null;
+  let sum = 0;
+  let count = 0;
+  for (let t = range.min; t <= range.max; t++) {
+    const dest = previewPosition(state, player, t);
+    const s = scoreStop(state, player, dest);
+    sum += s;
+    count += 1;
+    if (!best || s > best.s) best = { t, s, dest };
+  }
+  const avg = sum / count;
+  if (best && best.s >= avg + 12 && best.s >= 16) return { uid: card.uid, target: best.t };
+  return null;
+}
+
+function pathLoss(state, player, sign) {
+  let pos = player.pos;
+  let loss = 0;
+  let hits = 0;
+  for (let i = 0; i < 7; i++) {
+    pos = mod(pos + player.dir * sign, BOARD_LEN);
+    const prop = state.props[pos];
+    if (prop && prop.owner != null && prop.owner !== player.id && !prop.mortgaged) {
+      loss += tollOf(state, pos);
+      hits += 1;
+    }
+  }
+  return { loss, hits };
+}
+
+function bestBlock(state, player) {
+  const card = cardById(player, "block");
+  if (!card) return null;
+  let best = null;
+  for (const other of others(state, player)) {
+    for (let step = 2; step <= 9; step++) {
+      const dest = previewPosition(state, other, step);
+      const prop = state.props[dest];
+      if (!prop || prop.owner !== player.id || prop.mortgaged) continue;
+      if (TILES[dest].kind === "start") continue;
+      if (state.items.some((it) => it.tile === dest)) continue;
+      const toll = tollOf(state, dest);
+      if (!best || toll > best.toll) best = { dest, toll };
+    }
+  }
+  if (best && best.toll >= 500) return { uid: card.uid, target: best.dest };
+  return null;
+}
+
+function placeAhead(state, player, cardId, minStep, maxStep) {
+  const card = cardById(player, cardId);
+  if (!card || state.items.length >= 8) return null;
+  const foes = others(state, player).sort((a, b) => b.cash - a.cash);
+  const foe = foes[0];
+  if (!foe) return null;
+  for (let step = minStep; step <= maxStep; step++) {
+    let pos = foe.pos;
+    let blocked = false;
+    for (let i = 0; i < step; i++) {
+      pos = mod(pos + foe.dir, BOARD_LEN);
+      if (state.items.some((it) => it.tile === pos && it.kind === "roadblock")) {
+        blocked = true;
+        break;
+      }
+    }
+    if (blocked) continue;
+    if (TILES[pos].kind === "start") continue;
+    if (state.items.some((it) => it.tile === pos)) continue;
+    const prop = state.props[pos];
+    if (prop && prop.owner === player.id) continue;
+    return { uid: card.uid, target: pos };
+  }
+  return null;
+}
+
+function bestWreck(state, player) {
+  const card = cardById(player, "wreck");
+  if (!card) return null;
+  let best = null;
+  for (let i = 0; i < TILES.length; i++) {
+    const prop = state.props[i];
+    if (!prop || prop.owner == null || prop.owner === player.id || prop.mortgaged || prop.level <= 0) continue;
+    const toll = tollOf(state, i);
+    const score = prop.level * 1000 + toll;
+    if (!best || score > best.score) best = { i, score, level: prop.level };
+  }
+  if (!best) return null;
+  if (best.level >= 2 || (best.level >= 1 && player.persona === "aggressive")) return { uid: card.uid, target: best.i };
+  return null;
+}
+
+function bestLot(state, player) {
+  const card = cardById(player, "buy");
+  if (!card) return null;
+  let best = null;
+  for (let i = 0; i < TILES.length; i++) {
+    const tile = TILES[i];
+    const prop = state.props[i];
+    if (tile.kind !== "property" || !prop || prop.mortgaged) continue;
+    if (prop.owner === player.id) continue;
+    if (prop.owner != null && prop.level > 0) continue;
+    const price = prop.owner == null ? GROUPS[tile.group].land : Math.floor(GROUPS[tile.group].land * 1.5);
+    if (!wantBuy(state, player, i, price)) continue;
+    const set = setProgress(state, i, player.id);
+    const score = (set.n === set.total ? 100000 : 0) + GROUPS[tile.group].land - price;
+    if (!best || score > best.score) best = { i, score };
+  }
+  if (!best) return null;
+  return { uid: card.uid, target: best.i };
+}
+
+export function pickCard(state) {
+  if (!canPlayCards(state)) return null;
+  const player = current(state);
+  const foes = others(state, player);
+  if (!foes.length) return null;
+
+  const remote = bestRemote(state, player);
+  if (remote) return remote;
+
+  const poorGap = foes
+    .map((f) => ({ f, gap: f.cash - player.cash }))
+    .sort((a, b) => b.gap - a.gap)[0];
+  const equal = cardById(player, "equal");
+  if (equal && poorGap && poorGap.gap >= 4000) return { uid: equal.uid, target: poorGap.f.id };
+
+  const wreck = bestWreck(state, player);
+  if (wreck) return wreck;
+
+  const audit = cardById(player, "audit");
+  if (audit) {
+    const richCash = foes.slice().sort((a, b) => b.cash - a.cash)[0];
+    if (richCash && richCash.cash >= 7000) return { uid: audit.uid, target: richCash.id };
+  }
+
+  const block = bestBlock(state, player);
+  if (block) return block;
+
+  const lot = bestLot(state, player);
+  if (lot) return lot;
+
+  const free = cardById(player, "free");
+  if (free && player.freeTolls <= 0 && !state.hasRolled) {
+    const range = diceRange(state, player);
+    let worst = 0;
+    for (let t = range.min; t <= range.max; t++) {
+      const dest = previewPosition(state, player, t);
+      const prop = state.props[dest];
+      if (prop && prop.owner != null && prop.owner !== player.id && !prop.mortgaged) {
+        worst = Math.max(worst, tollOf(state, dest));
+      }
+    }
+    if (worst >= 1600) return { uid: free.uid, target: null };
+  }
+
+  const leader = foes.slice().sort((a, b) => totalAssets(state, b) - totalAssets(state, a))[0];
+  const turtle = cardById(player, "turtle");
+  if (turtle && leader && leader.turtle <= 0 && totalAssets(state, leader) > totalAssets(state, player) * 1.12) {
+    return { uid: turtle.uid, target: leader.id };
+  }
+
+  const reverse = cardById(player, "reverse");
+  if (reverse) {
+    const ahead = pathLoss(state, player, 1);
+    const back = pathLoss(state, player, -1);
+    if (ahead.loss > back.loss + 900) return { uid: reverse.uid, target: player.id };
+    if (leader) {
+      const threat = pathLoss(state, leader, 1);
+      if (threat.hits >= 2 && threat.loss >= 1200) return { uid: reverse.uid, target: leader.id };
+    }
+  }
+
+  if (player.persona !== "careful" || (leader && totalAssets(state, leader) > totalAssets(state, player) * 1.4)) {
+    const bomb = placeAhead(state, player, "bomb", 3, 8);
+    if (bomb && player.persona !== "careful") return bomb;
+    const mine = placeAhead(state, player, "mine", 2, 7);
+    if (mine && player.persona === "aggressive") return mine;
+  }
+
+  const monster = cardById(player, "monster");
+  if (monster && !state.monster) {
+    let levels = 0;
+    for (const prop of state.props) {
+      if (prop && prop.owner != null && prop.owner !== player.id && !prop.mortgaged) levels += prop.level;
+    }
+    const need = player.persona === "aggressive" ? 4 : 6;
+    if (levels >= need) return { uid: monster.uid, target: null };
+  }
+
+  return null;
+}
+
+function maybeTrade(state, player) {
+  const reserve = reserveOf(player.persona);
+  if (player.persona === "gambler" || player.persona === "balanced") {
+    const dip = state.stocks.slice().sort((a, b) => a.change - b.change)[0];
+    if (dip && dip.change <= -4 && player.cash - dip.price >= reserve * 0.45) {
+      return { act: "buyStock", stockId: dip.id, qty: 1 };
+    }
+  }
+  if (player.persona === "gambler") {
+    const up = state.stocks.slice().sort((a, b) => b.change - a.change)[0];
+    if (up && up.change >= 10 && (player.shares[up.id] || 0) > 0) {
+      return { act: "sellStock", stockId: up.id, qty: 1 };
+    }
+  }
+  if (player.persona === "careful" && player.cash > reserve + 2500) {
+    const cheap = state.stocks.slice().sort((a, b) => a.price - b.price)[0];
+    if (cheap && cheap.price <= 92) return { act: "buyStock", stockId: cheap.id, qty: 1 };
+  }
+  return null;
+}
+
+function decideMoneyPlace(state, player, pnd) {
+  if (!pnd.aiTraded) {
+    const trade = maybeTrade(state, player);
+    if (trade) {
+      pnd.aiTraded = true;
+      return trade;
+    }
+  }
+  if (pnd.type === "bank") {
+    const reserve = reserveOf(player.persona);
+    if (player.cash > reserve + 1500) return { act: "deposit", amount: player.cash - reserve };
+    if (player.cash < 1200 && player.deposit > 0) {
+      return { act: "withdraw", amount: Math.min(player.deposit, Math.max(500, reserve - player.cash)) };
+    }
+  }
+  return { act: "done" };
+}
+
+function shopPrefs(persona) {
+  if (persona === "aggressive") return ["bomb", "wreck", "audit", "block", "mine", "monster", "remote"];
+  if (persona === "careful") return ["free", "block", "remote", "turtle", "reverse", "buy"];
+  if (persona === "gambler") return ["remote", "monster", "equal", "buy", "bomb"];
+  return ["remote", "buy", "free", "wreck", "block", "turtle"];
+}
+
+export function decide(state) {
+  const pnd = state.pending;
+  if (!pnd) return { act: "ack" };
+  const player = state.players[pnd.playerId != null ? pnd.playerId : state.current];
+
+  switch (pnd.type) {
+    case "detain":
+      if (funds(player) >= pnd.bail + Math.min(4000, reserveOf(player.persona))) return { act: "bail" };
+      return { act: "serve" };
+    case "buy":
+      return { act: wantBuy(state, player, pnd.tile, pnd.price) ? "yes" : "no" };
+    case "upgrade":
+      return { act: wantUpgrade(state, player, pnd.tile, pnd.cost, pnd.level) ? "yes" : "no" };
+    case "redeem": {
+      const prop = state.props[pnd.tile];
+      const future = prop ? computeToll(state, pnd.tile, prop.level, player.id) : 0;
+      if (future >= 400 && canSpend(player, pnd.cost) && funds(player) - pnd.cost >= 1500) return { act: "yes" };
+      return { act: "no" };
+    }
+    case "toll":
+    case "tax":
+    case "info":
+    case "fate":
+    case "news":
+      return { act: pnd.type === "toll" || pnd.type === "tax" ? "pay" : "ack" };
+    case "raise": {
+      if (player.cash >= pnd.amount) return { act: "pay" };
+      const gap = pnd.amount - player.cash;
+      const opts = liquidationOptions(state, player.id).filter((o) => o.gain > 0);
+      if (!opts.length) return { act: "bankrupt" };
+      opts.sort((a, b) => {
+        const sa = a.gain >= gap ? a.gain : 1000000 + (gap - a.gain);
+        const sb = b.gain >= gap ? b.gain : 1000000 + (gap - b.gain);
+        return sa - sb;
+      });
+      return { act: "liquidate", option: opts[0] };
+    }
+    case "bank":
+    case "stock":
+      return decideMoneyPlace(state, player, pnd);
+    case "shop": {
+      if ((pnd.buys || 0) >= 1) return { act: "done" };
+      for (const id of shopPrefs(player.persona)) {
+        const item = state.shop.find((s) => s.id === id && !s.sold);
+        if (!item) continue;
+        if (player.cards.length >= 8) break;
+        if (player.points < CARDS[id].cost) continue;
+        if (player.persona === "careful" && player.points - CARDS[id].cost < 4 && CARDS[id].cost > 14) continue;
+        pnd.buys = 1;
+        return { act: "buy", cardId: id };
+      }
+      return { act: "done" };
+    }
+    case "lottery":
+      if (player.persona === "careful") return { act: funds(player) > 28000 ? "play" : "leave" };
+      if (player.persona === "gambler" && canSpend(player, 800 + 500)) return { act: "play" };
+      if (canSpend(player, 500) && player.cash > 12000) return { act: "play" };
+      return { act: "leave" };
+    case "lotteryResult":
+      if (pnd.plays >= 3) return { act: "leave" };
+      if (player.persona === "gambler" && pnd.plays < 3 && player.cash > 4000) return { act: "again" };
+      return { act: "leave" };
+    default:
+      return { act: "ack" };
+  }
+}
+
+export function aiFullTurn(state) {
+  if (state.over) return;
+  if (!state.beganTurn) startTurn(state);
+  resolveAll(state, decide);
+  if (state.over || !state.beganTurn) return;
+  for (let i = 0; i < 2; i++) {
+    const pick = pickCard(state);
+    if (!pick) break;
+    const res = useCard(state, pick.uid, pick.target);
+    if (!res.ok) break;
+    resolveAll(state, decide);
+    if (state.over || !state.beganTurn) return;
+  }
+  if (!state.hasRolled && state.beganTurn && !state.over) {
+    rollAndMove(state, state.forcedRoll);
+    resolveAll(state, decide);
+  }
+  if (state.beganTurn && !state.over && !state.pending) aiDevelop(state);
+  if (state.beganTurn && !state.over) endTurn(state);
+}
+
+export function aiDevelop(state) {
+  const player = current(state);
+  let best = null;
+  for (let i = 0; i < TILES.length; i++) {
+    const prop = state.props[i];
+    if (!prop || prop.owner !== player.id || prop.mortgaged || prop.level >= 3) continue;
+    const cost = GROUPS[TILES[i].group].up[prop.level];
+    if (!wantUpgrade(state, player, i, cost, prop.level)) continue;
+    const score = computeToll(state, i, prop.level + 1, player.id);
+    if (!best || score > best.score) best = { i, score };
+  }
+  if (best) upgradeOwned(state, best.i);
+}
+

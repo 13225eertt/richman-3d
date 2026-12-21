@@ -1,0 +1,14 @@
+{
+  "name": "dushi-dafuweng",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "sim": "node js/sim.js",
+    "test": "node js/sim.js && node test/multiplayer.mjs"
+  },
+  "dependencies": {
+    "three": "^0.188.0",
+    "ws": "^8.23.4"
+  }
+}

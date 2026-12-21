@@ -1,0 +1,810 @@
+/** DOM rendering and board animation. */
+
+import {
+  CARDS,
+  FATES,
+  GROUPS,
+  LEVEL_NAMES,
+  LOTTERY_COST,
+  NEWS,
+  STOCKS,
+  TILES,
+  tileLabel,
+} from "./data.js";
+import {
+  canEnd,
+  canPlayCards,
+  canRoll,
+  canSpend,
+  computeToll,
+  current,
+  liquidationOptions,
+  setProgress,
+  totalAssets,
+} from "./engine.js";
+import { BOARD_PX, TILE, esc, formatCompact, formatMoney, tileXY, wait } from "./util.js";
+
+const PIPS = {
+  1: [4],
+  2: [0, 8],
+  3: [0, 4, 8],
+  4: [0, 2, 6, 8],
+  5: [0, 2, 4, 6, 8],
+  6: [0, 2, 3, 5, 6, 8],
+};
+const SLOTS = [
+  [20, 22],
+  [46, 22],
+  [20, 48],
+  [46, 48],
+];
+
+let onDecision = () => {};
+let onOver = () => {};
+let onTile = () => {};
+let onDrawer = () => {};
+let suppressModal = false;
+let animLock = false;
+let pickSet = null;
+let scenePick = null;
+export function setScenePick(fn) {
+  scenePick = fn;
+}
+let cam = { x: 0, y: 0, zoom: 1, mode: "follow" };
+let audioCtx = null;
+let muted = false;
+let toastTimer = 0;
+
+export function bindUI(handlers) {
+  onDecision = handlers.decision || onDecision;
+  onOver = handlers.over || onOver;
+  onTile = handlers.tile || onTile;
+  onDrawer = handlers.drawer || onDrawer;
+}
+
+export function setMuted(v) {
+  muted = v;
+}
+export function suppress(v) {
+  suppressModal = v;
+}
+export function setPickSet(indices) {
+  pickSet = indices ? new Set(indices) : null;
+  scenePick?.(indices);
+}
+export function hasPick() {
+  return !!pickSet;
+}
+export function isPickable(index) {
+  return !!pickSet && pickSet.has(index);
+}
+
+const $ = (id) => document.getElementById(id);
+
+export function showScreen(id) {
+  document.querySelectorAll(".screen").forEach((el) => {
+    el.hidden = el.id !== id;
+  });
+  closeDrawer();
+  $("overlay").hidden = true;
+}
+
+export function showStart() {
+  showScreen("screen-home");
+}
+
+export function showGame() {
+  showScreen("screen-game");
+}
+
+export function toast(msg) {
+  if (!msg) return;
+  const el = $("toast");
+  el.hidden = false;
+  el.textContent = msg;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    el.hidden = true;
+  }, 2200);
+}
+
+function blip(freq, dur = 0.07) {
+  if (muted) return;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  audioCtx = audioCtx || new AC();
+  const o = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  o.type = "triangle";
+  o.frequency.value = freq;
+  g.gain.value = 0.035;
+  o.connect(g);
+  g.connect(audioCtx.destination);
+  o.start();
+  const stop = audioCtx.currentTime + dur;
+  g.gain.exponentialRampToValueAtTime(0.0001, stop);
+  o.stop(stop);
+}
+
+export function buildBoard() {
+  const board = $("board");
+  board.innerHTML = "";
+  const center = document.createElement("div");
+  center.id = "center";
+  center.innerHTML = `
+    <div class="mini-seal">富</div>
+    <h2>都市大富翁</h2>
+    <div id="headline"></div>
+    <div id="stocks" class="stock-mini"></div>`;
+  board.appendChild(center);
+  for (const tile of TILES) {
+    const { x, y } = tileXY(tile.index);
+    const el = document.createElement("button");
+    el.type = "button";
+    el.className = `tile k-${tile.kind}`;
+    el.dataset.i = String(tile.index);
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
+    if (tile.kind === "property") el.style.setProperty("--g", GROUPS[tile.group].color);
+    const label = tile.city
+      ? `<i class="bar"></i><span class="city">${esc(tile.city)}</span><span class="street">${esc(tile.name)}</span>`
+      : `<span class="emo">${tile.emoji}</span><span class="street">${esc(tile.name)}</span>`;
+    el.innerHTML = `${label}<i class="owner"></i><span class="houses"></span><span class="tag" hidden></span>`;
+    board.appendChild(el);
+  }
+  const layer = document.createElement("div");
+  layer.id = "pieces";
+  board.appendChild(layer);
+  board.onclick = (e) => {
+    const tile = e.target.closest(".tile");
+    if (!tile || board.dataset.dragged === "1") return;
+    onTile(Number(tile.dataset.i));
+  };
+}
+
+function pieceLayer() {
+  return $("pieces");
+}
+
+export function render(state, session = {}) {
+  if (!state) return;
+  const you = session.you ?? state.players.findIndex((p) => p.human);
+  const player = state.players[you] || current(state);
+  const actor = current(state);
+  const day = $("day-label");
+  const limit = state.maxDays ? ` / ${state.maxDays}` : "";
+  const mul = state.tollMul === 1 ? "" : state.tollMul === 2 ? " · 旺季" : " · 淡季";
+  day.textContent = `第 ${state.day}${limit} 日${mul}`;
+  $("btn-speed").classList.toggle("on", !!session.fast);
+  $("btn-speed").textContent = session.fast ? "加速中" : "加速";
+  $("btn-auto").hidden = !!session.online;
+  $("btn-chat").hidden = !session.online;
+  $("btn-auto").classList.toggle("on", !!session.autoplay);
+  $("btn-auto").textContent = session.autoplay ? "托管中" : "托管";
+  const banner = $("turn-banner");
+  if (banner) {
+    const mine = actor.id === you;
+    banner.textContent = state.over ? "对局结束" : mine ? "轮到你了" : `等待 ${actor.name}`;
+    banner.classList.toggle("mine", mine && !state.over);
+  }
+
+  const strip = $("players");
+  strip.innerHTML = state.players
+    .map((p) => {
+      const assets = totalAssets(state, p);
+      return `<button type="button" class="pchip${p.id === state.current && !state.over ? " now" : ""}${p.bankrupt ? " out" : ""}" data-player="${p.id}">
+        <div class="top"><span>${p.emoji} ${esc(p.name)}</span><b>${p.bankrupt ? "破产" : formatCompact(assets)}</b></div>
+        <div class="sub">现金 ${formatCompact(p.cash)} · 存款 ${formatCompact(p.deposit)}</div>
+        <div class="sub">点券 ${p.points}${p.dir === -1 ? " · 反向" : ""}${p.turtle ? " · 乌龟" : ""}${p.freeTolls ? " · 免费卡" : ""}</div>
+      </button>`;
+    })
+    .join("");
+  strip.querySelectorAll(".pchip").forEach((btn) => {
+    btn.onclick = () => onDrawer({ d: "player", id: btn.dataset.player });
+  });
+
+  const latest = state.log[0];
+  $("log-peek").textContent = latest ? `第${latest.day}日 ${latest.text}` : "对局开始";
+
+  const me = player;
+  const myTurn = actor.id === you;
+  const cardsBtn = $("btn-cards");
+  cardsBtn.disabled = !myTurn || !canPlayCards(state) || !!session.autoplay;
+  cardsBtn.innerHTML = `卡牌${me.cards.length ? `<span class="badge">${me.cards.length}</span>` : ""}`;
+  const roll = $("btn-roll");
+  const canAct = myTurn && !session.autoplay && !state.over;
+  roll.classList.toggle("pulse", canAct && canRoll(state));
+  if (state.over) {
+    roll.disabled = true;
+    roll.textContent = "已结束";
+  } else if (!myTurn) {
+    roll.disabled = true;
+    roll.textContent = `${actor.name}行动中`;
+  } else if (canRoll(state)) {
+    roll.disabled = false;
+    roll.textContent = state.forcedRoll ? `掷 ${state.forcedRoll} 点` : "掷骰子";
+  } else if (canEnd(state)) {
+    roll.disabled = false;
+    roll.textContent = "结束回合";
+  } else {
+    roll.disabled = true;
+    roll.textContent = "请稍候";
+  }
+
+  const pendingActor = state.pending?.type === "raise" ? state.pending.playerId : actor.id;
+  renderOverlay(state, session.online && pendingActor !== you);
+}
+
+function renderPieces(state) {
+  const layer = pieceLayer();
+  if (!layer) return;
+  layer.innerHTML = "";
+  state.players.forEach((p, i) => {
+    if (p.bankrupt) return;
+    const el = document.createElement("div");
+    el.className = "token" + (p.id === state.current ? " me" : "");
+    el.style.setProperty("--c", p.color);
+    el.dataset.pid = String(p.id);
+    el.textContent = p.emoji;
+    if (p.dir === -1) {
+      const rev = document.createElement("span");
+      rev.className = "rev";
+      rev.textContent = "↩";
+      el.appendChild(rev);
+    }
+    placePiece(el, p.pos, i);
+    layer.appendChild(el);
+  });
+  if (state.monster) {
+    const el = document.createElement("div");
+    el.id = "monster";
+    el.textContent = "👾";
+    placePiece(el, state.monster.pos, 0);
+    el.style.marginLeft = "8px";
+    layer.appendChild(el);
+  }
+}
+
+function placePiece(el, index, slot) {
+  const { x, y } = tileXY(index);
+  const [ox, oy] = SLOTS[slot % 4];
+  el.style.left = `${x + ox}px`;
+  el.style.top = `${y + oy}px`;
+}
+
+function tokenEl(pid) {
+  return document.querySelector(`.token[data-pid="${pid}"]`);
+}
+
+export function focusIndex(index) {
+  if (cam.mode !== "follow") return;
+  const wrap = $("board-wrap");
+  if (!wrap) return;
+  const { x, y } = tileXY(index);
+  const z = cam.zoom;
+  cam.x = wrap.clientWidth / 2 - (x + TILE / 2) * z;
+  cam.y = wrap.clientHeight / 2 - (y + TILE / 2) * z;
+  applyCam();
+}
+
+export function zoomFit() {
+  const wrap = $("board-wrap");
+  cam.mode = "fit";
+  const z = Math.min(wrap.clientWidth, wrap.clientHeight) / BOARD_PX * 0.94;
+  cam.zoom = z;
+  cam.x = (wrap.clientWidth - BOARD_PX * z) / 2;
+  cam.y = (wrap.clientHeight - BOARD_PX * z) / 2;
+  applyCam();
+  return cam.mode;
+}
+
+export function zoomFollow(index) {
+  cam.mode = "follow";
+  cam.zoom = 1;
+  focusIndex(index);
+  return cam.mode;
+}
+
+export function camMode() {
+  return cam.mode;
+}
+
+function applyCam() {
+  const board = $("board");
+  if (!board) return;
+  board.style.transform = `translate(${cam.x}px, ${cam.y}px) scale(${cam.zoom})`;
+}
+
+export function installPan() {
+  const wrap = $("board-wrap");
+  const board = $("board");
+  let drag = null;
+  wrap.addEventListener("pointerdown", (e) => {
+    if (e.target.closest && e.target.closest("button.tile") && pickSet) {
+      drag = null;
+      return;
+    }
+    drag = { x: e.clientX, y: e.clientY, ox: cam.x, oy: cam.y, id: e.pointerId };
+    board.dataset.dragged = "0";
+  });
+  wrap.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x;
+    const dy = e.clientY - drag.y;
+    if (Math.hypot(dx, dy) > 8) {
+      board.dataset.dragged = "1";
+      cam.mode = "manual";
+      cam.x = drag.ox + dx;
+      cam.y = drag.oy + dy;
+      applyCam();
+    }
+  });
+  const end = () => {
+    drag = null;
+    setTimeout(() => {
+      if (board) board.dataset.dragged = "0";
+    }, 0);
+  };
+  wrap.addEventListener("pointerup", end);
+  wrap.addEventListener("pointercancel", end);
+  window.addEventListener("resize", () => {
+    if (cam.mode === "fit") zoomFit();
+  });
+}
+
+function dieHTML(face) {
+  const on = new Set(PIPS[face] || []);
+  let cells = "";
+  for (let i = 0; i < 9; i++) cells += `<i class="${on.has(i) ? "on" : ""}"></i>`;
+  return `<div class="die rolling">${cells}</div>`;
+}
+
+export async function animateDice(faces, fast) {
+  const layer = $("dice-layer");
+  layer.hidden = false;
+  const ticks = fast ? 4 : 8;
+  for (let t = 0; t < ticks; t++) {
+    layer.innerHTML = faces.map(() => dieHTML(1 + Math.floor(Math.random() * 6))).join("");
+    blip(420 + t * 30, 0.04);
+    await wait(fast ? 36 : 68);
+  }
+  layer.innerHTML = faces
+    .map((f) => dieHTML(f).replace(" rolling", ""))
+    .join("");
+  blip(620, 0.09);
+  await wait(fast ? 90 : 320);
+}
+
+export function hideDice() {
+  $("dice-layer").hidden = true;
+}
+
+export async function animateMove(move, fast) {
+  if (!move) return;
+  animLock = true;
+  const el = tokenEl(move.playerId);
+  const ms = fast ? 40 : 145;
+  const path = move.path || [];
+  for (let i = 0; i < path.length; i++) {
+    if (el) placePiece(el, path[i], move.playerId);
+    focusIndex(path[i]);
+    const ev = (move.events || []).find((e) => e.at === i);
+    if (ev) floater(path[i], ev.text, ev.kind);
+    blip(ev ? 700 : 520, 0.03);
+    await wait(ms);
+  }
+  if (move.teleport != null && el) {
+    placePiece(el, move.teleport, move.playerId);
+    focusIndex(move.teleport);
+    floater(move.teleport, "送医", "bad");
+    await wait(fast ? 80 : 220);
+  }
+  animLock = false;
+}
+
+export async function animateMonster(info, fast) {
+  if (!info?.path?.length) return;
+  animLock = true;
+  let el = document.getElementById("monster");
+  const layer = pieceLayer();
+  if (!el && layer) {
+    el = document.createElement("div");
+    el.id = "monster";
+    el.textContent = "👾";
+    layer.appendChild(el);
+  }
+  const ms = fast ? 46 : 160;
+  for (const index of info.path) {
+    if (el) {
+      placePiece(el, index, 0);
+      el.style.marginLeft = "8px";
+    }
+    focusIndex(index);
+    await wait(ms);
+  }
+  animLock = false;
+}
+
+function floater(index, text, kind) {
+  const board = $("board");
+  const { x, y } = tileXY(index);
+  const el = document.createElement("div");
+  el.className = `floater ${kind || ""}`;
+  el.textContent = text;
+  el.style.left = `${x + TILE / 2}px`;
+  el.style.top = `${y + 8}px`;
+  board.appendChild(el);
+  setTimeout(() => el.remove(), 900);
+}
+
+function renderOverlay(state, watch = false) {
+  const overlay = $("overlay");
+  if (suppressModal || (!state.pending && !state.over)) {
+    overlay.hidden = true;
+    overlay.innerHTML = "";
+    return;
+  }
+  if (state.over) {
+    overlay.hidden = false;
+    overlay.className = "center";
+    overlay.innerHTML = overHTML(state);
+    overlay.querySelectorAll("[data-over]").forEach((btn) => {
+      btn.onclick = () => onOver(btn.dataset.over);
+    });
+    return;
+  }
+  const pnd = state.pending;
+  const center = ["info", "fate", "news", "lotteryResult"].includes(pnd.type);
+  overlay.hidden = false;
+  overlay.className = center ? "center" : "";
+  overlay.innerHTML = modalHTML(state);
+  overlay.querySelectorAll("[data-act]").forEach((btn) => {
+    if (watch) btn.disabled = true;
+    btn.onclick = () => onDecision(readAct(btn));
+  });
+}
+
+function readAct(btn) {
+  const act = btn.dataset.act;
+  const decision = { act };
+  if (btn.dataset.tile) decision.tile = Number(btn.dataset.tile);
+  if (btn.dataset.amt) decision.amountSpec = btn.dataset.amt;
+  if (btn.dataset.field) decision.field = btn.dataset.field;
+  if (btn.dataset.stock) decision.stockId = btn.dataset.stock;
+  if (btn.dataset.qty) decision.qty = Number(btn.dataset.qty);
+  if (btn.dataset.card) decision.cardId = btn.dataset.card;
+  if (btn.dataset.uid) decision.uid = btn.dataset.uid;
+  if (btn.dataset.liq != null && btn.dataset.liq !== "") decision.liqIndex = Number(btn.dataset.liq);
+  return decision;
+}
+
+function sheet(title, body, actions) {
+  return `<div class="sheet"><h3>${esc(title)}</h3>${body}<div class="row">${actions}</div></div>`;
+}
+
+function modalHTML(state) {
+  const pnd = state.pending;
+  const player = state.players[pnd.playerId != null ? pnd.playerId : state.current];
+  if (pnd.type === "info") {
+    return card(pnd.title, `<p>${esc(pnd.text)}</p>`, `<button type="button" class="btn primary" data-act="ack">知道了</button>`, pnd.tone);
+  }
+  if (pnd.type === "fate") {
+    const fate = FATES.find((f) => f.id === pnd.fateId);
+    return card("命运", `<h3>${esc(fate.title)}</h3><p>${esc(fate.text)}</p>`, `<button type="button" class="btn primary" data-act="ack">接受</button>`, "good");
+  }
+  if (pnd.type === "news") {
+    const news = NEWS.find((f) => f.id === pnd.newsId);
+    return card("城市新闻", `<h3>${esc(news.title)}</h3><p>${esc(news.text)}</p>`, `<button type="button" class="btn primary" data-act="ack">知道了</button>`);
+  }
+  if (pnd.type === "buy" || pnd.type === "upgrade") {
+    const tile = TILES[pnd.tile];
+    const g = GROUPS[tile.group];
+    const set = setProgress(state, pnd.tile, player.id);
+    const rows = [0, 1, 2, 3]
+      .map((lv) => {
+        const toll = computeToll(state, pnd.tile, lv, player.id);
+        return `<li><span>${LEVEL_NAMES[lv]}</span><b>${formatMoney(toll)} 元</b></li>`;
+      })
+      .join("");
+    const afford = canSpend(player, pnd.type === "buy" ? pnd.price : pnd.cost);
+    if (pnd.type === "buy") {
+      return sheet(
+        "买入空地",
+        `<p class="lead">${esc(tileLabel(tile))}</p>
+         <p class="muted">${esc(g.name)} · 地价 ${formatMoney(pnd.price)} 元 · 本组买下后 ${set.n}/${set.total}${set.mono ? "，成套租金翻倍" : ""}</p>
+         <ul class="toll-list">${rows}</ul>
+         <p class="muted">可用 ${formatMoney(player.cash + player.deposit)} 元（含存款）</p>`,
+        `<button type="button" class="btn ghost" data-act="no">放弃</button>
+         <button type="button" class="btn primary" data-act="yes"${afford ? "" : " disabled"}>买入</button>`,
+      );
+    }
+    const next = LEVEL_NAMES[pnd.level + 1];
+    return sheet(
+      "升级房产",
+      `<p class="lead">${esc(tileLabel(tile))} · 现在是${LEVEL_NAMES[pnd.level]}</p>
+       <p>升到${next}需要 <b>${formatMoney(pnd.cost)}</b> 元</p>
+       <ul class="toll-list">${rows}</ul>`,
+      `<button type="button" class="btn ghost" data-act="no">先不盖</button>
+       <button type="button" class="btn primary" data-act="yes"${afford ? "" : " disabled"}>升级</button>`,
+    );
+  }
+  if (pnd.type === "redeem") {
+    const afford = canSpend(player, pnd.cost);
+    return sheet(
+      "赎回土地",
+      `<p>${esc(tileLabel(TILES[pnd.tile]))}正在抵押，赎回需要 ${formatMoney(pnd.cost)} 元。</p>`,
+      `<button type="button" class="btn ghost" data-act="no">以后再说</button>
+       <button type="button" class="btn primary" data-act="yes"${afford ? "" : " disabled"}>赎回</button>`,
+    );
+  }
+  if (pnd.type === "toll") {
+    const owner = state.players[pnd.to];
+    const prop = state.props[pnd.tile];
+    return sheet(
+      "支付过路费",
+      `<p class="lead">${esc(tileLabel(TILES[pnd.tile]))}</p>
+       <p>这是${owner.emoji}${esc(owner.name)}的${LEVEL_NAMES[prop.level]}。</p>
+       <p>应付 <b>${formatMoney(pnd.amount)}</b> 元。现金不够时会先取存款，还不够就要变卖资产。</p>`,
+      `<button type="button" class="btn primary" data-act="pay">支付 ${formatMoney(pnd.amount)}</button>`,
+    );
+  }
+  if (pnd.type === "tax") {
+    return sheet(
+      "税务局",
+      `<p>根据现金和存款，这次要缴 <b>${formatMoney(pnd.amount)}</b> 元。</p>`,
+      `<button type="button" class="btn primary" data-act="pay">缴税</button>`,
+    );
+  }
+  if (pnd.type === "detain") {
+    const afford = canSpend(player, pnd.bail);
+    return sheet(
+      pnd.where,
+      `<p>你被留在${esc(pnd.where)}。可以支付 ${formatMoney(pnd.bail)} 元马上离开，或者本回合休息。</p>`,
+      `<button type="button" class="btn ghost" data-act="serve">休息</button>
+       <button type="button" class="btn primary" data-act="bail"${afford ? "" : " disabled"}>支付离开</button>`,
+    );
+  }
+  if (pnd.type === "raise") {
+    const opts = liquidationOptions(state, player.id);
+    const gap = Math.max(0, pnd.amount - player.cash);
+    const list = opts
+      .map(
+        (o, i) =>
+          `<button type="button" class="choice" data-act="liquidate" data-liq="${i}">${esc(o.label)}</button>`,
+      )
+      .join("");
+    return sheet(
+      "现金不够",
+      `<p>${esc(player.name)}还差 <b>${formatMoney(gap)}</b> 元。卖股票、拆楼或抵押来凑。</p>
+       ${list || `<p class="muted">已经没有可变卖的资产。</p>`}`,
+      `<button type="button" class="btn primary" data-act="pay">再试着支付</button>
+       <button type="button" class="btn ghost" data-act="bankrupt">宣告破产</button>`,
+    );
+  }
+  if (pnd.type === "bank" || pnd.type === "stock") {
+    return moneyHTML(state, player, pnd.type);
+  }
+  if (pnd.type === "shop") return shopHTML(state, player);
+  if (pnd.type === "lottery") {
+    return sheet(
+      "彩票",
+      `<p>一张 ${formatMoney(LOTTERY_COST)} 元。有机会中 500、1,500 或 5,000。</p>`,
+      `<button type="button" class="btn ghost" data-act="leave">离开</button>
+       <button type="button" class="btn primary" data-act="play">买一张</button>`,
+    );
+  }
+  if (pnd.type === "lotteryResult") {
+    const again = pnd.plays < 3;
+    return card(
+      pnd.label,
+      `<p>${pnd.prize ? `获得 ${formatMoney(pnd.prize)} 元` : "这张没有中奖"}。已买 ${pnd.plays} 张。</p>`,
+      `${again ? `<button type="button" class="btn ghost" data-act="again">再来一张</button>` : ""}
+       <button type="button" class="btn primary" data-act="leave">离开</button>`,
+      pnd.prize ? "good" : "",
+    );
+  }
+  return sheet("提示", "<p>继续</p>", `<button type="button" class="btn primary" data-act="ack">好</button>`);
+}
+
+function card(title, body, actions, tone) {
+  return `<div class="card-modal ${tone ? "tone-" + tone : ""}"><div class="seal" style="width:52px;height:52px;font-size:26px">${title === "命运" ? "运" : title === "城市新闻" ? "闻" : "富"}</div><h3>${esc(title)}</h3>${body}<div class="row">${actions}</div></div>`;
+}
+
+function moneyHTML(state, player, type) {
+  const stocks = state.stocks
+    .map((s) => {
+      const meta = STOCKS.find((x) => x.id === s.id);
+      const have = player.shares[s.id] || 0;
+      const cls = s.change > 0 ? "up" : s.change < 0 ? "down" : "";
+      return `<div class="statline"><span>${meta.emoji} ${esc(meta.name)} <b class="${cls}">${s.price}</b></span><span>持有 ${have}</span></div>
+        <div class="row">
+          <button type="button" class="btn" data-act="buyStock" data-stock="${s.id}" data-qty="1">买入1股</button>
+          <button type="button" class="btn" data-act="sellStock" data-stock="${s.id}" data-qty="1"${have ? "" : " disabled"}>卖出1股</button>
+        </div>`;
+    })
+    .join("");
+  const bankBits =
+    type === "bank"
+      ? `<div class="statline"><span>现金</span><b>${formatMoney(player.cash)}</b></div>
+         <div class="statline"><span>存款</span><b>${formatMoney(player.deposit)}</b></div>
+         <div class="money-grid">
+           <button type="button" class="btn" data-act="deposit" data-amt="1000">存1000</button>
+           <button type="button" class="btn" data-act="deposit" data-amt="half">存一半</button>
+           <button type="button" class="btn" data-act="deposit" data-amt="all">全存</button>
+           <button type="button" class="btn" data-act="withdraw" data-amt="1000">取1000</button>
+           <button type="button" class="btn" data-act="withdraw" data-amt="half">取一半</button>
+           <button type="button" class="btn" data-act="withdraw" data-amt="all">全取</button>
+         </div>
+         <p class="muted">存款日终计息，单日有上限。查税和均富只看现金，过路费不够时会自动取款。</p>`
+      : `<p class="muted">红涨绿跌。想存取现金，请走到银行。</p>`;
+  return sheet(type === "bank" ? "银行" : "证券交易所", `${bankBits}<h3 style="margin-top:14px">股票</h3>${stocks}`, `<button type="button" class="btn primary" data-act="done">离开</button>`);
+}
+
+function shopHTML(state, player) {
+  const goods = state.shop
+    .map((item) => {
+      const spec = CARDS[item.id];
+      return `<button type="button" class="choice" data-act="buy" data-card="${item.id}"${item.sold || player.points < spec.cost ? " disabled" : ""}>
+        ${spec.emoji} ${esc(spec.name)} · ${spec.cost} 点券${item.sold ? "（售出）" : ""}<br><small>${esc(spec.desc)}</small>
+      </button>`;
+    })
+    .join("");
+  const hand = player.cards
+    .map((c) => {
+      const spec = CARDS[c.id];
+      const back = Math.max(1, Math.floor(spec.cost / 2));
+      return `<button type="button" class="choice" data-act="sell" data-uid="${esc(c.uid)}">卖回「${esc(spec.name)}」得 ${back} 点券</button>`;
+    })
+    .join("");
+  return sheet(
+    "道具店",
+    `<p>你有 <b>${player.points}</b> 点券，手牌 ${player.cards.length}/8。</p>${goods}
+     ${hand ? `<h3 style="margin-top:12px">卖回手牌</h3>${hand}` : ""}`,
+    `<button type="button" class="btn primary" data-act="done">离开</button>`,
+  );
+}
+
+function overHTML(state) {
+  const over = state.over;
+  const names = over.winners.map((id) => state.players[id].name).join("、");
+  const human = state.players.find((p) => p.human);
+  const won = human && over.winners.includes(human.id);
+  const reason = over.type === "last" ? "其他人都破产了。" : `走到第 ${state.maxDays} 日，按总资产结算。`;
+  const bits = ["#e4b65a", "#9d2430", "#1f7a58", "#4c7fd1", "#e39b2b"];
+  const confetti = bits
+    .map((c, i) => `<i style="--c:${c};--x:${12 + i * 18}%"></i>`)
+    .join("");
+  const ranks = over.ranks
+    .map((r, i) => {
+      const win = over.winners.includes(r.id);
+      return `<li class="${win ? "win" : ""}"><span>${i + 1}. ${r.emoji} ${esc(r.name)}${r.bankrupt ? " · 破产" : ""}</span><b>${formatMoney(r.assets)}</b></li>`;
+    })
+    .join("");
+  return `<div class="card-modal"><div class="confetti">${confetti}</div><div class="seal" style="width:58px;height:58px;font-size:28px">${won ? "胜" : "终"}</div>
+    <h3>${esc(names)} 获胜</h3>
+    <p>${won ? "这一局是你的。" : human ? `${esc(human.name)}这次没能笑到最后。` : ""}${esc(reason)}</p>
+    <ol class="ranks">${ranks}</ol>
+    <div class="row">
+      <button type="button" class="btn ghost" data-over="menu">回主菜单</button>
+      <button type="button" class="btn primary" data-over="again">再来一局</button>
+    </div></div>`;
+}
+
+export function openDrawer(html, center = false) {
+  const drawer = $("drawer");
+  drawer.hidden = false;
+  drawer.className = center ? "center" : "";
+  drawer.innerHTML = html;
+  drawer.querySelectorAll("[data-d]").forEach((btn) => {
+    btn.onclick = () => onDrawer({ ...btn.dataset });
+  });
+  const close = drawer.querySelector("[data-close]");
+  if (close) close.onclick = () => closeDrawer();
+}
+
+export function closeDrawer() {
+  const drawer = $("drawer");
+  drawer.hidden = true;
+  drawer.innerHTML = "";
+}
+
+export function handHTML(state) {
+  const player = current(state);
+  const cards = player.cards
+    .map((c) => {
+      const spec = CARDS[c.id];
+      return `<button type="button" class="playcard" data-d="card" data-uid="${esc(c.uid)}"><i></i><b>${esc(spec.name)}</b><small>${esc(spec.desc)}</small></button>`;
+    })
+    .join("");
+  return `<div class="sheet"><h3>手牌 ${player.cards.length}/8</h3>
+    <p class="muted">本回合还能用 ${Math.max(0, 3 - state.cardsUsed)} 张。点一张使用。</p>
+    <div class="card-grid">${cards || `<p>还没有卡。走到道具店，用点券买。</p>`}</div>
+    <div class="row"><button type="button" class="btn primary" data-close="1">收起</button></div></div>`;
+}
+
+export function targetHTML(title, targets) {
+  const list = targets
+    .map(
+      (t) =>
+        `<button type="button" class="choice" data-d="target" data-value="${esc(t.value)}">${esc(t.label)}</button>`,
+    )
+    .join("");
+  return `<div class="sheet"><h3>${esc(title)}</h3><p class="muted">也可以直接点棋盘上发亮的格子。</p>
+    <div style="max-height:48vh;overflow:auto">${list || `<p>现在没有合适的目标。</p>`}</div>
+    <div class="row"><button type="button" class="btn ghost" data-d="cancel">取消</button></div></div>`;
+}
+
+export function assetHTML(state, playerId, manage) {
+  const player = state.players[playerId];
+  const props = [];
+  for (let i = 0; i < TILES.length; i++) {
+    const prop = state.props[i];
+    if (!prop || prop.owner !== playerId) continue;
+    const tile = TILES[i];
+    const g = GROUPS[tile.group];
+    let actions = "";
+    if (manage && playerId === current(state).id) {
+      if (!prop.mortgaged && prop.level < 3 && !(state.upgradesThisTurn >= 1)) {
+        actions += `<button type="button" class="btn" data-d="upgrade" data-tile="${i}">升级 ${formatMoney(g.up[prop.level])}</button>`;
+      }
+      if (!prop.mortgaged && prop.level > 0) {
+        actions += `<button type="button" class="btn" data-d="down" data-tile="${i}">卖楼</button>`;
+      }
+      if (!prop.mortgaged) actions += `<button type="button" class="btn" data-d="mortgage" data-tile="${i}">抵押</button>`;
+      if (prop.mortgaged) actions += `<button type="button" class="btn" data-d="redeem" data-tile="${i}">赎回</button>`;
+    }
+    props.push(`<div class="statline"><span>${esc(tileLabel(tile))}<br><small>${prop.mortgaged ? "抵押中" : LEVEL_NAMES[prop.level]} · 过路费 ${formatMoney(prop.mortgaged ? 0 : computeToll(state, i, prop.level, playerId))}</small></span></div>
+      ${actions ? `<div class="row">${actions}</div>` : ""}`);
+  }
+  const shares = state.stocks
+    .map((s) => {
+      const n = player.shares[s.id] || 0;
+      if (!n) return "";
+      const meta = STOCKS.find((x) => x.id === s.id);
+      return `<div class="sub">${meta.name} ${n} 股 · ${formatMoney(n * s.price)}</div>`;
+    })
+    .join("");
+  return `<div class="sheet"><h3>${player.emoji} ${esc(player.name)}</h3>
+    <div class="statline"><span>现金</span><b>${formatMoney(player.cash)}</b></div>
+    <div class="statline"><span>存款</span><b>${formatMoney(player.deposit)}</b></div>
+    <div class="statline"><span>点券</span><b>${player.points}</b></div>
+    <div class="statline"><span>总资产</span><b>${formatMoney(totalAssets(state, player))}</b></div>
+    ${shares}
+    <h3 style="margin-top:12px">地产</h3>
+    ${props.join("") || `<p class="muted">还没有地。</p>`}
+    <p class="muted">每回合可额外加盖一处。走到自己的地时还能再升级一次。</p>
+    <div class="row"><button type="button" class="btn primary" data-close="1">关闭</button></div></div>`;
+}
+
+export function logHTML(state) {
+  const lines = state.log
+    .slice(0, 40)
+    .map((l) => `<p class="muted" style="color:var(--ink);margin:6px 0"><b>第${l.day}日</b> ${esc(l.text)}</p>`)
+    .join("");
+  return `<div class="sheet"><h3>战报</h3><div style="max-height:60vh;overflow:auto">${lines}</div>
+    <div class="row"><button type="button" class="btn primary" data-close="1">关闭</button></div></div>`;
+}
+
+export function menuHTML(hasSound) {
+  return `<div class="sheet"><h3>菜单</h3>
+    <button type="button" class="choice" data-d="sound">${hasSound ? "关闭音效" : "打开音效"}</button>
+    <button type="button" class="choice" data-d="rules">规则摘要</button>
+    <button type="button" class="choice" data-d="save">保存并回到主菜单</button>
+    <div class="row"><button type="button" class="btn primary" data-close="1">继续游戏</button></div></div>`;
+}
+
+export function rulesHTML() {
+  return `<div class="sheet"><h3>规则摘要</h3>
+    <p>棋子沿 48 格外圈走。两颗骰子是 2 到 12 点，一颗是 1 到 6。经过起点领薪水。</p>
+    <p>土地分九个城区。同一人收齐一组，过路费翻倍；同组越多，也会先加一截。等级从空地到大厦，租金逐级升高。</p>
+    <p>银行可存取。存款每天计息，但有上限。点券在道具店买卡，也能把卡卖回一半点券。</p>
+    <p>付不起钱时可以卖楼、抵押、抛股票。抵押期间不收租，赎回要多付两成。仍然不够就破产，地产收回。</p>
+    <p>选了天数就在那天结束时比总资产（现金、存款、地产、股票）。选无限则玩到只剩一人。</p>
+    <div class="row"><button type="button" class="btn primary" data-close="1">知道了</button></div></div>`;
+}
+
+export function liqOption(state, index) {
+  const pnd = state.pending;
+  if (!pnd || pnd.type !== "raise") return null;
+  return liquidationOptions(state, pnd.playerId)[index] || null;
+}

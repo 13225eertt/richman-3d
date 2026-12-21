@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1c3344">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <title>都市大富翁</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%239d2430'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-size='32' fill='%23f3d48a' font-family='serif'%3E富%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;600;700&family=ZCOOL+KuaiLe&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="importmap">
+    { "imports": { "three": "/vendor/three.module.js" } }
+  </script>
+</head>
+<body>
+  <section id="screen-home" class="screen">
+    <div class="menu-card home-card">
+      <div class="hero">
+        <div class="seal" aria-hidden="true">富</div>
+        <h1>都市大富翁</h1>
+        <p>一座立体的城。买地、盖楼、和朋友同桌。</p>
+      </div>
+      <div class="menu-body">
+        <label class="field">昵称
+          <input id="nick-home" maxlength="8" placeholder="怎么称呼你" value="玩家">
+        </label>
+        <button type="button" id="btn-solo" class="btn primary xl">单人模式</button>
+        <button type="button" id="btn-online" class="btn xl">联机对战</button>
+        <div id="online-box" hidden>
+          <button type="button" id="btn-create" class="btn primary xl">创建房间</button>
+          <div class="join-row">
+            <input id="room-code" maxlength="5" placeholder="房间码">
+            <button type="button" id="btn-join" class="btn">加入</button>
+          </div>
+        </div>
+        <button type="button" id="btn-continue" class="btn ghost xl" hidden>继续上次单人局</button>
+        <p class="hint">联机需要先启动服务器。创建房间后，把邀请链接发给朋友即可。</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="screen-solo" class="screen" hidden>
+    <div class="menu-card">
+      <div class="hero">
+        <div class="seal" aria-hidden="true">富</div>
+        <h1>单人模式</h1>
+        <p>你和电脑对手，在同一座城里。</p>
+      </div>
+      <div class="menu-body">
+        <h2>你的角色</h2>
+        <div id="char-row" class="char-row"></div>
+        <p id="rival-line" class="hint"></p>
+        <h2>对手人数</h2>
+        <div class="seg" id="seg-opponents">
+          <button type="button" data-value="1">1 人</button>
+          <button type="button" data-value="2" class="on">2 人</button>
+          <button type="button" data-value="3">3 人</button>
+        </div>
+        <h2>对局长度</h2>
+        <div class="seg wrap" id="seg-days">
+          <button type="button" data-value="10">10 日</button>
+          <button type="button" data-value="20" class="on">20 日</button>
+          <button type="button" data-value="40">40 日</button>
+          <button type="button" data-value="0">无限</button>
+        </div>
+        <h2>骰子</h2>
+        <div class="seg" id="seg-dice">
+          <button type="button" data-value="1">一颗</button>
+          <button type="button" data-value="2" class="on">两颗</button>
+        </div>
+        <button type="button" id="btn-start" class="btn primary xl">开始游戏</button>
+        <button type="button" id="btn-back-home" class="btn ghost xl">返回</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="screen-lobby" class="screen" hidden>
+    <div class="menu-card">
+      <div class="hero">
+        <div class="seal" aria-hidden="true">友</div>
+        <h1>房间 <span id="lobby-code">-----</span></h1>
+        <p id="lobby-link" class="invite">邀请链接准备中</p>
+      </div>
+      <div class="menu-body">
+        <button type="button" id="btn-copy" class="btn xl">复制邀请链接</button>
+        <div id="lobby-seats" class="seat-list"></div>
+        <h2>选择角色</h2>
+        <div id="lobby-chars" class="char-row"></div>
+        <div id="host-settings" hidden>
+          <h2>人数</h2>
+          <div class="seg" id="lobby-seats-n">
+            <button type="button" data-value="2">2</button>
+            <button type="button" data-value="3">3</button>
+            <button type="button" data-value="4" class="on">4</button>
+          </div>
+          <h2>对局长度</h2>
+          <div class="seg wrap" id="lobby-days">
+            <button type="button" data-value="10">10 日</button>
+            <button type="button" data-value="20" class="on">20 日</button>
+            <button type="button" data-value="40">40 日</button>
+            <button type="button" data-value="0">无限</button>
+          </div>
+          <h2>骰子</h2>
+          <div class="seg" id="lobby-dice">
+            <button type="button" data-value="1">一颗</button>
+            <button type="button" data-value="2" class="on">两颗</button>
+          </div>
+          <div class="row">
+            <button type="button" id="btn-add-bot" class="btn">加入电脑</button>
+            <button type="button" id="btn-remove-bot" class="btn ghost">移除电脑</button>
+          </div>
+        </div>
+        <button type="button" id="btn-ready" class="btn primary xl">准备</button>
+        <button type="button" id="btn-lobby-start" class="btn primary xl" hidden>开始对局</button>
+        <button type="button" id="btn-leave-lobby" class="btn ghost xl">离开房间</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="screen-game" class="screen" hidden>
+    <div id="board-wrap">
+      <canvas id="city"></canvas>
+    </div>
+    <header class="topbar hud">
+      <div class="brand">都市大富翁</div>
+      <div id="day-label">第 1 日</div>
+      <div class="tools">
+        <button type="button" id="btn-speed">加速</button>
+        <button type="button" id="btn-auto">托管</button>
+        <button type="button" id="btn-chat" hidden>聊天</button>
+        <button type="button" id="btn-center">回中</button>
+        <button type="button" id="btn-menu">菜单</button>
+      </div>
+    </header>
+    <div id="turn-banner" class="turn-banner">轮到你了</div>
+    <div id="players" class="player-strip"></div>
+    <button type="button" id="log-peek" class="log-peek">对局开始</button>
+    <div id="chat-bar" class="chat-bar" hidden>
+      <button type="button" data-chat="快点啦">快点啦</button>
+      <button type="button" data-chat="这地我要了">这地我要了</button>
+      <button type="button" data-chat="手下留情">手下留情</button>
+      <button type="button" data-chat="恭喜发财">恭喜发财</button>
+    </div>
+    <footer id="actions">
+      <button type="button" id="btn-cards" class="btn small">卡牌</button>
+      <button type="button" id="btn-assets" class="btn small">资产</button>
+      <button type="button" id="btn-map" class="btn small">全城</button>
+      <button type="button" id="btn-roll" class="btn primary">掷骰子</button>
+    </footer>
+  </section>
+
+  <div id="overlay" hidden></div>
+  <div id="drawer" hidden></div>
+  <div id="toast" hidden></div>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
