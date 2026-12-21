@@ -10,11 +10,25 @@ export const LOTTERY_COST = 500;
 export const LEVEL_NAMES = ["空地", "平房", "楼房", "大厦"];
 
 export const CHARACTERS = [
-  { id: "shu", name: "小舒", emoji: "🦊", color: "#e25b4a", persona: "aggressive", blurb: "出手痛快" },
-  { id: "fu", name: "阿福", emoji: "🐼", color: "#2f9e62", persona: "careful", blurb: "稳扎稳打" },
-  { id: "qian", name: "钱多多", emoji: "🐯", color: "#e39b2b", persona: "gambler", blurb: "爱闯爱赌" },
-  { id: "lin", name: "林晓", emoji: "🐰", color: "#4c7fd1", persona: "balanced", blurb: "攻守均衡" },
+  { id: "shu", name: "小舒", emoji: "🦊", color: "#ff3355", persona: "aggressive", blurb: "红衣活力少女" },
+  { id: "fu", name: "阿福", emoji: "🐼", color: "#1f6bff", persona: "careful", blurb: "金丝眼镜大亨" },
+  { id: "qian", name: "钱多多", emoji: "🐯", color: "#12c46a", persona: "gambler", blurb: "街头帽衫少年" },
+  { id: "lin", name: "林晓", emoji: "🐰", color: "#c44dff", persona: "balanced", blurb: "旗袍马甲千金" },
 ];
+
+export const VEHICLES = {
+  foot: { id: "foot", name: "步行", emoji: "🚶", dice: 1, cost: 0, desc: "只能掷 1 颗骰子" },
+  moto: { id: "moto", name: "摩托车", emoji: "🏍️", dice: 2, cost: 22, desc: "可掷 1 或 2 颗骰子" },
+  car: { id: "car", name: "轿车", emoji: "🚗", dice: 3, cost: 42, desc: "可掷 1、2 或 3 颗骰子" },
+};
+
+export function vehicleOf(id) {
+  return VEHICLES[id] || VEHICLES.foot;
+}
+
+export function maxDiceOf(vehicle) {
+  return vehicleOf(vehicle).dice;
+}
 
 export const GROUPS = [
   { name: "京城", color: "#d64545", land: 1200, toll: 200, up: [600, 1000, 1700] },
@@ -43,7 +57,7 @@ const KIND_EMOJI = {
   property: "🏘️",
 };
 
-/** 48 tiles: 13 per side including corners. */
+/** 48 tiles on a winding canal loop, not a square. */
 const RAW = [
   ["start", "起点"],
   ["prop", "长安街", "北京", 0],
@@ -136,7 +150,20 @@ export const CARDS = {
   turtle: { name: "乌龟卡", emoji: "🐢", cost: 10, desc: "目标下一次只能掷一颗骰子", target: "anyplayer" },
   reverse: { name: "转向卡", emoji: "🔄", cost: 10, desc: "让一名玩家掉转方向", target: "anyplayer" },
   monster: { name: "怪兽卡", emoji: "👾", cost: 22, desc: "召唤怪兽，沿途拆毁建筑", target: "none" },
+  banish: { name: "送神卡", emoji: "🧿", cost: 16, desc: "立刻送走穷神、衰神或糊涂神", target: "spirit" },
 };
+
+export const SPIRITS = {
+  angel: { id: "angel", name: "小天使", emoji: "👼", good: true, turns: 4 },
+  wealth: { id: "wealth", name: "财神", emoji: "💰", good: true, turns: 4 },
+  fortune: { id: "fortune", name: "福神", emoji: "🧧", good: true, turns: 4 },
+  earth: { id: "earth", name: "土地公", emoji: "🗿", good: true, turns: 3 },
+  poverty: { id: "poverty", name: "穷神", emoji: "👻", good: false, turns: 4 },
+  badluck: { id: "badluck", name: "衰神", emoji: "💀", good: false, turns: 4 },
+  confusion: { id: "confusion", name: "糊涂神", emoji: "😵", good: false, turns: 3 },
+};
+
+export const BAD_SPIRITS = ["poverty", "badluck", "confusion"];
 
 export const STOCKS = [
   { id: "estate", name: "锦城地产", emoji: "🏠" },
@@ -157,6 +184,8 @@ export const FATES = [
   { id: "ill", title: "突然不适", text: "去医院休息，下回合无法行动。", effect: "hospital" },
   { id: "lost", title: "钱包落在车上", text: "现金 -1,200。", effect: "cash", amount: -1200 },
   { id: "fame", title: "上了本地头条", text: "点券 +8，现金 +600。", effect: "mix" },
+  { id: "moto", title: "路边的摩托车", text: "有人把一辆摩托车借给你。之后可以选 1 或 2 颗骰子。已经有更好的车就改得点券。", effect: "vehicle", vehicle: "moto" },
+  { id: "car", title: "展厅试驾", text: "难得抽到轿车钥匙。之后可以选 1 到 3 颗骰子。已经有轿车就改得一大笔点券。", effect: "vehicle", vehicle: "car" },
 ];
 
 export const NEWS = [
@@ -170,6 +199,8 @@ export const NEWS = [
   { id: "rate", title: "银行加息", text: "本日存款利息上调，日终按更高比例结算，仍有上限。", effect: "rate" },
   { id: "demo", title: "拆迁通知", text: "两处最高建筑各降一级。", effect: "demolish" },
   { id: "rain", title: "点券大派送", text: "每人点券 +10。", effect: "points" },
+  { id: "moto", title: "机车巡游", text: "城里办机车节，还在步行的人领到一辆摩托车。", effect: "moto" },
+  { id: "car", title: "豪车抽奖", text: "总资产领先的人抽中一辆轿车。", effect: "car" },
 ];
 
 export function bailOf(where) {

@@ -67,11 +67,7 @@
           <button type="button" data-value="40">40 日</button>
           <button type="button" data-value="0">无限</button>
         </div>
-        <h2>骰子</h2>
-        <div class="seg" id="seg-dice">
-          <button type="button" data-value="1">一颗</button>
-          <button type="button" data-value="2" class="on">两颗</button>
-        </div>
+        <p class="hint">步行只能掷 1 颗骰子。买到摩托车可选 1–2 颗，轿车可选 1–3 颗。</p>
         <button type="button" id="btn-start" class="btn primary xl">开始游戏</button>
         <button type="button" id="btn-back-home" class="btn ghost xl">返回</button>
       </div>
@@ -104,11 +100,7 @@
             <button type="button" data-value="40">40 日</button>
             <button type="button" data-value="0">无限</button>
           </div>
-          <h2>骰子</h2>
-          <div class="seg" id="lobby-dice">
-            <button type="button" data-value="1">一颗</button>
-            <button type="button" data-value="2" class="on">两颗</button>
-          </div>
+          <p class="hint">骰子数量跟载具走：步行 1 颗，摩托车最多 2 颗，轿车最多 3 颗。</p>
           <div class="row">
             <button type="button" id="btn-add-bot" class="btn">加入电脑</button>
             <button type="button" id="btn-remove-bot" class="btn ghost">移除电脑</button>
@@ -132,6 +124,7 @@
         <button type="button" id="btn-speed">加速</button>
         <button type="button" id="btn-auto">托管</button>
         <button type="button" id="btn-chat" hidden>聊天</button>
+        <button type="button" id="btn-audio">音乐开</button>
         <button type="button" id="btn-center">回中</button>
         <button type="button" id="btn-menu">菜单</button>
       </div>
@@ -146,10 +139,27 @@
       <button type="button" data-chat="恭喜发财">恭喜发财</button>
     </div>
     <footer id="actions">
-      <button type="button" id="btn-cards" class="btn small">卡牌</button>
-      <button type="button" id="btn-assets" class="btn small">资产</button>
-      <button type="button" id="btn-map" class="btn small">全城</button>
-      <button type="button" id="btn-roll" class="btn primary">掷骰子</button>
+      <div class="hand-dock">
+        <button type="button" id="portrait" class="portrait" aria-label="我的资产">
+          <span id="portrait-emoji">🦊</span>
+          <i id="portrait-spirit" hidden></i>
+        </button>
+        <div id="hand-fan" class="hand-fan"></div>
+        <div class="mini-tools">
+          <button type="button" id="btn-cards" class="btn small">卡牌</button>
+          <button type="button" id="btn-assets" class="btn small">资产</button>
+          <button type="button" id="btn-map" class="btn small">全城</button>
+        </div>
+      </div>
+      <div class="go-dock">
+        <div id="vehicle-badge" class="vehicle-badge">🚶 步行</div>
+        <div id="dice-pick" class="dice-arc">
+          <button type="button" data-dice="1">1</button>
+          <button type="button" data-dice="2">2</button>
+          <button type="button" data-dice="3">3</button>
+        </div>
+        <button type="button" id="btn-roll" class="go-btn">GO</button>
+      </div>
     </footer>
   </section>
 

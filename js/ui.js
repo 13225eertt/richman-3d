@@ -9,9 +9,13 @@ import {
   NEWS,
   STOCKS,
   TILES,
+  SPIRITS,
+  VEHICLES,
   tileLabel,
+  vehicleOf,
 } from "./data.js";
 import {
+  allowedDice,
   canEnd,
   canPlayCards,
   canRoll,
@@ -195,7 +199,7 @@ export function render(state, session = {}) {
       return `<button type="button" class="pchip${p.id === state.current && !state.over ? " now" : ""}${p.bankrupt ? " out" : ""}" data-player="${p.id}">
         <div class="top"><span>${p.emoji} ${esc(p.name)}</span><b>${p.bankrupt ? "破产" : formatCompact(assets)}</b></div>
         <div class="sub">现金 ${formatCompact(p.cash)} · 存款 ${formatCompact(p.deposit)}</div>
-        <div class="sub">点券 ${p.points}${p.dir === -1 ? " · 反向" : ""}${p.turtle ? " · 乌龟" : ""}${p.freeTolls ? " · 免费卡" : ""}</div>
+        <div class="sub">点券 ${p.points} · ${vehicleOf(p.vehicle).emoji}${vehicleOf(p.vehicle).name}${p.spirit ? ` · ${SPIRITS[p.spirit]?.emoji || ""}${p.spiritLeft}` : ""}${p.dir === -1 ? " · 反向" : ""}${p.turtle ? " · 乌龟" : ""}</div>
       </button>`;
     })
     .join("");
@@ -211,6 +215,44 @@ export function render(state, session = {}) {
   const cardsBtn = $("btn-cards");
   cardsBtn.disabled = !myTurn || !canPlayCards(state) || !!session.autoplay;
   cardsBtn.innerHTML = `卡牌${me.cards.length ? `<span class="badge">${me.cards.length}</span>` : ""}`;
+  const badge = $("vehicle-badge");
+  if (badge) {
+    const v = vehicleOf(me.vehicle);
+    badge.textContent = `${v.emoji} ${v.name}`;
+  }
+  const portrait = $("portrait-emoji");
+  if (portrait) portrait.textContent = me.emoji;
+  const spiritBadge = $("portrait-spirit");
+  if (spiritBadge) {
+    const spec = me.spirit ? SPIRITS[me.spirit] : null;
+    spiritBadge.hidden = !spec;
+    spiritBadge.textContent = spec ? `${spec.emoji}${me.spiritLeft}` : "";
+  }
+  const fan = $("hand-fan");
+  if (fan) {
+    const cards = me.cards || [];
+    fan.innerHTML = cards.slice(0, 5).map((c, i) => {
+      const spec = CARDS[c.id];
+      const rot = (i - (Math.min(cards.length, 5) - 1) / 2) * 12;
+      return `<button type="button" data-d="card" data-uid="${esc(c.uid)}" style="--rot:${rot}deg;--lift:${Math.abs(rot) * -0.15}px">${spec.emoji}<br>${esc(spec.name)}</button>`;
+    }).join("") || `<span class="vehicle-badge">无手牌</span>`;
+    fan.querySelectorAll("[data-d]").forEach((btn) => {
+      btn.onclick = () => onDrawer({ ...btn.dataset });
+    });
+  }
+  const pick = $("dice-pick");
+  if (pick) {
+    const max = allowedDice(me);
+    const chosen = me.turtle > 0 ? 1 : Math.min(max, me.dicePick || 1);
+    pick.querySelectorAll("[data-dice]").forEach((btn) => {
+      const n = Number(btn.dataset.dice);
+      btn.disabled = !myTurn || !!session.autoplay || !canRoll(state) || n > max;
+      btn.classList.toggle("on", n === chosen);
+    });
+  }
+  const audioBtn = $("btn-audio");
+  if (audioBtn) audioBtn.textContent = session.sound === false ? "音乐关" : "音乐开";
+
   const roll = $("btn-roll");
   const canAct = myTurn && !session.autoplay && !state.over;
   roll.classList.toggle("pulse", canAct && canRoll(state));
@@ -222,13 +264,13 @@ export function render(state, session = {}) {
     roll.textContent = `${actor.name}行动中`;
   } else if (canRoll(state)) {
     roll.disabled = false;
-    roll.textContent = state.forcedRoll ? `掷 ${state.forcedRoll} 点` : "掷骰子";
+    roll.textContent = state.forcedRoll ? String(state.forcedRoll) : "GO";
   } else if (canEnd(state)) {
     roll.disabled = false;
-    roll.textContent = "结束回合";
+    roll.textContent = "结束";
   } else {
     roll.disabled = true;
-    roll.textContent = "请稍候";
+    roll.textContent = "…";
   }
 
   const pendingActor = state.pending?.type === "raise" ? state.pending.playerId : actor.id;
@@ -473,6 +515,7 @@ function readAct(btn) {
   if (btn.dataset.stock) decision.stockId = btn.dataset.stock;
   if (btn.dataset.qty) decision.qty = Number(btn.dataset.qty);
   if (btn.dataset.card) decision.cardId = btn.dataset.card;
+  if (btn.dataset.vehicle) decision.vehicle = btn.dataset.vehicle;
   if (btn.dataset.uid) decision.uid = btn.dataset.uid;
   if (btn.dataset.liq != null && btn.dataset.liq !== "") decision.liqIndex = Number(btn.dataset.liq);
   return decision;
@@ -641,6 +684,16 @@ function moneyHTML(state, player, type) {
 }
 
 function shopHTML(state, player) {
+  const rank = { foot: 0, moto: 1, car: 2 };
+  const have = rank[player.vehicle || "foot"] || 0;
+  const rides = ["moto", "car"].map((id) => {
+    const spec = VEHICLES[id];
+    const owned = have >= rank[id];
+    const afford = player.points >= spec.cost;
+    return `<button type="button" class="choice" data-act="buyVehicle" data-vehicle="${id}"${owned || !afford ? " disabled" : ""}>
+      ${spec.emoji} ${esc(spec.name)} · ${spec.cost} 点券${owned ? "（已拥有）" : ""}<br><small>${esc(spec.desc)}</small>
+    </button>`;
+  }).join("");
   const goods = state.shop
     .map((item) => {
       const spec = CARDS[item.id];
@@ -658,7 +711,9 @@ function shopHTML(state, player) {
     .join("");
   return sheet(
     "道具店",
-    `<p>你有 <b>${player.points}</b> 点券，手牌 ${player.cards.length}/8。</p>${goods}
+    `<p>你有 <b>${player.points}</b> 点券，手牌 ${player.cards.length}/8。当前载具：${vehicleOf(player.vehicle).emoji}${vehicleOf(player.vehicle).name}</p>
+     <h3>载具</h3>${rides}
+     <h3 style="margin-top:12px">道具卡</h3>${goods}
      ${hand ? `<h3 style="margin-top:12px">卖回手牌</h3>${hand}` : ""}`,
     `<button type="button" class="btn primary" data-act="done">离开</button>`,
   );
@@ -768,6 +823,7 @@ export function assetHTML(state, playerId, manage) {
     <div class="statline"><span>现金</span><b>${formatMoney(player.cash)}</b></div>
     <div class="statline"><span>存款</span><b>${formatMoney(player.deposit)}</b></div>
     <div class="statline"><span>点券</span><b>${player.points}</b></div>
+    <div class="statline"><span>载具</span><b>${vehicleOf(player.vehicle).emoji} ${vehicleOf(player.vehicle).name}</b></div>
     <div class="statline"><span>总资产</span><b>${formatMoney(totalAssets(state, player))}</b></div>
     ${shares}
     <h3 style="margin-top:12px">地产</h3>
@@ -787,7 +843,7 @@ export function logHTML(state) {
 
 export function menuHTML(hasSound) {
   return `<div class="sheet"><h3>菜单</h3>
-    <button type="button" class="choice" data-d="sound">${hasSound ? "关闭音效" : "打开音效"}</button>
+    <button type="button" class="choice" data-d="sound">${hasSound ? "关闭音乐和音效" : "打开音乐和音效"}</button>
     <button type="button" class="choice" data-d="rules">规则摘要</button>
     <button type="button" class="choice" data-d="save">保存并回到主菜单</button>
     <div class="row"><button type="button" class="btn primary" data-close="1">继续游戏</button></div></div>`;
@@ -795,7 +851,8 @@ export function menuHTML(hasSound) {
 
 export function rulesHTML() {
   return `<div class="sheet"><h3>规则摘要</h3>
-    <p>棋子沿 48 格外圈走。两颗骰子是 2 到 12 点，一颗是 1 到 6。经过起点领薪水。</p>
+    <p>棋盘是一条绕运河、桥和半岛的弯路，不是方框。步行只能掷 1 颗骰子。摩托车可选 1 或 2 颗，轿车可选 1 到 3 颗。乌龟卡生效时只能掷 1 颗。</p>
+    <p>道具店可用点券买摩托车、轿车和送神卡。路过路边的神明会被附身。小天使、财神、福神、土地公是好神；穷神、衰神、糊涂神可以用送神卡送走。</p>
     <p>土地分九个城区。同一人收齐一组，过路费翻倍；同组越多，也会先加一截。等级从空地到大厦，租金逐级升高。</p>
     <p>银行可存取。存款每天计息，但有上限。点券在道具店买卡，也能把卡卖回一半点券。</p>
     <p>付不起钱时可以卖楼、抵押、抛股票。抵押期间不收租，赎回要多付两成。仍然不够就破产，地产收回。</p>

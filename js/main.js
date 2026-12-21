@@ -1,7 +1,8 @@
 /** Solo loop, online rooms, and 3D board wiring. */
 
-import { CHARACTERS, CARDS } from "./data.js";
-import { aiDevelop, decide, pickCard } from "./ai.js";
+import { CHARACTERS, CARDS, TILES } from "./data.js";
+import { aiDevelop, chooseDice, decide, pickCard } from "./ai.js";
+import * as audio from "./audio.js";
 import {
   applyDecision,
   canEnd,
@@ -14,6 +15,7 @@ import {
   listTargets,
   manageAsset,
   rollAndMove,
+  setDicePick,
   settleLanding,
   startTurn,
   upgradeOwned,
@@ -27,8 +29,10 @@ const SAVE_KEY = "dushi-dafuweng-v1";
 const PREF_KEY = "dushi-dafuweng-prefs";
 const NET_KEY = "dushi-dafuweng-net";
 
-const setup = { human: 0, opponents: 2, days: 20, dice: 2 };
+const setup = { human: 0, opponents: 2, days: 20, dice: 1 };
 const session = { autoplay: false, fast: false, sound: true, online: false, you: 0 };
+let lastSfxKey = "";
+let lastTurnKey = "";
 let state = null;
 let generation = 0;
 let decisionWait = null;
@@ -61,6 +65,11 @@ function ensureScene() {
       }
       targetWait(index);
     },
+    onSfx: (name) => audio.play(name),
+    onEngine: (kind) => {
+      if (kind) audio.startEngine(kind);
+      else audio.stopEngine();
+    },
   });
   ui.setScenePick((indices) => scene.setPick(indices));
   return scene;
@@ -74,10 +83,53 @@ function loadPrefs() {
   } catch {
     /* ignore */
   }
+  session.sound = !audio.isMuted();
   ui.setMuted(!session.sound);
 }
 function savePrefs() {
   localStorage.setItem(PREF_KEY, JSON.stringify({ fast: session.fast, sound: session.sound }));
+  audio.setMuted(!session.sound);
+}
+function toggleSound() {
+  session.sound = !session.sound;
+  audio.setMuted(!session.sound);
+  ui.setMuted(!session.sound);
+  savePrefs();
+  paint();
+}
+function sfxForPending(state) {
+  if (!state) return;
+  const turnKey = `${state.day}:${state.current}:${state.beganTurn ? 1 : 0}`;
+  if (state.beganTurn && turnKey !== lastTurnKey) {
+    lastTurnKey = turnKey;
+    audio.play("turn");
+  }
+  const top = state.log[0]?.text || "";
+  if (/附身/.test(top) && lastSfxKey !== top) {
+    lastSfxKey = top;
+    audio.play(/穷神|衰神|糊涂神/.test(top) ? "spiritBad" : "spiritGood");
+  }
+  if (state.over) {
+    if (lastSfxKey !== "over") {
+      lastSfxKey = "over";
+      audio.play("win");
+    }
+    return;
+  }
+  const p = state.pending;
+  const key = p ? `${p.type}:${p.fateId || p.newsId || p.tile || ""}:${state.current}` : "";
+  if (!p || key === lastSfxKey) return;
+  lastSfxKey = key;
+  if (p.type === "buy" || p.type === "upgrade") audio.play(p.type === "buy" ? "buy" : "build");
+  else if (p.type === "toll" || p.type === "tax") audio.play("toll");
+  else if (p.type === "bank" || p.type === "stock") audio.play("bank");
+  else if (p.type === "lottery" || p.type === "lotteryResult") audio.play("lottery");
+  else if (p.type === "fate" || p.type === "news") audio.play("news");
+  else if (p.type === "detain" || p.whereKey === "hospital" || p.whereKey === "jail") audio.play("siren");
+  else if (p.type === "info" && /医院|监狱/.test(p.title || "")) audio.play("siren");
+  else if (p.type === "info" && p.tone === "bad" && /破产/.test(p.title || "")) audio.play("bankrupt");
+  const tile = TILES[state.players[state.current]?.pos];
+  if (p.type === "info" && tile && (tile.kind === "hospital" || tile.kind === "jail")) audio.play("siren");
 }
 function saveGame() {
   if (!state || session.online) return;
@@ -98,6 +150,13 @@ function loadGame() {
     data.ending = false;
     data.toast = "";
     data.lastMove = null;
+    for (const p of data.players) {
+      if (!p.vehicle) p.vehicle = "foot";
+      if (!p.dicePick) p.dicePick = 1;
+      if (!("spirit" in p)) p.spirit = null;
+      if (!p.spiritLeft) p.spiritLeft = 0;
+    }
+    if (!Array.isArray(data.boardSpirits)) data.boardSpirits = [];
     if (data.needLanding && !data.pending && !data.over) settleLanding(data);
     return data;
   } catch {
@@ -170,6 +229,7 @@ function paint() {
   if (!state) return;
   ensureScene().sync(state);
   ui.render(state, session);
+  sfxForPending(state);
 }
 function resolveAmounts(decision) {
   if (!state?.pending) return;
@@ -296,7 +356,10 @@ async function playOneTurn(gen) {
     if (mode === "auto" || session.autoplay || !current(state).human) {
       await aiPrelude(gen);
       if (!alive(gen) || state.over || !state.beganTurn) return;
-      if (!state.hasRolled) rollAndMove(state, state.forcedRoll);
+      if (!state.hasRolled) {
+        setDicePick(state, current(state), chooseDice(state));
+        rollAndMove(state, state.forcedRoll);
+      }
     }
     if (state.diceFaces?.length) {
       ui.suppress(true);
@@ -371,7 +434,7 @@ function startNew() {
   bootSolo(createGame({
     players,
     maxDays: setup.days > 0 ? setup.days : null,
-    diceCount: setup.dice,
+    diceCount: 1,
     seed: (Date.now() ^ Math.floor(Math.random() * 1e9)) | 0 || 1,
     setup: { human: setup.human, opponents: setup.opponents, days: setup.days, dice: setup.dice },
   }));
@@ -520,6 +583,10 @@ async function useFromHand(uid) {
     return;
   }
   const res = useCard(state, uid, target);
+  if (res.ok) {
+    const sfx = { remote: "remote", block: "block", mine: "boom", bomb: "boom", monster: "monster", free: "shield", reverse: "teleport", banish: "banish" }[card.id] || "card";
+    audio.play(sfx);
+  }
   ui.toast(res.reason || (res.ok ? "已使用" : "用不了"));
   paint();
   if (res.ok && (state.pending || state.lastMove || state.needLanding)) await drain(generation);
@@ -546,11 +613,30 @@ function askTarget(spec, cardId) {
     };
   });
 }
+function myPlayer() {
+  return session.online ? state.players[session.you] : current(state);
+}
+function onDicePick(count) {
+  if (!state || state.over) return;
+  const me = myPlayer();
+  if (!me || current(state).id !== me.id || !canRoll(state)) return;
+  audio.play("ui");
+  if (session.online) {
+    send({ type: "action", action: { kind: "dice", count } });
+    return;
+  }
+  const res = setDicePick(state, me, count);
+  if (!res.ok) ui.toast(res.reason);
+  paint();
+}
 function onRollClick() {
   if (!state || state.over) return;
+  audio.play("ui");
   if (session.online) {
     if (canEnd(state) && current(state).id === session.you) send({ type: "action", action: { kind: "end" } });
-    else if (canRoll(state) && current(state).id === session.you) send({ type: "action", action: { kind: "roll" } });
+    else if (canRoll(state) && current(state).id === session.you) {
+      send({ type: "action", action: { kind: "roll", dice: myPlayer()?.dicePick || 1 } });
+    }
     return;
   }
   if (canEnd(state) && !canRoll(state)) {
@@ -602,9 +688,7 @@ function handleDrawer(data) {
     return;
   }
   if (data.d === "sound") {
-    session.sound = !session.sound;
-    ui.setMuted(!session.sound);
-    savePrefs();
+    toggleSound();
     ui.openDrawer(ui.menuHTML(session.sound));
     return;
   }
@@ -670,11 +754,17 @@ function bind() {
   };
   hostSeg("lobby-seats-n", "seats");
   hostSeg("lobby-days", "days");
-  hostSeg("lobby-dice", "dice");
   bindSeg("seg-opponents", "opponents", Number);
   bindSeg("seg-days", "days", Number);
-  bindSeg("seg-dice", "dice", Number);
   $("btn-roll").onclick = onRollClick;
+  $("dice-pick").querySelectorAll("[data-dice]").forEach((btn) => {
+    btn.onclick = () => onDicePick(Number(btn.dataset.dice));
+  });
+  $("btn-audio").onclick = () => {
+    audio.unlock();
+    toggleSound();
+    audio.play("ui");
+  };
   $("btn-cards").onclick = () => {
     if (!state || !canPlayCards(state) || current(state).id !== (session.online ? session.you : current(state).id)) {
       ui.toast("现在不能出牌");
@@ -683,6 +773,7 @@ function bind() {
     ui.openDrawer(ui.handHTML(state));
   };
   $("btn-assets").onclick = () => openAssets(session.online ? session.you : state.players.find((p) => p.human)?.id ?? 0);
+  $("portrait").onclick = () => openAssets(session.online ? session.you : state?.players.find((p) => p.human)?.id ?? 0);
   $("btn-map").onclick = () => scene?.overview();
   $("btn-center").onclick = () => state && scene?.recenter(current(state).pos);
   $("btn-speed").onclick = () => { session.fast = !session.fast; savePrefs(); paint(); };
@@ -717,10 +808,14 @@ ui.bindUI({
   drawer: handleDrawer,
 });
 
+audio.bindUnlock();
 loadPrefs();
 paintChars();
 rivalsText();
 bind();
+document.addEventListener("click", (e) => {
+  if (e.target.closest("button")) audio.play("ui");
+}, true);
 refreshContinue();
 ui.showStart();
 

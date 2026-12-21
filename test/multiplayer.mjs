@@ -68,8 +68,10 @@ function decide(state, you) {
   if (p.type === "detain") return { act: "serve" };
   if (p.type === "lottery" || p.type === "lotteryResult") return { act: "leave" };
   if (p.type === "shop") {
-    const costs = { remote: 18, block: 8, mine: 10, bomb: 14, equal: 16, free: 12, audit: 12, buy: 20, wreck: 14, turtle: 10, reverse: 10, monster: 22 };
+    const costs = { remote: 18, block: 8, mine: 10, bomb: 14, equal: 16, free: 12, audit: 12, buy: 20, wreck: 14, turtle: 10, reverse: 10, monster: 22, banish: 16 };
     const me = state.players[you];
+    if ((me.vehicle || "foot") === "foot" && me.points >= 22) return { act: "buyVehicle", vehicle: "moto" };
+    if (me.vehicle === "moto" && me.points >= 42) return { act: "buyVehicle", vehicle: "car" };
     const item = (state.shop || []).find((s) => !s.sold && me.points >= (costs[s.id] || 99));
     if (item && me.cards.length < 8) return { act: "buy", cardId: item.id };
     return { act: "done" };
@@ -85,7 +87,7 @@ async function drive(c, you, flags, initial) {
     const msg = primed || await c.wait((m) => m.type === "state" || m.type === "error", "state", 8000);
     primed = null;
     if (msg.type === "error") {
-      if (/现在不能|决定已过期|还没轮到|没有待处理|不是你做决定|不能放道具/.test(msg.message)) continue;
+      if (/现在不能|决定已过期|还没轮到|没有待处理|不是你做决定|不能放道具|乌龟卡|最多掷|没有可送走/.test(msg.message)) continue;
       throw new Error(msg.message);
     }
     const state = msg.state;
@@ -108,6 +110,9 @@ async function drive(c, you, flags, initial) {
         if (card.id === "remote") target = state.diceCount === 1 ? 3 : 6;
         else if (card.id === "block" || card.id === "mine" || card.id === "bomb") {
           target = state.props.findIndex((p, i) => i !== 0 && !(state.items || []).some((it) => it.tile === i));
+        }         else if (card.id === "banish") {
+          target = state.players.find((p) => ["poverty", "badluck", "confusion"].includes(p.spirit))?.id;
+          if (target == null) continue;
         } else if (card.id === "equal" || card.id === "audit" || card.id === "turtle" || card.id === "reverse") {
           target = state.players.find((p) => p.id !== you && !p.bankrupt)?.id ?? you;
         }
@@ -119,8 +124,17 @@ async function drive(c, you, flags, initial) {
       }
     }
     if (!state.hasRolled && state.beganTurn) {
-      c.ws.send(JSON.stringify({ type: "action", action: { kind: "roll" } }));
+      const meNow = state.players[you];
+      const cap = meNow.turtle > 0 ? 1 : meNow.vehicle === "car" ? 3 : meNow.vehicle === "moto" ? 2 : 1;
+      const want = cap;
+      if ((meNow.dicePick || 1) !== want && meNow.turtle <= 0) {
+        c.ws.send(JSON.stringify({ type: "action", action: { kind: "dice", count: want } }));
+        flags.dicePick = want;
+        continue;
+      }
+      c.ws.send(JSON.stringify({ type: "action", action: { kind: "roll", dice: want } }));
       flags.rolled = true;
+      if (meNow.vehicle && meNow.vehicle !== "foot") flags.vehicle = meNow.vehicle;
       continue;
     }
     if (state.hasRolled && state.beganTurn && !state.pending && !state.needLanding) {
@@ -151,10 +165,19 @@ try {
   const startB = await b.wait((m) => m.type === "state" && m.state, "start B");
   assert(startA.state.players.length === 2, "开局人数不对");
   assert(startB.state.players[0].cash === startA.state.players[0].cash, "开局状态不同步");
+  assert((startA.state.boardSpirits || []).length >= 2, "开局应刷新神明");
+  assert(JSON.stringify(startA.state.boardSpirits) === JSON.stringify(startB.state.boardSpirits), "神明没有同步");
+  assert(startA.state.players[0].vehicle === "foot", "开局应是步行");
+  assert(startB.state.players[1].vehicle === "foot", "对方开局也应是步行");
 
-  a.ws.send(JSON.stringify({ type: "action", action: { kind: "roll" } }));
+  a.ws.send(JSON.stringify({ type: "action", action: { kind: "dice", count: 2 } }));
+  const denied = await a.wait((m) => m.type === "error" || (m.type === "state" && m.state), "dice deny");
+  if (denied.type === "state") assert((denied.state.players[0].dicePick || 1) === 1, "步行不能改成 2 骰");
+
+  a.ws.send(JSON.stringify({ type: "action", action: { kind: "roll", dice: 1 } }));
   const rolled = await b.wait((m) => m.type === "state" && m.state?.hasRolled, "sync roll");
   assert(rolled.state.players[0].pos !== 0 || rolled.state.diceFaces, "掷骰没有同步");
+  assert(rolled.state.diceFaces?.length === 1, "步行联机应只同步 1 颗骰子");
 
   a.ws.close();
   await new Promise((r) => setTimeout(r, 150));
@@ -168,12 +191,16 @@ try {
   assert(back.state.players[0].cash === latestB.state.players[0].cash, "重连后现金不同步");
   assert(back.state.day === latestB.state.day, "重连后天数不同步");
 
-  const flagsA = { states: 0, rolled: true, bought: false, card: false };
-  const flagsB = { states: 0, rolled: false, bought: false, card: false };
-  const [endA] = await Promise.all([drive(a2, 0, flagsA, back), drive(b, 1, flagsB, rolled)]);
+  const flagsA = { states: 0, rolled: true, bought: false, card: false, vehicle: "", dicePick: 1 };
+  const flagsB = { states: 0, rolled: false, bought: false, card: false, vehicle: "", dicePick: 1 };
+  const [endA, endB] = await Promise.all([drive(a2, 0, flagsA, back), drive(b, 1, flagsB, rolled)]);
   assert(flagsA.bought || flagsB.bought || endA.props.some((p) => p && p.owner != null), "没有完成购地");
   assert(flagsA.card || flagsB.card, "没有打出卡牌");
-  console.log(`multiplayer ok room=${code} day=${endA.day} bought=${flagsA.bought || flagsB.bought} card=${flagsA.card || flagsB.card}`);
+  const rode = endA.players.some((p) => p.vehicle && p.vehicle !== "foot") || endB.players.some((p) => p.vehicle && p.vehicle !== "foot");
+  assert(rode, "联机对局里应有人买到或获得载具");
+  assert(endA.players.every((p, i) => p.vehicle === endB.players[i].vehicle), "载具没有同步");
+  assert(endA.players.every((p, i) => p.spirit === endB.players[i].spirit && p.spiritLeft === endB.players[i].spiritLeft), "附身状态没有同步");
+  console.log(`multiplayer ok room=${code} day=${endA.day} bought=${flagsA.bought || flagsB.bought} card=${flagsA.card || flagsB.card} vehicle=${endA.players.map((p) => p.vehicle).join(",")}`);
   a2.ws.close();
   b.ws.close();
 } catch (err) {
