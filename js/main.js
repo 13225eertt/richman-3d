@@ -1,10 +1,11 @@
 /** Solo loop, online rooms, and 3D board wiring. */
 
-import { CHARACTERS, CARDS, TILES } from "./data.js";
+import { CHARACTERS, CARDS, TILES, START_CASH, normalizeStartingCash } from "./data.js";
 import { cutoutFile } from "./chroma.js";
 import { aiDevelop, chooseDice, decide, pickCard } from "./ai.js";
 import * as audio from "./audio.js";
 import { bindBgmFileInput, bindBgmFileLabel } from "./bgm-picker.js";
+import { JOIN_ERRORS, normalizeRoomCode } from "./net-util.js";
 import { bindVoiceBubble, speak, speakSpirit, unlockVoice } from "./voice.js";
 import {
   applyDecision,
@@ -32,7 +33,7 @@ const SAVE_KEY = "dushi-dafuweng-v1";
 const PREF_KEY = "dushi-dafuweng-prefs";
 const NET_KEY = "dushi-dafuweng-net";
 
-const setup = { human: 0, opponents: 2, days: 20, dice: 1, useCustom: false, customSprite: "" };
+const setup = { human: 0, opponents: 2, days: 20, dice: 1, startingCash: START_CASH, useCustom: false, customSprite: "" };
 const session = { autoplay: false, fast: false, sound: true, online: false, you: 0 };
 let lastSfxKey = "";
 let lastTurnKey = "";
@@ -48,6 +49,13 @@ let net = { code: "", token: "", you: 0 };
 let lobby = null;
 let animChain = Promise.resolve();
 let netEpoch = 0;
+let reconnectTimer = 0;
+let reconnectDelay = 800;
+let wantNet = false;
+let roomListTimer = 0;
+let lastBgmKey = "";
+let pendingInvite = "";
+let applyingRoomBgm = false;
 
 function $(id) {
   return document.getElementById(id);
@@ -163,6 +171,10 @@ function openBgmPanel() {
       await audio.setBgmTrack(btn.dataset.bgm);
       session.sound = !audio.isMuted() || !audio.isBgmMuted();
       ui.setMuted(audio.isBgmMuted() && audio.isMuted());
+      if (inRoom()) {
+        send({ type: "set_room_bgm", trackId: btn.dataset.bgm, mode: btn.dataset.bgm === "off" ? "mute" : "builtin" });
+        setBgmStatus("已同步给房间内所有玩家");
+      }
       openBgmPanel();
     };
   });
@@ -183,6 +195,7 @@ function openBgmPanel() {
   if (clearBtn) {
     clearBtn.onclick = async () => {
       await audio.clearCustomBgm();
+      if (inRoom()) send({ type: "set_room_bgm", trackId: "city", mode: "builtin" });
       setBgmStatus("");
       openBgmPanel();
     };
@@ -641,7 +654,8 @@ function startNew() {
     maxDays: setup.days > 0 ? setup.days : null,
     diceCount: 1,
     seed: (Date.now() ^ Math.floor(Math.random() * 1e9)) | 0 || 1,
-    setup: { human: setup.human, opponents: setup.opponents, days: setup.days, dice: setup.dice },
+    startingCash: setup.startingCash,
+    setup: { human: setup.human, opponents: setup.opponents, days: setup.days, dice: setup.dice, startingCash: setup.startingCash },
   }));
 }
 function resume() {
@@ -652,6 +666,7 @@ function resume() {
     setup.opponents = data.setup.opponents ?? setup.opponents;
     setup.days = data.setup.days ?? setup.days;
     setup.dice = data.setup.dice ?? setup.dice;
+    setup.startingCash = normalizeStartingCash(data.setup.startingCash ?? setup.startingCash);
   }
   bootSolo(data);
 }
@@ -666,42 +681,138 @@ function send(msg) {
 function saveNet() {
   sessionStorage.setItem(NET_KEY, JSON.stringify({ code: net.code, token: net.token }));
 }
+function inRoom() {
+  return !!(net.code && net.token);
+}
+function setNetStatus(text) {
+  for (const id of ["net-status", "lobby-net-status"]) {
+    const el = $(id);
+    if (!el) continue;
+    el.hidden = !text;
+    el.textContent = text || "";
+  }
+}
+function showBgmTap(on) {
+  const btn = $("bgm-tap");
+  if (btn) btn.hidden = !on;
+}
+function myNickname() {
+  return lobby?.seats?.[net.you]?.nickname || $("nick-home")?.value || "玩家";
+}
+async function applyIncomingBgm(bgm, announce) {
+  if (!bgm || !inRoom()) return;
+  const key = `${bgm.version}:${bgm.mode}:${bgm.trackId}:${bgm.name}`;
+  const changed = key !== lastBgmKey;
+  lastBgmKey = key;
+  if (audio.getBgmState().muted) {
+    audio.beginRoomFollow();
+    showBgmTap(false);
+    return;
+  }
+  applyingRoomBgm = true;
+  try {
+    await audio.applyRoomBgm(bgm, net.code);
+  } finally {
+    applyingRoomBgm = false;
+  }
+  const st = audio.getBgmState();
+  showBgmTap(!!st.needsGesture && bgm.mode === "custom");
+  if (announce && changed && bgm.updatedBy && bgm.updatedBy !== myNickname()) {
+    const hostName = lobby?.seats?.find((s) => s.host)?.nickname;
+    const who = bgm.updatedBy === hostName ? "房主" : bgm.updatedBy;
+    ui.toast(`${who}切换了背景音乐：《${bgm.name}》`);
+  }
+}
 function connect() {
   return new Promise((resolve, reject) => {
     if (socket && socket.readyState === 1) { resolve(); return; }
+    if (socket && socket.readyState === 0) {
+      const waitOpen = () => {
+        socket.removeEventListener("open", waitOpen);
+        resolve();
+      };
+      socket.addEventListener("open", waitOpen);
+      return;
+    }
     socket = new WebSocket(wsUrl());
     socket.onopen = () => resolve();
-    socket.onerror = () => reject(new Error("连不上服务器"));
+    socket.onerror = () => reject(new Error(JOIN_ERRORS.SERVER_WAKING));
     socket.onmessage = (ev) => onNet(JSON.parse(ev.data));
     socket.onclose = () => {
-      if (session.online && net.token) setTimeout(() => reconnect(), 800);
+      if (wantNet && net.token) scheduleReconnect();
     };
   });
+}
+async function connectWithRetry() {
+  setNetStatus("正在连接服务器…");
+  let delay = 400;
+  let lastErr = null;
+  for (let i = 0; i < 8; i++) {
+    try {
+      await connect();
+      setNetStatus("");
+      reconnectDelay = 800;
+      return;
+    } catch (err) {
+      lastErr = err;
+      setNetStatus(i === 0 ? JOIN_ERRORS.SERVER_WAKING : "连接断开，正在自动重连…");
+      await wait(delay);
+      delay = Math.min(delay * 2, 4000);
+    }
+  }
+  throw lastErr || new Error("连不上服务器，请稍后再试");
+}
+function scheduleReconnect() {
+  if (!wantNet || !net.token || !net.code) return;
+  setNetStatus("连接断开，正在自动重连…");
+  clearTimeout(reconnectTimer);
+  reconnectTimer = setTimeout(() => reconnect(), reconnectDelay);
+  reconnectDelay = Math.min(reconnectDelay * 2, 8000);
 }
 async function reconnect() {
   if (!net.token || !net.code) return;
   const epoch = netEpoch;
   try {
-    await connect();
+    await connectWithRetry();
     if (epoch !== netEpoch) return;
     send({ type: "reconnect", code: net.code, token: net.token });
   } catch {
-    setTimeout(() => reconnect(), 1500);
+    scheduleReconnect();
   }
 }
 function onNet(msg) {
-  if (msg.type === "error") { ui.toast(msg.message); return; }
+  if (msg.type === "error") {
+    ui.toast(msg.message);
+    if (msg.code === "ROOM_NOT_FOUND" || msg.code === "RECONNECT_FAILED") {
+      if (!lobby && !session.online) {
+        wantNet = false;
+        sessionStorage.removeItem(NET_KEY);
+      }
+    }
+    return;
+  }
   if (msg.type === "notice") { ui.toast(msg.message); return; }
   if (msg.type === "joined") {
     net = { code: msg.code, token: msg.token, you: msg.you };
     saveNet();
+    wantNet = true;
+    session.online = true;
+    setNetStatus("");
+    reconnectDelay = 800;
+    applyIncomingBgm(msg.roomBgm, false);
     return;
   }
   if (msg.type === "lobby") {
     lobby = msg.lobby;
     net.you = msg.you;
+    session.online = true;
     renderLobby();
     ui.showScreen("screen-lobby");
+    applyIncomingBgm(msg.roomBgm || msg.lobby?.roomBgm, false);
+    return;
+  }
+  if (msg.type === "room_bgm") {
+    applyIncomingBgm(msg.bgm || msg.roomBgm, true);
     return;
   }
   if (msg.type === "chat") {
@@ -712,6 +823,7 @@ function onNet(msg) {
     session.online = true;
     session.you = msg.you;
     session.autoplay = false;
+    applyIncomingBgm(msg.roomBgm, false);
     const incoming = msg.state;
     animChain = animChain.then(async () => {
       state = incoming;
@@ -729,7 +841,8 @@ function onNet(msg) {
 function renderLobby() {
   if (!lobby) return;
   $("lobby-code").textContent = lobby.code;
-  const link = `${location.origin}${location.pathname}?room=${lobby.code}`;
+  if ($("lobby-code-lg")) $("lobby-code-lg").textContent = lobby.code;
+  const link = `${location.origin}/?room=${lobby.code}`;
   $("lobby-link").textContent = link;
   $("lobby-seats").innerHTML = lobby.seats.map((s) => {
     const c = CHARACTERS.find((x) => x.id === s.look);
@@ -743,31 +856,146 @@ function renderLobby() {
   $("lobby-chars").querySelectorAll("[data-look]").forEach((btn) => {
     btn.onclick = () => send({ type: "look", look: btn.dataset.look });
   });
-  const host = me?.host;
-  $("host-settings").hidden = !host;
+  const host = !!me?.host;
+  paintLobbySettings(host);
   $("btn-lobby-start").hidden = !host;
   $("btn-ready").textContent = me?.ready ? "取消准备" : "准备";
   $("btn-ready").hidden = !!host;
   if (host) $("btn-ready").hidden = true;
 }
+function paintLobbySettings(host) {
+  const settings = lobby?.settings || { seats: 4, days: 20, startingCash: START_CASH };
+  $("host-settings").hidden = false;
+  $("host-bot-row").hidden = !host;
+  $("lobby-settings-hint").textContent = host
+    ? "骰子数量跟载具走：步行 1 颗，摩托车最多 2 颗，轿车最多 3 颗。"
+    : "仅房主可调";
+  $("lobby-seats-n").querySelectorAll("button").forEach((btn) => {
+    btn.classList.toggle("on", Number(btn.dataset.value) === Number(settings.seats));
+    btn.disabled = !host;
+  });
+  $("lobby-days").querySelectorAll("button").forEach((btn) => {
+    btn.classList.toggle("on", Number(btn.dataset.value) === Number(settings.days));
+    btn.disabled = !host;
+  });
+  $("lobby-cash")?.querySelectorAll("button").forEach((btn) => {
+    btn.classList.toggle("on", Number(btn.dataset.value) === Number(settings.startingCash || START_CASH));
+    btn.disabled = !host;
+  });
+}
+function isLobbyHost() {
+  return !!lobby?.seats?.[net.you]?.host;
+}
 
 async function createRoom() {
   try {
     netEpoch += 1;
-    await connect();
-    send({ type: "create", nickname: $("nick-home").value, look: "shu" });
+    wantNet = true;
+    await connectWithRetry();
+    send({ type: "create", nickname: $("nick-home").value, look: "shu", startingCash: setup.startingCash });
   } catch (err) {
-    ui.toast(err.message);
+    ui.toast(err.message || "连不上服务器");
   }
 }
 async function joinRoom(code) {
+  const room = normalizeRoomCode(code);
+  if (!room) {
+    ui.toast(JOIN_ERRORS.ROOM_NOT_FOUND);
+    return;
+  }
+  $("room-code").value = room;
   try {
     netEpoch += 1;
-    await connect();
-    send({ type: "join", code, nickname: $("nick-home").value, look: "fu" });
+    wantNet = true;
+    await connectWithRetry();
+    send({ type: "join", code: room, nickname: $("nick-home").value, look: "fu" });
   } catch (err) {
-    ui.toast(err.message);
+    ui.toast(err.message || "连不上服务器");
   }
+}
+async function copyInviteLink() {
+  const code = lobby?.code || normalizeRoomCode($("lobby-code")?.textContent);
+  const link = `${location.origin}/?room=${code}`;
+  let ok = false;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(link);
+      ok = true;
+    }
+  } catch {
+    ok = false;
+  }
+  if (!ok) {
+    const ta = document.createElement("textarea");
+    ta.value = link;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.left = "-9999px";
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, link.length);
+    try { ok = document.execCommand("copy"); } catch { ok = false; }
+    ta.remove();
+  }
+  ui.toast(ok ? "已复制，发给微信/QQ好友点开即进房" : link);
+}
+async function refreshOpenRooms() {
+  const box = $("open-rooms");
+  if (!box) return;
+  try {
+    const res = await fetch("/api/rooms", { cache: "no-store" });
+    const data = await res.json();
+    const rooms = data.rooms || [];
+    if (!rooms.length) {
+      box.innerHTML = `<p class="hint">暂时没有公开房间，可以自己创建一个。</p>`;
+      return;
+    }
+    box.innerHTML = rooms.map((room) => `<button type="button" class="open-room" data-room="${room.code}">
+      <span><b>${room.code}</b><small>${room.hostName} · ${room.playerCount}/${room.maxPlayers} 人</small></span>
+      <span>加入</span>
+    </button>`).join("");
+    box.querySelectorAll("[data-room]").forEach((btn) => {
+      btn.onclick = () => joinRoom(btn.dataset.room);
+    });
+  } catch {
+    box.innerHTML = `<p class="hint">${JOIN_ERRORS.SERVER_WAKING}</p>`;
+  }
+}
+function startRoomListPoll() {
+  refreshOpenRooms();
+  clearInterval(roomListTimer);
+  roomListTimer = setInterval(refreshOpenRooms, 3000);
+}
+async function leaveRoom() {
+  wantNet = false;
+  clearTimeout(reconnectTimer);
+  session.online = false;
+  lobby = null;
+  lastBgmKey = "";
+  sessionStorage.removeItem(NET_KEY);
+  net = { code: "", token: "", you: 0 };
+  showBgmTap(false);
+  try { socket?.close(); } catch { /* ignore */ }
+  socket = null;
+  await audio.endRoomFollow();
+}
+async function syncUploadedBgm(file) {
+  if (!inRoom() || !file) return;
+  const bytes = await audio.readAudioFileBuffer(file);
+  if (bytes.byteLength > 15 * 1024 * 1024) throw new Error("音乐文件太大，最多 15 MB");
+  const res = await fetch(`/api/rooms/${encodeURIComponent(net.code)}/bgm`, {
+    method: "POST",
+    headers: {
+      "content-type": audio.guessAudioMime(file),
+      "x-file-name": encodeURIComponent(file.name || "自定义音乐"),
+      "x-player-name": encodeURIComponent(myNickname()),
+    },
+    body: bytes,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) throw new Error(data.message || "房间音乐同步失败");
+  lastBgmKey = `${data.bgm.version}:${data.bgm.mode}:${data.bgm.trackId}:${data.bgm.name}`;
+  setBgmStatus("已同步给房间内所有玩家");
 }
 
 async function useFromHand(uid) {
@@ -930,6 +1158,7 @@ function handleDrawer(data) {
     ui.hideCutin();
     ui.showStart();
     refreshContinue();
+    if (inRoom()) leaveRoom();
   }
 }
 function leaveOver(action) {
@@ -947,21 +1176,25 @@ function leaveOver(action) {
   ui.hideCutin();
   ui.showStart();
   refreshContinue();
+  if (inRoom()) leaveRoom();
 }
 
 function bind() {
   $("btn-solo").onclick = () => ui.showScreen("screen-solo");
-  $("btn-online").onclick = () => { $("online-box").hidden = !$("online-box").hidden; };
+  $("btn-online").onclick = () => {
+    $("online-box").hidden = !$("online-box").hidden;
+    if (!$("online-box").hidden) startRoomListPoll();
+  };
   $("btn-create").onclick = createRoom;
-  $("btn-join").onclick = () => joinRoom($("room-code").value.trim());
+  $("btn-join").onclick = () => joinRoom($("room-code").value);
+  $("btn-invite-join").onclick = () => joinRoom(pendingInvite || $("room-code").value);
+  $("room-code").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") joinRoom($("room-code").value);
+  });
   $("btn-back-home").onclick = () => ui.showStart();
   $("btn-start").onclick = startNew;
   $("btn-continue").onclick = resume;
-  $("btn-copy").onclick = async () => {
-    const link = $("lobby-link").textContent;
-    try { await navigator.clipboard.writeText(link); ui.toast("邀请链接已复制"); }
-    catch { ui.toast(link); }
-  };
+  $("btn-copy").onclick = () => copyInviteLink();
   $("btn-ready").onclick = () => {
     const me = lobby?.seats?.[net.you];
     send({ type: "ready", ready: !me?.ready });
@@ -969,24 +1202,40 @@ function bind() {
   $("btn-lobby-start").onclick = () => send({ type: "start" });
   $("btn-add-bot").onclick = () => send({ type: "addBot" });
   $("btn-remove-bot").onclick = () => send({ type: "removeBot" });
-  $("btn-leave-lobby").onclick = () => {
-    socket?.close();
-    session.online = false;
+  $("btn-leave-lobby").onclick = async () => {
+    await leaveRoom();
     ui.showStart();
   };
   const hostSeg = (id, key) => {
     $(id).querySelectorAll("button").forEach((btn) => {
       btn.onclick = () => {
         if (!lobby) return;
-        const next = { ...lobby.settings, [key]: Number(btn.dataset.value) };
-        send({ type: "settings", seats: next.seats, days: next.days, dice: next.dice });
+        if (!isLobbyHost()) {
+          ui.toast("仅房主可调");
+          return;
+        }
+        const value = Number(btn.dataset.value);
+        lobby.settings = { ...lobby.settings, [key]: value };
+        paintLobbySettings(true);
+        send({
+          type: "settings",
+          seats: lobby.settings.seats,
+          days: lobby.settings.days,
+          dice: lobby.settings.dice,
+          startingCash: lobby.settings.startingCash,
+          maxPlayers: lobby.settings.seats,
+          dayLimit: lobby.settings.days,
+        });
       };
     });
   };
   hostSeg("lobby-seats-n", "seats");
   hostSeg("lobby-days", "days");
+  hostSeg("lobby-cash", "startingCash");
   bindSeg("seg-opponents", "opponents", Number);
   bindSeg("seg-days", "days", Number);
+  bindSeg("seg-cash", "startingCash", Number);
+  bindSeg("create-cash", "startingCash", Number);
   async function useUpload(file, online) {
     try {
       const url = await cutoutFile(file);
@@ -1029,9 +1278,17 @@ function bind() {
     try {
       const st = await audio.uploadCustomBgm(file);
       const title = st.customName || file.name || "自定义音乐";
-      if (st.needsGesture) setBgmStatus(`已载入《${title}》，点此播放`);
-      else setBgmStatus(`已切换为本地音乐：${title}`);
-      ui.toast(st.needsGesture ? `已载入《${title}》，点此播放` : `已切换为本地音乐：${title}`);
+      if (inRoom()) {
+        try {
+          await syncUploadedBgm(file);
+          ui.toast("已同步给房间内所有玩家");
+        } catch (syncErr) {
+          ui.toast(syncErr.message || "本地已播放，但没能同步给房间");
+        }
+      }
+      if (st.needsGesture) setBgmStatus(inRoom() ? "已同步给房间内所有玩家，点此播放" : `已载入《${title}》，点此播放`);
+      else setBgmStatus(inRoom() ? "已同步给房间内所有玩家" : `已切换为本地音乐：${title}`);
+      ui.toast(st.needsGesture ? `已载入《${title}》，点此播放` : (inRoom() ? "已同步给房间内所有玩家" : `已切换为本地音乐：${title}`));
       openBgmPanel();
     } catch (err) {
       const msg = err.message || "音乐上传失败";
@@ -1109,16 +1366,35 @@ refreshContinue();
 ui.showStart();
 
 const params = new URLSearchParams(location.search);
-const invite = params.get("room");
+const invite = normalizeRoomCode(params.get("room") || "");
 if (invite) {
-  $("room-code").value = invite.toUpperCase();
+  pendingInvite = invite;
+  $("room-code").value = invite;
   $("online-box").hidden = false;
+  const inviteBtn = $("btn-invite-join");
+  inviteBtn.hidden = false;
+  inviteBtn.textContent = `立即加入房间 ${invite}`;
+  startRoomListPoll();
 }
 const saved = JSON.parse(sessionStorage.getItem(NET_KEY) || "null");
-if (saved?.token && saved?.code && (!invite || invite.toUpperCase() === saved.code)) {
+if (saved?.token && saved?.code && (!invite || invite === saved.code)) {
   net = { code: saved.code, token: saved.token, you: 0 };
+  wantNet = true;
   reconnect();
+} else if (invite) {
+  joinRoom(invite);
 }
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && wantNet && net.token) reconnect();
+});
+window.addEventListener("online", () => {
+  if (wantNet && net.token) reconnect();
+});
+$("bgm-tap")?.addEventListener("click", async () => {
+  await audio.unlock();
+  showBgmTap(!!audio.getBgmState().needsGesture);
+});
 
 window.addEventListener("error", (e) => ui.toast(e.message || "出现了一个错误"));
 window.__DFW = {

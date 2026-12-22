@@ -36,8 +36,9 @@ export function makeGame(seats, settings) {
     players,
     maxDays: settings.days > 0 ? settings.days : null,
     diceCount: 1,
+    startingCash: settings.startingCash,
     seed: (Date.now() ^ Math.floor(Math.random() * 1e9)) | 0 || 1,
-    setup: { online: true, days: settings.days, dice: settings.dice, seats: seats.length },
+    setup: { online: true, days: settings.days, dice: settings.dice, seats: seats.length, startingCash: settings.startingCash },
   });
 }
 

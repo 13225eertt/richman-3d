@@ -117,21 +117,26 @@ try {
   if (!shown?.visible || !/大牢/.test(shown.text || "")) {
     throw new Error(`大牢切入没有出现: ${JSON.stringify(shown)}`);
   }
-  await delay(2500);
-  const gone = await evaluate(
-    client,
-    `(() => {
-      const el = document.getElementById("cutin");
-      return {
-        visible: window.__DFW.cutinVisible(),
-        hidden: el.hidden,
-        display: getComputedStyle(el).display,
-        text: el.textContent.trim(),
-        on: el.classList.contains("on"),
-      };
-    })()`,
-  );
-  if (gone.visible || !gone.hidden || gone.display !== "none" || gone.text || gone.on) {
+  let gone = null;
+  const hideDeadline = Date.now() + 5000;
+  while (Date.now() < hideDeadline) {
+    gone = await evaluate(
+      client,
+      `(() => {
+        const el = document.getElementById("cutin");
+        return {
+          visible: window.__DFW.cutinVisible(),
+          hidden: el.hidden,
+          display: getComputedStyle(el).display,
+          text: el.textContent.trim(),
+          on: el.classList.contains("on"),
+        };
+      })()`,
+    );
+    if (!gone.visible && gone.hidden && gone.display === "none" && !gone.text && !gone.on) break;
+    await delay(150);
+  }
+  if (!gone || gone.visible || !gone.hidden || gone.display !== "none" || gone.text || gone.on) {
     throw new Error(`大牢切入没有完全消失: ${JSON.stringify(gone)}`);
   }
 

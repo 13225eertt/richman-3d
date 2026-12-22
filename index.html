@@ -31,11 +31,22 @@
         <button type="button" id="btn-solo" class="btn primary xl">单人模式</button>
         <button type="button" id="btn-online" class="btn xl">联机对战</button>
         <div id="online-box" hidden>
+          <p id="net-status" class="net-status" hidden></p>
+          <button type="button" id="btn-invite-join" class="btn primary xl" hidden>立即加入房间</button>
+          <h2>初始资金</h2>
+          <div class="seg wrap" id="create-cash">
+            <button type="button" data-value="18000" class="on">1.8万</button>
+            <button type="button" data-value="30000">3万</button>
+            <button type="button" data-value="50000">5万</button>
+            <button type="button" data-value="100000">10万</button>
+          </div>
           <button type="button" id="btn-create" class="btn primary xl">创建房间</button>
           <div class="join-row">
-            <input id="room-code" maxlength="5" placeholder="房间码">
+            <input id="room-code" maxlength="64" placeholder="房间码或邀请链接" autocomplete="off" autocapitalize="characters">
             <button type="button" id="btn-join" class="btn">加入</button>
           </div>
+          <h2>公开房间列表</h2>
+          <div id="open-rooms" class="open-rooms"><p class="hint">正在查找可加入的房间…</p></div>
         </div>
         <button type="button" id="btn-continue" class="btn ghost xl" hidden>继续上次单人局</button>
         <p class="hint">联机需要先启动服务器。创建房间后，把邀请链接发给朋友即可。</p>
@@ -69,6 +80,13 @@
           <button type="button" data-value="40">40 日</button>
           <button type="button" data-value="0">无限</button>
         </div>
+        <h2>初始资金</h2>
+        <div class="seg wrap" id="seg-cash">
+          <button type="button" data-value="18000" class="on">1.8万</button>
+          <button type="button" data-value="30000">3万</button>
+          <button type="button" data-value="50000">5万</button>
+          <button type="button" data-value="100000">10万</button>
+        </div>
         <p class="hint">步行只能掷 1 颗骰子。打出机车卡可选 1–2 颗，打出汽车卡可选 1–3 颗。</p>
         <button type="button" id="btn-start" class="btn primary xl">开始游戏</button>
         <button type="button" id="btn-back-home" class="btn ghost xl">返回</button>
@@ -81,10 +99,12 @@
       <div class="hero">
         <div class="seal" aria-hidden="true">友</div>
         <h1>房间 <span id="lobby-code">-----</span></h1>
+        <p id="lobby-code-lg" class="lobby-code-lg">-----</p>
         <p id="lobby-link" class="invite">邀请链接准备中</p>
       </div>
       <div class="menu-body">
-        <button type="button" id="btn-copy" class="btn xl">复制邀请链接</button>
+        <p id="lobby-net-status" class="net-status" hidden></p>
+        <button type="button" id="btn-copy" class="btn primary xl">复制邀请链接</button>
         <div id="lobby-seats" class="seat-list"></div>
         <h2>选择角色</h2>
         <div id="lobby-chars" class="char-row"></div>
@@ -104,8 +124,15 @@
             <button type="button" data-value="40">40 日</button>
             <button type="button" data-value="0">无限</button>
           </div>
-          <p class="hint">骰子数量跟载具走：步行 1 颗，摩托车最多 2 颗，轿车最多 3 颗。</p>
-          <div class="row">
+          <h2>初始资金</h2>
+          <div class="seg wrap" id="lobby-cash">
+            <button type="button" data-value="18000" class="on">1.8万</button>
+            <button type="button" data-value="30000">3万</button>
+            <button type="button" data-value="50000">5万</button>
+            <button type="button" data-value="100000">10万</button>
+          </div>
+          <p class="hint" id="lobby-settings-hint">骰子数量跟载具走：步行 1 颗，摩托车最多 2 颗，轿车最多 3 颗。</p>
+          <div class="row" id="host-bot-row">
             <button type="button" id="btn-add-bot" class="btn">加入电脑</button>
             <button type="button" id="btn-remove-bot" class="btn ghost">移除电脑</button>
           </div>
@@ -186,6 +213,7 @@
   <div id="drawer" hidden></div>
   <div id="bgm-panel" hidden></div>
   <div id="toast" hidden></div>
+  <button type="button" id="bgm-tap" hidden>点此播放房间音乐</button>
   <input id="bgm-file-input" type="file" accept="audio/*" tabindex="-1" aria-hidden="true">
   <input id="bgm-file-input-any" type="file" tabindex="-1" aria-hidden="true">
   <script type="module" src="js/main.js"></script>
