@@ -266,6 +266,30 @@ export function play(name) {
     case "remote":
       tone(880, 0.06, "square", 0.06);
       tone(1320, 0.08, "square", 0.05);
+      tone(1760, 0.12, "sine", 0.05);
+      break;
+    case "turtle":
+      tone(196, 0.16, "triangle", 0.08);
+      tone(247, 0.18, "sine", 0.06);
+      break;
+    case "reverse":
+      tone(520, 0.1, "square", 0.07, sfxGain, 260);
+      tone(260, 0.14, "triangle", 0.06);
+      break;
+    case "audit":
+      tone(740, 0.08, "square", 0.06);
+      tone(980, 0.1, "triangle", 0.05);
+      break;
+    case "equal":
+      chord([392, 523.25, 659.25], 0.26, "triangle", 0.08);
+      break;
+    case "wreck":
+      noise(0.12, 0.12, 180);
+      tone(140, 0.16, "square", 0.08, sfxGain, 70);
+      break;
+    case "deed":
+      chord([523.25, 659.25, 783.99], 0.28, "triangle", 0.09);
+      tone(1046, 0.14, "sine", 0.05);
       break;
     case "shield":
       chord([784, 988, 1174], 0.3, "sine", 0.08);

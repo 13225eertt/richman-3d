@@ -123,22 +123,26 @@
     </div>
     <header class="topbar hud">
       <div id="hud-me" class="hud-me">
-        <span id="hud-avatar" class="hud-avatar">🧒</span>
-        <span class="hud-meta"><b id="hud-name">阿宁</b><small id="hud-level">Lv.12</small></span>
+        <img id="hud-avatar" class="hud-avatar" alt="" src="/assets/guofeng/avatar-aning.png">
+        <span class="hud-meta"><b id="hud-name">阿宁</b><small id="hud-level">第 1 日</small></span>
       </div>
-      <div id="hud-cash" class="hud-cash">¥ 18,000</div>
-      <div id="hud-rank" class="hud-rank">NO.1</div>
-      <div class="tools">
-        <button type="button" id="btn-audio" aria-label="音乐">♪</button>
-        <button type="button" id="btn-center" aria-label="回中">◎</button>
-        <button type="button" id="btn-menu" aria-label="菜单">⚙</button>
+      <div id="hud-cash" class="hud-cash"><span class="ingot" aria-hidden="true"></span>¥ 18,000</div>
+      <div class="hud-right">
+        <div id="hud-rank" class="hud-rank">NO.1</div>
+        <div class="tools">
+          <button type="button" id="btn-audio" aria-label="音乐">♪</button>
+          <button type="button" id="btn-menu" aria-label="菜单">⚙</button>
+        </div>
       </div>
       <div id="day-label" hidden>第 1 日</div>
       <button type="button" id="btn-speed" hidden>加速</button>
-      <button type="button" id="btn-auto" hidden>托管</button>
+      <button type="button" id="btn-center" hidden>回中</button>
       <button type="button" id="btn-chat" hidden>聊天</button>
     </header>
-    <div id="turn-banner" class="turn-banner">轮到你了</div>
+    <div class="status-row">
+      <div id="turn-banner" class="turn-banner">轮到你了</div>
+      <button type="button" id="btn-auto" class="auto-btn">托管</button>
+    </div>
     <div id="players" class="player-strip"></div>
     <button type="button" id="log-peek" class="log-peek">对局开始</button>
     <div id="speech-bubble" class="speech-bubble" hidden></div>
@@ -153,17 +157,19 @@
     <footer id="actions">
       <div class="hand-dock">
         <button type="button" id="portrait" class="portrait" aria-label="我的资产">
-          <span id="portrait-emoji">🦊</span>
+          <img id="portrait-face" class="portrait-face" alt="" src="/assets/guofeng/avatar-aning.png">
+          <span id="portrait-emoji" hidden>🦊</span>
           <i id="portrait-spirit" hidden></i>
+          <b id="portrait-lv">12</b>
         </button>
-        <div id="hand-fan" class="hand-fan"></div>
+        <button type="button" id="btn-cards" class="cards-btn">卡牌</button>
+        <div id="hand-fan" class="hand-fan" hidden></div>
+      </div>
+      <div class="go-dock">
         <div class="mini-tools">
-          <button type="button" id="btn-cards" class="btn small">卡牌</button>
           <button type="button" id="btn-assets" class="btn small">资产</button>
           <button type="button" id="btn-map" class="btn small">全图</button>
         </div>
-      </div>
-      <div class="go-dock">
         <div id="vehicle-badge" class="vehicle-badge">🚶 步行</div>
         <div id="dice-pick" class="dice-arc">
           <button type="button" data-dice="1">1</button>

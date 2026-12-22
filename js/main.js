@@ -183,6 +183,7 @@ function rivalsText() {
 }
 function charFace(c) {
   if (c.preset) return `<img class="face" src="/assets/preset-char/custom-char-preset.png" alt="">`;
+  if (c.art) return `<img class="face" src="/assets/guofeng/avatar-${c.art}.png" alt="">`;
   return `<span class="emoji">${c.emoji}</span>`;
 }
 function paintChars() {
@@ -593,7 +594,7 @@ function renderLobby() {
   const me = lobby.seats[net.you];
   const used = new Set(lobby.seats.filter((s) => s.index !== net.you).map((s) => s.look));
   $("lobby-chars").innerHTML = CHARACTERS.map((c) => `<button type="button" class="char${me?.look === c.id ? " on" : ""}" data-look="${c.id}" ${used.has(c.id) ? "disabled" : ""}>
-    ${c.preset ? `<img class="face" src="/assets/preset-char/custom-char-preset.png" alt="">` : `<span class="emoji">${c.emoji}</span>`}<b>${c.name}</b><small>${c.blurb}</small>
+    ${charFace(c)}<b>${c.name}</b><small>${c.blurb}</small>
   </button>`).join("");
   $("lobby-chars").querySelectorAll("[data-look]").forEach((btn) => {
     btn.onclick = () => send({ type: "look", look: btn.dataset.look });
@@ -645,8 +646,9 @@ async function useFromHand(uid) {
   }
   const res = useCard(state, uid, target);
   if (res.ok) {
-    const sfx = { remote: "remote", block: "block", mine: "boom", bomb: "boom", monster: "monster", free: "shield", reverse: "teleport", banish: "banish", moto: "summon", car: "summon" }[card.id] || "card";
+    const sfx = { remote: "remote", block: "block", mine: "boom", bomb: "boom", monster: "monster", free: "shield", reverse: "reverse", banish: "banish", moto: "summon", car: "summon", turtle: "turtle", audit: "audit", equal: "equal", wreck: "wreck", buy: "deed" }[card.id] || "card";
     audio.play(sfx);
+    ensureScene().playCardFx?.({ id: card.id, playerId: player.id, tile: typeof target === "number" ? target : player.pos, face: card.id === "remote" ? target : 0 });
   }
   ui.toast(res.reason || (res.ok ? "已使用" : "用不了"));
   paint();
@@ -762,6 +764,11 @@ function handleDrawer(data) {
   }
   if (data.d === "auto") {
     $("btn-auto").click();
+    ui.closeDrawer();
+    return;
+  }
+  if (data.d === "center") {
+    if (state) scene?.recenter(current(state).pos);
     ui.closeDrawer();
     return;
   }
