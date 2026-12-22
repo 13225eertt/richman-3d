@@ -8,6 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 const port = 8796;
 const debugPort = 9336;
 const wavPath = path.join(os.tmpdir(), "richman-bgm-upload.wav");
+const wavAnyPath = path.join(os.tmpdir(), "richman-bgm-folder.wav");
 
 function writeWav(filePath) {
   const sampleRate = 8000;
@@ -34,6 +35,7 @@ function writeWav(filePath) {
 }
 
 writeWav(wavPath);
+writeWav(wavAnyPath);
 
 const server = spawn(process.execPath, ["server.js"], {
   env: { ...process.env, PORT: String(port), FAST: "1" },
@@ -149,15 +151,23 @@ try {
     client,
     `(() => {
       const input = document.getElementById("bgm-file-input");
+      const anyInput = document.getElementById("bgm-file-input-any");
       const label = document.querySelector('label[for="bgm-file-input"]');
+      const anyLabel = document.querySelector('label[for="bgm-file-input-any"]');
       const style = input ? getComputedStyle(input) : null;
+      const anyStyle = anyInput ? getComputedStyle(anyInput) : null;
       return {
         hasInput: !!input,
+        hasAnyInput: !!anyInput,
         accept: input?.getAttribute("accept") || "",
+        anyAccept: anyInput?.getAttribute("accept"),
         hiddenAttr: input?.hasAttribute("hidden") || false,
+        anyHiddenAttr: anyInput?.hasAttribute("hidden") || false,
         display: style?.display || "",
+        anyDisplay: anyStyle?.display || "",
         position: style?.position || "",
         labelText: label?.textContent?.trim() || "",
+        anyLabelText: anyLabel?.textContent?.trim() || "",
         panelOpen: !document.getElementById("bgm-panel")?.hidden,
       };
     })()`,
@@ -165,8 +175,14 @@ try {
   if (!picker?.hasInput || picker.accept !== "audio/*" || picker.hiddenAttr || picker.display === "none") {
     throw new Error(`文件选择控件不符合安卓要求: ${JSON.stringify(picker)}`);
   }
+  if (!picker.hasAnyInput || picker.anyAccept != null || picker.anyHiddenAttr || picker.anyDisplay === "none") {
+    throw new Error(`文件夹选音频控件不符合安卓要求: ${JSON.stringify(picker)}`);
+  }
   if (!picker.panelOpen || picker.labelText !== "上传本地音乐") {
     throw new Error(`背景音乐面板没有可用的上传按钮: ${JSON.stringify(picker)}`);
+  }
+  if (picker.anyLabelText !== "打不开/读不到？从文件夹选音频") {
+    throw new Error(`背景音乐面板缺少从文件夹选音频入口: ${JSON.stringify(picker)}`);
   }
 
   const doc = await client.send("DOM.getDocument", { depth: 1 });
@@ -187,29 +203,66 @@ try {
         const status = document.getElementById("bgm-status")?.textContent || "";
         const custom = document.querySelector('[data-bgm="custom"]')?.textContent || "";
         const media = document.querySelector("audio");
+        const input = document.getElementById("bgm-file-input");
         return {
           st,
           now,
           status,
           custom,
+          inputValue: input ? input.value : "",
           panelOpen: !document.getElementById("bgm-panel")?.hidden,
           mediaPaused: media ? media.paused : null,
           mediaLoop: media ? media.loop : null,
         };
       })()`,
     );
-    if (after?.st?.trackId === "custom" || /已切换为本地音乐|点此播放/.test(after?.status || "")) break;
+    if (/已切换为本地音乐|点此播放/.test(after?.status || "") && /richman-bgm-upload\.wav/.test(`${after?.now} ${after?.custom} ${after?.status}`)) break;
   }
-  const switched = after?.st?.trackId === "custom" || /richman-bgm-upload\.wav/.test(`${after?.now} ${after?.custom} ${after?.status}`);
+  const switched = after?.st?.trackId === "custom" && /richman-bgm-upload\.wav/.test(`${after?.now} ${after?.custom} ${after?.status}`);
   if (!switched) {
     throw new Error(`上传后没有切到自定义音乐: ${JSON.stringify(after)}`);
-  }
-  if (!/richman-bgm-upload\.wav/.test(`${after.now} ${after.custom} ${after.st?.name || ""} ${after.status}`)) {
-    throw new Error(`曲名没有更新: ${JSON.stringify(after)}`);
   }
   const playing = after.st?.playing || after.mediaPaused === false || after.st?.needsGesture || /点此播放/.test(after.status || "");
   if (!playing) {
     throw new Error(`自定义音乐没有进入播放或待点击播放状态: ${JSON.stringify(after)}`);
+  }
+  if (!after.inputValue) {
+    throw new Error(`上传后立刻清空了 input.value，安卓会收回文件句柄: ${JSON.stringify(after)}`);
+  }
+
+  const anyNode = await client.send("DOM.querySelector", {
+    nodeId: doc.root.nodeId,
+    selector: "#bgm-file-input-any",
+  });
+  if (!anyNode?.nodeId) throw new Error("找不到 #bgm-file-input-any");
+  await client.send("DOM.setFileInputFiles", { nodeId: anyNode.nodeId, files: [wavAnyPath] });
+  let afterAny = null;
+  for (let i = 0; i < 20; i++) {
+    await delay(150);
+    afterAny = await evaluate(
+      client,
+      `(() => {
+        const st = window.__DFW?.bgm ? window.__DFW.bgm() : {};
+        const now = document.querySelector(".bgm-now")?.textContent || "";
+        const status = document.getElementById("bgm-status")?.textContent || "";
+        const custom = document.querySelector('[data-bgm="custom"]')?.textContent || "";
+        const input = document.getElementById("bgm-file-input-any");
+        return {
+          st,
+          now,
+          status,
+          custom,
+          inputValue: input ? input.value : "",
+        };
+      })()`,
+    );
+    if (/richman-bgm-folder\.wav/.test(`${afterAny?.now} ${afterAny?.custom} ${afterAny?.status} ${afterAny?.st?.name || ""}`)) break;
+  }
+  if (!/richman-bgm-folder\.wav/.test(`${afterAny?.now} ${afterAny?.custom} ${afterAny?.status} ${afterAny?.st?.name || ""}`)) {
+    throw new Error(`从文件夹选音频后没有切到自定义音乐: ${JSON.stringify(afterAny)}`);
+  }
+  if (!afterAny.inputValue) {
+    throw new Error(`文件夹选音频后立刻清空了 input.value: ${JSON.stringify(afterAny)}`);
   }
 
   const errors = client.events
@@ -232,4 +285,5 @@ try {
   chrome.kill("SIGKILL");
   server.kill("SIGKILL");
   try { fs.unlinkSync(wavPath); } catch { /* ignore */ }
+  try { fs.unlinkSync(wavAnyPath); } catch { /* ignore */ }
 }

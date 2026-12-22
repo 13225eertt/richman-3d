@@ -32,7 +32,11 @@ let customUrl = "";
 let customNeedsGesture = false;
 let customPlaying = false;
 let customError = "";
+let customDirectFile = false;
 let gestureArmed = false;
+
+export const FILE_ACCESS_HINT =
+  "系统未授权当前浏览器读取该文件，请从手机「文件管理 / 下载(Download)」里选本地 MP3/M4A，或点右上角菜单用系统浏览器打开。";
 
 const AUDIO_EXTS = [".mp3", ".m4a", ".wav", ".ogg", ".aac", ".flac", ".webm", ".opus"];
 const EXT_MIME = {
@@ -216,17 +220,31 @@ function readWithFileReader(file) {
   });
 }
 
+function canReadWithResponse(file) {
+  return typeof Response === "function" && typeof Blob === "function" && file instanceof Blob;
+}
+
+async function readWithResponse(file) {
+  if (!canReadWithResponse(file)) throw new Error("当前浏览器无法读取音乐文件");
+  return new Response(file).arrayBuffer();
+}
+
 export async function readAudioFileBuffer(file) {
   if (!file) throw new Error("没有选到音乐文件");
-  if (typeof file.arrayBuffer === "function") {
+  const attempts = [];
+  if (typeof file.arrayBuffer === "function") attempts.push(() => file.arrayBuffer());
+  if (canReadWithResponse(file)) attempts.push(() => readWithResponse(file));
+  attempts.push(() => readWithFileReader(file));
+  let lastErr = null;
+  for (const attempt of attempts) {
     try {
-      const buffer = await file.arrayBuffer();
+      const buffer = await attempt();
       if (buffer) return buffer;
-    } catch {
-      /* Android WebView may lack Blob.arrayBuffer or lose the handle; fall back. */
+    } catch (err) {
+      lastErr = err;
     }
   }
-  return readWithFileReader(file);
+  throw lastErr || new Error("读取音乐失败");
 }
 
 function shortReason(err) {
@@ -234,13 +252,6 @@ function shortReason(err) {
   const msg = String(err?.message || err || "").trim();
   if (name && msg) return `${name}: ${msg}`.slice(0, 80);
   return (name || msg || "未知错误").slice(0, 80);
-}
-
-function chineseReadError(err) {
-  if (err?.name === "NotReadableError") {
-    return "手机暂时读不到这个音乐文件，请把文件存到本地后再选一次";
-  }
-  return `音乐读取失败（${shortReason(err)}）`;
 }
 
 function applySfxGain() {
@@ -344,7 +355,7 @@ export async function unlock() {
     }
   }
   unlocked = !ac || ac.state === "running";
-  if (!customBuffer && (customName || trackId === "custom")) {
+  if (!customBuffer && !customUrl && (customName || trackId === "custom")) {
     try {
       await restoreCustom();
     } catch {
@@ -511,6 +522,10 @@ function ensureCustomEl() {
   });
   customEl.addEventListener("error", () => {
     customPlaying = false;
+    if (customDirectFile) {
+      customError = FILE_ACCESS_HINT;
+      return;
+    }
     const mediaErr = customEl.error;
     customError = mediaErr ? `无法播放（code ${mediaErr.code}）` : "无法播放这首音乐";
   });
@@ -552,16 +567,19 @@ async function invokePlay(el) {
 }
 
 async function playCustom() {
-  if (!customBuffer) return false;
+  if (!customBuffer && !customUrl) return false;
   const el = ensureCustomEl();
   if (!customUrl) {
-    const bytes = asArrayBuffer(customBuffer.buffer);
+    const bytes = asArrayBuffer(customBuffer?.buffer);
     if (!bytes) {
-      customError = "音乐数据无效";
+      customError = customDirectFile ? FILE_ACCESS_HINT : "音乐数据无效";
       return false;
     }
     const blob = new Blob([bytes], { type: customBuffer.type || "audio/mpeg" });
     customUrl = URL.createObjectURL(blob);
+    el.src = customUrl;
+    el.load();
+  } else if (el.src !== customUrl) {
     el.src = customUrl;
     el.load();
   }
@@ -597,6 +615,7 @@ async function restoreCustom() {
   if (!buffer) return false;
   customBuffer = { buffer, type: saved.type || "audio/mpeg" };
   customName = saved.name || customName || "自定义音乐";
+  customDirectFile = false;
   return true;
 }
 
@@ -622,43 +641,22 @@ export async function setBgmTrack(id) {
   return getBgmState();
 }
 
-export async function uploadCustomBgm(file) {
-  if (!file) throw new Error("没有选到音乐文件");
-  if (!isLikelyAudioFile(file)) {
-    throw new Error("请选择音频文件（mp3、m4a、wav 等）");
-  }
-  let buffer;
-  try {
-    buffer = await readAudioFileBuffer(file);
-  } catch (err) {
-    throw new Error(chineseReadError(err));
-  }
-  const bytes = asArrayBuffer(buffer);
-  if (!bytes || !bytes.byteLength) throw new Error("音乐文件是空的，请换一首再试");
-  const type = guessAudioMime(file);
-  customBuffer = { buffer: bytes, type };
-  customName = file.name || "自定义音乐";
-  customError = "";
-  customNeedsGesture = false;
+function resetCustomElement() {
   if (customUrl) {
     URL.revokeObjectURL(customUrl);
     customUrl = "";
   }
-  if (customEl) {
-    try {
-      customEl.pause();
-      customEl.removeAttribute("src");
-      customEl.load();
-    } catch {
-      /* ignore */
-    }
-  }
-  let persistError = "";
+  if (!customEl) return;
   try {
-    await idbSet({ name: customName, type, buffer: bytes.slice(0) });
-  } catch (err) {
-    persistError = shortReason(err);
+    customEl.pause();
+    customEl.removeAttribute("src");
+    customEl.load();
+  } catch {
+    /* ignore */
   }
+}
+
+async function playUploadedCustom() {
   trackId = "custom";
   saveMute();
   stopBgm();
@@ -668,13 +666,65 @@ export async function uploadCustomBgm(file) {
     /* ignore */
   }
   bgmOn = true;
-  const played = await playCustom();
-  if (!played && customError && !customNeedsGesture) {
-    throw new Error(customError);
+  return playCustom();
+}
+
+export async function uploadCustomBgm(file) {
+  if (!file) throw new Error("没有选到音乐文件");
+  if (!isLikelyAudioFile(file)) {
+    throw new Error("请选择音频文件（mp3、m4a、wav 等）");
   }
+  const type = guessAudioMime(file);
+  customName = file.name || "自定义音乐";
+  customError = "";
+  customNeedsGesture = false;
+  customDirectFile = false;
+
+  let bytes = null;
+  try {
+    bytes = asArrayBuffer(await readAudioFileBuffer(file));
+  } catch {
+    bytes = null;
+  }
+  if (bytes && !bytes.byteLength) throw new Error("音乐文件是空的，请换一首再试");
+
+  resetCustomElement();
+
+  let persistPromise = Promise.resolve("");
+  if (bytes) {
+    customBuffer = { buffer: bytes, type };
+    customDirectFile = false;
+    customUrl = URL.createObjectURL(new Blob([bytes], { type }));
+    persistPromise = idbSet({ name: customName, type, buffer: bytes.slice(0) }).then(
+      () => "",
+      (err) => shortReason(err),
+    );
+  } else {
+    customBuffer = null;
+    customDirectFile = true;
+    try {
+      customUrl = URL.createObjectURL(file);
+    } catch {
+      throw new Error(FILE_ACCESS_HINT);
+    }
+  }
+
+  const el = ensureCustomEl();
+  el.src = customUrl;
+  el.load();
+
+  const played = await playUploadedCustom();
+  if (customDirectFile && (el.error || (!played && !customNeedsGesture))) {
+    throw new Error(FILE_ACCESS_HINT);
+  }
+  if (!played && customError && !customNeedsGesture) {
+    throw new Error(customDirectFile ? FILE_ACCESS_HINT : customError);
+  }
+  const persistError = await persistPromise;
   const state = getBgmState();
   state.persistError = persistError;
   state.played = played;
+  state.directFile = customDirectFile;
   return state;
 }
 
@@ -686,6 +736,7 @@ export async function clearCustomBgm() {
   customName = "";
   customNeedsGesture = false;
   customError = "";
+  customDirectFile = false;
   try {
     await idbDel();
   } catch {
