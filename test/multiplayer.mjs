@@ -62,6 +62,8 @@ function decide(state, you) {
   if (!p) return null;
   const actor = p.type === "raise" ? p.playerId : state.current;
   if (actor !== you) return null;
+  if (p.type === "fork") return { act: "fork", next: p.options[0] };
+  if (p.type === "buyLarge" || p.type === "chooseLarge") return { act: "yes", building: "lab" };
   if (p.type === "buy" || p.type === "upgrade" || p.type === "redeem") return { act: "yes" };
   if (p.type === "toll" || p.type === "tax") return { act: "pay" };
   if (p.type === "raise") return { act: "bankrupt" };

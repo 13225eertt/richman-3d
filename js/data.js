@@ -7,13 +7,16 @@ export const HAND_LIMIT = 8;
 export const MAX_CARDS_PER_TURN = 3;
 export const BASE_INTEREST = 0.02;
 export const LOTTERY_COST = 500;
-export const LEVEL_NAMES = ["空地", "平房", "楼房", "大厦"];
+export const LEVEL_NAMES = ["空地", "小铺", "茶楼", "宝塔", "聚宝阁"];
+export const LARGE_LEVEL_NAMES = ["空地", "一级", "二级", "三级"];
+export const SMALL_MAX_LEVEL = 4;
+export const LARGE_MAX_LEVEL = 3;
 
 export const CHARACTERS = [
-  { id: "shu", name: "小舒", emoji: "🦊", color: "#ff3355", persona: "aggressive", blurb: "红衣活力少女" },
-  { id: "fu", name: "阿福", emoji: "🐼", color: "#1f6bff", persona: "careful", blurb: "金丝眼镜大亨" },
-  { id: "qian", name: "钱多多", emoji: "🐯", color: "#12c46a", persona: "gambler", blurb: "街头帽衫少年" },
-  { id: "lin", name: "林晓", emoji: "🐰", color: "#c44dff", persona: "balanced", blurb: "旗袍马甲千金" },
+  { id: "shu", name: "阿宁", emoji: "🧒", color: "#e23b3b", persona: "aggressive", blurb: "红金锦衣少年" },
+  { id: "fu", name: "青砚", emoji: "📘", color: "#1f6bff", persona: "careful", blurb: "青衫账房先生" },
+  { id: "qian", name: "金宝", emoji: "🐯", color: "#12c46a", persona: "gambler", blurb: "金纹市井掌柜" },
+  { id: "lin", name: "绛雪", emoji: "🌸", color: "#c44dff", persona: "balanced", blurb: "绛紫襦裙姑娘" },
   { id: "chao", name: "潮酷少年", emoji: "🧑", color: "#ff7a18", persona: "balanced", blurb: "真人主角", preset: true },
 ];
 
@@ -32,16 +35,18 @@ export function maxDiceOf(vehicle) {
 }
 
 export const GROUPS = [
-  { name: "京城", color: "#d64545", land: 1200, toll: 200, up: [600, 1000, 1700] },
-  { name: "津辽", color: "#e8883a", land: 1600, toll: 280, up: [800, 1300, 2100] },
-  { name: "胶东", color: "#d4a20a", land: 2100, toll: 380, up: [1000, 1700, 2700] },
-  { name: "齐鲁", color: "#c46a32", land: 2600, toll: 480, up: [1300, 2100, 3300] },
-  { name: "江南", color: "#2e9a62", land: 3300, toll: 640, up: [1600, 2600, 4000] },
-  { name: "沪上", color: "#2b7bb9", land: 4300, toll: 860, up: [2100, 3400, 5200] },
-  { name: "闽浙", color: "#3d5fbf", land: 5100, toll: 1080, up: [2500, 4000, 6000] },
-  { name: "岭南", color: "#8a4fb3", land: 6200, toll: 1360, up: [3100, 4800, 7400] },
-  { name: "西南", color: "#c43b6e", land: 7400, toll: 1680, up: [3700, 5600, 8600] },
+  { name: "荷花水坊", color: "#d64545", land: 1400, toll: 220, up: [700, 1100, 1800, 2600], large: 4600, largeUp: [2000, 3200] },
+  { name: "青石集市", color: "#2b7bb9", land: 1800, toll: 300, up: [900, 1400, 2200, 3200], large: 5400, largeUp: [2400, 3600] },
+  { name: "朱雀长街", color: "#d4a20a", land: 2400, toll: 420, up: [1200, 1900, 2900, 4200], large: 6400, largeUp: [2800, 4200] },
+  { name: "聚宝内岛", color: "#2e9a62", land: 3000, toll: 560, up: [1500, 2400, 3600, 5200], large: 7600, largeUp: [3400, 5000] },
 ];
+
+export const LARGE_BUILDINGS = {
+  lab: { id: "lab", name: "研究院", emoji: "🔬", desc: "每隔几回合自动研究出一张道具卡。不收过路费。", interval: [3, 2, 1] },
+  oil: { id: "oil", name: "石油公司", emoji: "🛢️", desc: "不收过路费。对手掷骰走路时，自动给地主分红。", pay: [40, 70, 110] },
+  hotel: { id: "hotel", name: "大型旅馆", emoji: "🏨", desc: "不收过路费。对手踩中要留下休息，跳过回合。", skip: [1, 2, 2] },
+  park: { id: "park", name: "景观公园", emoji: "🪷", desc: "不收过路费。提升同街区小地租金，路过可驱散恶神。", boost: [0.2, 0.35, 0.5] },
+};
 
 const KIND_EMOJI = {
   start: "🚩",
@@ -58,75 +63,111 @@ const KIND_EMOJI = {
   property: "🏘️",
 };
 
-/** 48 tiles on a winding canal loop, not a square. */
+/** 60 tiles: outer canal loop 0–43, inner treasure island 44–59. */
 const RAW = [
-  ["start", "起点"],
-  ["prop", "长安街", "北京", 0],
-  ["prop", "王府井", "北京", 0],
-  ["fate", "命运"],
-  ["prop", "和平路", "天津", 1],
-  ["shop", "道具店"],
-  ["prop", "滨江道", "天津", 1],
-  ["lottery", "彩票"],
-  ["prop", "中街", "沈阳", 1],
-  ["news", "新闻"],
-  ["bank", "银行"],
-  ["prop", "人民路", "大连", 2],
-  ["jail", "监狱"],
-  ["prop", "星海街", "大连", 2],
-  ["fate", "命运"],
-  ["prop", "中山路", "青岛", 2],
-  ["shop", "道具店"],
-  ["prop", "泉城路", "济南", 3],
-  ["park", "公园", "🌳"],
-  ["prop", "经四路", "济南", 3],
-  ["news", "新闻"],
-  ["prop", "中山路", "南京", 3],
-  ["lottery", "彩票"],
-  ["prop", "观前街", "苏州", 4],
-  ["hospital", "医院"],
-  ["prop", "石路", "苏州", 4],
-  ["fate", "命运"],
-  ["prop", "西湖大道", "杭州", 4],
-  ["stock", "证券"],
-  ["prop", "南京路", "上海", 5],
-  ["news", "新闻"],
-  ["prop", "淮海路", "上海", 5],
-  ["shop", "道具店"],
-  ["prop", "外滩", "上海", 5],
-  ["bank", "银行"],
-  ["prop", "天一街", "宁波", 6],
-  ["tax", "税务局"],
-  ["prop", "鼓楼", "宁波", 6],
-  ["fate", "命运"],
-  ["prop", "中山路", "厦门", 6],
-  ["news", "新闻"],
-  ["prop", "北京路", "广州", 7],
-  ["park", "空地", "🌿"],
-  ["prop", "珠江路", "广州", 7],
-  ["stock", "证券"],
-  ["prop", "深南大道", "深圳", 7],
-  ["prop", "春熙路", "成都", 8],
-  ["prop", "解放碑", "重庆", 8],
+  ["start", "起点", 0],
+  ["prop", "柳岸巷", 0],
+  ["large", "荷香坊", 0],
+  ["fate", "命运", 0],
+  ["prop", "石桥头", 0],
+  ["shop", "商店", 0],
+  ["prop", "浣纱埠", 0],
+  ["lottery", "元宝", 0],
+  ["large", "听雨轩", 0],
+  ["news", "机会", 0],
+  ["bank", "钱庄", 0],
+  ["prop", "青石巷", 1],
+  ["jail", "大牢", 1],
+  ["prop", "茶马铺", 1],
+  ["fate", "命运", 1],
+  ["large", "集市口", 1],
+  ["shop", "商店", 1],
+  ["prop", "布庄街", 1],
+  ["park", "柳荫", 1],
+  ["prop", "灯市口", 1],
+  ["news", "机会", 1],
+  ["prop", "米行街", 1],
+  ["hospital", "医馆", 2],
+  ["prop", "朱雀坊", 2],
+  ["large", "长街口", 2],
+  ["fate", "命运", 2],
+  ["prop", "状元巷", 2],
+  ["lottery", "彩票", 2],
+  ["bank", "钱庄", 2],
+  ["prop", "绣楼街", 2],
+  ["stock", "证券", 2],
+  ["prop", "鼓楼巷", 2],
+  ["tax", "税务局", 2],
+  ["prop", "东桥头", 3],
+  ["park", "荷风", 3],
+  ["prop", "东市口", 3],
+  ["news", "机会", 3],
+  ["large", "东岸坊", 3],
+  ["stock", "证券", 3],
+  ["prop", "南市巷", 3],
+  ["fate", "命运", 3],
+  ["prop", "归帆埠", 3],
+  ["lottery", "元宝", 3],
+  ["prop", "望湖楼", 3],
+  ["prop", "南岛口", 3],
+  ["prop", "莲汀巷", 3],
+  ["large", "聚宝坊", 3],
+  ["fate", "命运", 3],
+  ["prop", "东岛口", 3],
+  ["prop", "金鳞街", 3],
+  ["shop", "商店", 3],
+  ["prop", "宝珠巷", 3],
+  ["large", "北岛台", 3],
+  ["news", "机会", 3],
+  ["prop", "玉带桥", 3],
+  ["lottery", "彩票", 3],
+  ["prop", "西岛口", 3],
+  ["large", "藏珍坞", 3],
+  ["park", "莲池", 3],
+  ["prop", "回澜亭", 3],
 ];
 
 export const TILES = RAW.map((row, index) => {
-  const kind = row[0] === "prop" ? "property" : row[0];
+  const rawKind = row[0];
+  const kind = rawKind === "prop" || rawKind === "large" ? "property" : rawKind;
   const tile = {
     index,
     kind,
     name: row[1],
     emoji: KIND_EMOJI[kind],
+    district: row[2],
+    group: row[2],
+    large: rawKind === "large",
+    fork: false,
   };
-  if (kind === "property") {
-    tile.city = row[2];
-    tile.group = row[3];
-  }
-  if (kind === "park" && row[2]) tile.emoji = row[2];
+  if (kind === "property") tile.city = GROUPS[row[2]].name;
+  if (kind === "park") tile.emoji = "🌳";
+  if (kind === "lottery" && row[1] === "元宝") tile.emoji = "💰";
+  if (kind === "hospital") tile.name = "医馆";
+  if (kind === "jail") tile.name = "大牢";
+  if (kind === "bank") tile.name = "钱庄";
   return tile;
 });
 
 export const BOARD_LEN = TILES.length;
+
+/** Outer loop 0-43, inner loop 44-59, four stone-bridge forks. */
+export const LINKS = TILES.map(() => []);
+function link(a, b) {
+  if (!LINKS[a].includes(b)) LINKS[a].push(b);
+  if (!LINKS[b].includes(a)) LINKS[b].push(a);
+}
+for (let i = 0; i < 44; i++) link(i, (i + 1) % 44);
+for (let i = 0; i < 16; i++) link(44 + i, 44 + ((i + 1) % 16));
+link(0, 44);
+link(12, 56);
+link(22, 52);
+link(33, 48);
+for (const tile of TILES) tile.fork = LINKS[tile.index].length > 2;
+
+export function neighborsOf(index) {
+  return LINKS[index] || [];
+}
 
 export function tileLabel(tile) {
   if (!tile) return "";
@@ -136,6 +177,34 @@ export function tileLabel(tile) {
 
 export function findTile(kind) {
   return TILES.findIndex((t) => t.kind === kind);
+}
+
+export function isLargeLot(index) {
+  return !!TILES[index]?.large;
+}
+
+export function landCost(tile) {
+  const g = GROUPS[tile.group];
+  return tile.large ? g.large : g.land;
+}
+
+export function upgradeCost(tile, level) {
+  const g = GROUPS[tile.group];
+  if (tile.large) return g.largeUp[Math.max(0, level - 1)] ?? g.largeUp[g.largeUp.length - 1];
+  return g.up[level];
+}
+
+export function maxLevelOf(tile) {
+  return tile?.large ? LARGE_MAX_LEVEL : SMALL_MAX_LEVEL;
+}
+
+export function levelName(tile, level, building) {
+  if (tile?.large) {
+    const spec = LARGE_BUILDINGS[building];
+    if (!spec) return "大地";
+    return `${spec.name}·${LARGE_LEVEL_NAMES[level] || ""}`;
+  }
+  return LEVEL_NAMES[level] || "空地";
 }
 
 export const CARDS = {
@@ -157,13 +226,13 @@ export const CARDS = {
 };
 
 export const SPIRITS = {
-  angel: { id: "angel", name: "小天使", emoji: "👼", good: true, turns: 4 },
-  wealth: { id: "wealth", name: "财神", emoji: "💰", good: true, turns: 4 },
-  fortune: { id: "fortune", name: "福神", emoji: "🧧", good: true, turns: 4 },
-  earth: { id: "earth", name: "土地公", emoji: "🗿", good: true, turns: 3 },
-  poverty: { id: "poverty", name: "穷神", emoji: "👻", good: false, turns: 4 },
-  badluck: { id: "badluck", name: "衰神", emoji: "💀", good: false, turns: 4 },
-  confusion: { id: "confusion", name: "糊涂神", emoji: "😵", good: false, turns: 3 },
+  angel: { id: "angel", name: "小天使", emoji: "👼", good: true, turns: 4, line: "小天使庇佑，平安顺遂！" },
+  wealth: { id: "wealth", name: "财神", emoji: "💰", good: true, turns: 4, line: "财神附体，财源滚滚来！" },
+  fortune: { id: "fortune", name: "福神", emoji: "🧧", good: true, turns: 4, line: "福神降临，好运挡不住！" },
+  earth: { id: "earth", name: "土地公", emoji: "🗿", good: true, turns: 3, line: "土地公护佑，地盘稳如山！" },
+  poverty: { id: "poverty", name: "穷神", emoji: "👻", good: false, turns: 4, line: "糟糕，穷神缠身，荷包要空啦！" },
+  badluck: { id: "badluck", name: "衰神", emoji: "💀", good: false, turns: 4, line: "不好，衰神附体，诸事不顺！" },
+  confusion: { id: "confusion", name: "糊涂神", emoji: "😵", good: false, turns: 3, line: "迷迷糊糊，糊涂神上身啦！" },
 };
 
 export const BAD_SPIRITS = ["poverty", "badluck", "confusion"];
@@ -184,7 +253,8 @@ export const FATES = [
   { id: "bonus", title: "年终奖", text: "公司发了年终奖，现金 +2,000。", effect: "cash", amount: 2000 },
   { id: "interest", title: "理财到账", text: "存款额外结息；没有存款则获得 500 元。", effect: "deposit" },
   { id: "reno", title: "免费装修", text: "施工队看走眼，免费帮你把一处房产升一级。", effect: "upgrade" },
-  { id: "ill", title: "突然不适", text: "去医院休息，下回合无法行动。", effect: "hospital" },
+  { id: "ill", title: "突然不适", text: "去医馆休息，下回合无法行动。", effect: "hospital" },
+  { id: "jail", title: "官差问路", text: "被请去大牢说明情况，下回合无法行动。", effect: "jail" },
   { id: "lost", title: "钱包落在车上", text: "现金 -1,200。", effect: "cash", amount: -1200 },
   { id: "fame", title: "上了本地头条", text: "点券 +8，现金 +600。", effect: "mix" },
   { id: "moto", title: "机车卡", text: "得到一张机车卡。打出后才能召唤摩托车。手牌满了就换成点券。", effect: "vehicle", vehicle: "moto" },
@@ -209,3 +279,5 @@ export const NEWS = [
 export function bailOf(where) {
   return where === "jail" ? 1000 : 800;
 }
+
+export const RESEARCH_CARDS = ["moto", "car", "banish", "remote", "free", "block", "buy"];
