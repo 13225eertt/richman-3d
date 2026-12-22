@@ -176,7 +176,7 @@ export function makeSaleSign(large = false) {
   const back = face.clone();
   back.position.z = -0.03 * scale;
   g.add(back);
-  g.position.set(0.28, 0.22, 0.22);
+  g.position.set(0, 0.46, 0);
   return g;
 }
 
@@ -482,11 +482,23 @@ export function makeCartoonRoadTile(color) {
 }
 
 export function makeCartoonLotPad(large = false) {
-  const s = large ? 3.15 : 1.72;
+  const s = large ? 3.02 : 1.62;
   const group = new THREE.Group();
-  const curb = put(group, roundedGeom(s + 0.16, s + 0.16, 0.05, 0.22), gloss(0xf8f6ff, { roughness: 0.28, clearcoat: 0.55 }), 0, 0.2, 0);
-  const pad = put(group, roundedGeom(s - 0.08, s - 0.08, 0.04, 0.16), gloss(0xaca69e, { roughness: 0.42, clearcoat: 0.2 }), 0, 0.24, 0);
-  const rim = put(group, roundedGeom(s + 0.08, s + 0.08, 0.03, 0.18), cartoonMats.gold, 0, 0.28, 0);
+  const curbH = large ? 0.36 : 0.32;
+  const curb = put(group, roundedGeom(s, s, curbH, large ? 0.34 : 0.26), gloss(0xf7f4ff, { roughness: 0.24, clearcoat: 0.68 }), 0, 0.18, 0);
+  const wall = large ? 0.16 : 0.13;
+  const wallH = 0.1;
+  const wallMat = gloss(0xf7f4ff, { roughness: 0.24, clearcoat: 0.68 });
+  const walls = [
+    put(group, roundedGeom(s, wall, wallH, 0.05), wallMat, 0, 0.18 + curbH - 0.02, (s - wall) / 2),
+    put(group, roundedGeom(s, wall, wallH, 0.05), wallMat, 0, 0.18 + curbH - 0.02, -(s - wall) / 2),
+    put(group, roundedGeom(wall, s - wall * 2, wallH, 0.05), wallMat, (s - wall) / 2, 0.18 + curbH - 0.02, 0),
+    put(group, roundedGeom(wall, s - wall * 2, wallH, 0.05), wallMat, -(s - wall) / 2, 0.18 + curbH - 0.02, 0),
+  ];
+  const pad = put(group, roundedGeom(s - wall * 2.15, s - wall * 2.15, 0.045, large ? 0.18 : 0.14), gloss(0x9e9890, { roughness: 0.52, clearcoat: 0.08 }), 0, 0.18 + curbH - 0.08, 0);
+  const rim = put(group, roundedGeom(s - 0.06, s - 0.06, 0.03, large ? 0.28 : 0.2), cartoonMats.gold, 0, 0.18 + curbH + wallH - 0.04, 0);
+  curb.material = curb.material.clone();
+  for (const w of walls) w.material = w.material.clone();
   pad.material = pad.material.clone();
   pad.material.polygonOffset = true;
   pad.material.polygonOffsetFactor = -2;
@@ -496,7 +508,9 @@ export function makeCartoonLotPad(large = false) {
   rim.material.polygonOffsetFactor = -4;
   rim.material.polygonOffsetUnits = -4;
   rim.visible = false;
-  return { group, curb, pad, border: rim, plinth: curb, rim, size: s };
+  group.userData.walls = walls;
+  group.userData.curbTop = 0.18 + curbH + wallH;
+  return { group, curb, pad, border: rim, plinth: curb, rim, size: s, walls };
 }
 
 const LOOKS = {

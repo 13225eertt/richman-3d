@@ -56,8 +56,8 @@ export function buildProperty(parent, level, accent, owned, large, building) {
     return;
   }
   const mesh = large ? makeLargeBuilding(building || "hotel", level) : makeSmallBuilding(level, accent);
-  mesh.position.y = 0.08;
-  mesh.scale.setScalar(large ? 1.18 : 1.55);
+  mesh.position.y = 0.0;
+  mesh.scale.setScalar(large ? 0.92 : 1.18);
   parent.add(mesh);
   parent.userData.buildingMesh = mesh;
 }

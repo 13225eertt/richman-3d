@@ -952,8 +952,9 @@ export function createCityScene(canvas, hooks = {}) {
       lotRim = lot.rim;
       root.add(lot.group);
       root.userData.lotCurb = lot.curb;
-      content.position.set(ox, 0.3, oz);
-      mark.position.set(ox, 0.18, oz);
+      root.userData.lotWalls = lot.walls || [];
+      content.position.set(ox, 0.46, oz);
+      mark.position.set(ox, 0.28, oz);
     } else {
       content.position.y = 0.22;
     }
@@ -984,6 +985,7 @@ export function createCityScene(canvas, hooks = {}) {
       lotBorder,
       lotRim,
       lotCurb: root.userData.lotCurb || null,
+      lotWalls: root.userData.lotWalls || [],
       glow,
       pickRing,
       decal,
@@ -1222,18 +1224,32 @@ export function createCityScene(canvas, hooks = {}) {
   function paintLot(slot, ownerHex, owned) {
     if (!slot.lotBase) return;
     if (owned) {
-      slot.lotBase.material = ownerLotMaterial(ownerHex, 1);
-      slot.lotBase.position.y = 0.24;
-      if (slot.lotCurb) slot.lotCurb.material = ownerLotMaterial(ownerHex, 0);
+      slot.lotBase.material = new THREE.MeshStandardMaterial({
+        color: 0x8f8982,
+        roughness: 0.48,
+        metalness: 0.04,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      });
+      slot.lotBase.position.y = 0.42;
+      const curbMat = new THREE.MeshStandardMaterial({
+        color: ownerHex,
+        emissive: ownerHex,
+        emissiveIntensity: 0.32,
+        roughness: 0.22,
+        metalness: 0.08,
+      });
+      if (slot.lotCurb) slot.lotCurb.material = curbMat;
+      for (const wall of slot.lotWalls || []) wall.material = curbMat;
       if (slot.lotRim) {
         slot.lotRim.visible = true;
-        slot.lotRim.position.y = 0.28;
         slot.lotRim.material = new THREE.MeshStandardMaterial({
           color: ownerHex,
           emissive: ownerHex,
-          emissiveIntensity: 1.05,
+          emissiveIntensity: 0.55,
           roughness: 0.18,
-          metalness: 0.28,
+          metalness: 0.22,
           polygonOffset: true,
           polygonOffsetFactor: -4,
           polygonOffsetUnits: -4,
@@ -1241,21 +1257,21 @@ export function createCityScene(canvas, hooks = {}) {
       }
     } else {
       slot.lotBase.material = new THREE.MeshStandardMaterial({
-        color: 0xaca69e,
-        roughness: 0.42,
+        color: 0x9e9890,
+        roughness: 0.5,
         metalness: 0.04,
         polygonOffset: true,
         polygonOffsetFactor: -2,
         polygonOffsetUnits: -2,
       });
-      slot.lotBase.position.y = 0.24;
-      if (slot.lotCurb) {
-        slot.lotCurb.material = new THREE.MeshStandardMaterial({
-          color: 0xf8f6ff,
-          roughness: 0.3,
-          metalness: 0.04,
-        });
-      }
+      slot.lotBase.position.y = 0.42;
+      const curbMat = new THREE.MeshStandardMaterial({
+        color: 0xf7f4ff,
+        roughness: 0.24,
+        metalness: 0.04,
+      });
+      if (slot.lotCurb) slot.lotCurb.material = curbMat;
+      for (const wall of slot.lotWalls || []) wall.material = curbMat;
       if (slot.lotRim) slot.lotRim.visible = false;
     }
   }
