@@ -7,10 +7,13 @@ import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 import { CHARACTERS } from "./js/data.js";
 import { createRoomLoop, makeGame } from "./js/match.js";
+import { JOIN_ERRORS, normalizeRoomCode } from "./js/net-util.js";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 8080);
 const fast = process.env.FAST === "1";
+const GRACE_MS = Number(process.env.GRACE_MS || 120000);
+const BGM_MAX_BYTES = 15 * 1024 * 1024;
 const rooms = new Map();
 const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -28,8 +31,20 @@ const mime = {
   ".map": "application/json",
 };
 
+const BUILTIN_BGM = {
+  city: "欢快都市",
+  jiangnan: "江南水乡",
+  jazz: "轻松爵士",
+  battle: "热血对战",
+  off: "关闭音乐",
+};
+
 function send(ws, msg) {
   if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg));
+}
+
+function fail(ws, code, message) {
+  send(ws, { type: "error", code, message: message || JOIN_ERRORS[code] || "操作失败" });
 }
 
 function roomCode() {
@@ -42,12 +57,36 @@ function token() {
   return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
 }
 
+function defaultBgm() {
+  return {
+    mode: "builtin",
+    trackId: "city",
+    name: "欢快都市",
+    mimeType: "",
+    version: 0,
+    updatedBy: "",
+  };
+}
+
+function publicBgm(room) {
+  const bgm = room.bgm || defaultBgm();
+  return {
+    mode: bgm.mode,
+    trackId: bgm.trackId,
+    name: bgm.name,
+    mimeType: bgm.mimeType || "",
+    version: bgm.version || 0,
+    updatedBy: bgm.updatedBy || "",
+  };
+}
+
 function lobbyView(room) {
   return {
     code: room.code,
     phase: room.phase,
     host: room.host,
     settings: room.settings,
+    roomBgm: publicBgm(room),
     seats: room.seats.map((s, i) => ({
       index: i,
       nickname: s.nickname,
@@ -71,6 +110,7 @@ function snapshot(room) {
 
 function broadcast(room, anim) {
   const state = snapshot(room);
+  const roomBgm = publicBgm(room);
   for (const seat of room.seats) {
     if (!seat.ws) continue;
     send(seat.ws, {
@@ -80,6 +120,7 @@ function broadcast(room, anim) {
       you: seat.index,
       phase: room.phase,
       code: room.code,
+      roomBgm,
     });
   }
 }
@@ -87,7 +128,14 @@ function broadcast(room, anim) {
 function broadcastLobby(room) {
   const lobby = lobbyView(room);
   for (const seat of room.seats) {
-    if (seat.ws) send(seat.ws, { type: "lobby", lobby, you: seat.index });
+    if (seat.ws) send(seat.ws, { type: "lobby", lobby, you: seat.index, roomBgm: lobby.roomBgm });
+  }
+}
+
+function broadcastBgm(room) {
+  const bgm = publicBgm(room);
+  for (const seat of room.seats) {
+    if (seat.ws) send(seat.ws, { type: "room_bgm", bgm, roomBgm: bgm, code: room.code });
   }
 }
 
@@ -110,6 +158,7 @@ function fillSeat(partial) {
     connected: !!partial.bot || !!partial.ws,
     ws: partial.ws || null,
     index: partial.index ?? 0,
+    leftAt: 0,
   };
 }
 
@@ -126,6 +175,41 @@ function startRoom(room) {
   room.loop.loop();
 }
 
+function humansConnected(room) {
+  return room.seats.some((s) => !s.bot && s.connected);
+}
+
+function destroyRoom(room) {
+  if (!room) return;
+  room.bgmBuffer = null;
+  room.bgm = defaultBgm();
+  if (room.loop?.stop) {
+    try {
+      room.loop.stop();
+    } catch {
+      /* ignore */
+    }
+  }
+  rooms.delete(room.code);
+}
+
+function markEmpty(room) {
+  if (!humansConnected(room) && !room.emptySince) room.emptySince = Date.now();
+  if (humansConnected(room)) room.emptySince = 0;
+}
+
+function sweepRooms() {
+  const now = Date.now();
+  for (const room of [...rooms.values()]) {
+    if (humansConnected(room)) {
+      room.emptySince = 0;
+      continue;
+    }
+    if (!room.emptySince) room.emptySince = now;
+    if (now - room.emptySince >= GRACE_MS) destroyRoom(room);
+  }
+}
+
 function safeFile(urlPath) {
   const clean = decodeURIComponent(urlPath.split("?")[0]);
   if (clean.startsWith("/vendor/")) {
@@ -140,7 +224,225 @@ function safeFile(urlPath) {
   return file;
 }
 
+function sendJson(res, status, body) {
+  const data = JSON.stringify(body);
+  res.writeHead(status, {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "content-length": Buffer.byteLength(data),
+  });
+  res.end(data);
+}
+
+function readBody(req, limit) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > limit) {
+        const err = new Error("too large");
+        err.code = "TOO_LARGE";
+        reject(err);
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("error", reject);
+  });
+}
+
+function parseMultipart(buf, contentType) {
+  const match = /boundary=(?:"([^"]+)"|([^;]+))/i.exec(contentType || "");
+  if (!match) return null;
+  const boundary = Buffer.from(`--${(match[1] || match[2]).trim()}`);
+  let start = buf.indexOf(boundary);
+  if (start < 0) return null;
+  start += boundary.length;
+  if (buf[start] === 13 && buf[start + 1] === 10) start += 2;
+  const headerEnd = buf.indexOf("\r\n\r\n", start);
+  if (headerEnd < 0) return null;
+  const headers = buf.slice(start, headerEnd).toString("utf8");
+  const bodyStart = headerEnd + 4;
+  const next = buf.indexOf(boundary, bodyStart);
+  if (next < 0) return null;
+  let bodyEnd = next;
+  if (buf[bodyEnd - 2] === 13 && buf[bodyEnd - 1] === 10) bodyEnd -= 2;
+  const nameMatch = /filename\*?=(?:UTF-8''|"?)([^";\r\n]+)/i.exec(headers);
+  const typeMatch = /content-type:\s*([^\r\n]+)/i.exec(headers);
+  let filename = nameMatch ? nameMatch[1].replace(/"/g, "").trim() : "custom-bgm";
+  try {
+    filename = decodeURIComponent(filename);
+  } catch {
+    /* keep raw */
+  }
+  return {
+    buffer: buf.subarray(bodyStart, bodyEnd),
+    filename,
+    mimeType: (typeMatch?.[1] || "application/octet-stream").trim(),
+  };
+}
+
+function decodeFileName(raw) {
+  const text = String(raw || "").trim();
+  if (!text) return "";
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
+function applyCustomBgm(room, buffer, mimeType, name, updatedBy) {
+  room.bgmBuffer = buffer;
+  room.bgm = {
+    mode: "custom",
+    trackId: "custom",
+    name: name || "自定义音乐",
+    mimeType: mimeType || "audio/mpeg",
+    version: (room.bgm?.version || 0) + 1,
+    updatedBy: updatedBy || "",
+  };
+  broadcastBgm(room);
+  return publicBgm(room);
+}
+
+function serveAudio(req, res, buf, mimeType) {
+  const total = buf.length;
+  const headers = {
+    "content-type": mimeType || "application/octet-stream",
+    "accept-ranges": "bytes",
+    "cache-control": "no-store",
+  };
+  const range = req.headers.range;
+  if (!range) {
+    headers["content-length"] = total;
+    res.writeHead(200, headers);
+    res.end(req.method === "HEAD" ? undefined : buf);
+    return;
+  }
+  const match = /bytes=(\d*)-(\d*)/.exec(String(range));
+  if (!match) {
+    res.writeHead(416, { "content-range": `bytes */${total}`, "accept-ranges": "bytes" });
+    res.end();
+    return;
+  }
+  let start;
+  let end;
+  if (!match[1] && match[2]) {
+    const suffix = Number(match[2]);
+    start = Math.max(0, total - suffix);
+    end = total - 1;
+  } else {
+    start = match[1] ? Number(match[1]) : 0;
+    end = match[2] ? Number(match[2]) : total - 1;
+  }
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= total) {
+    res.writeHead(416, { "content-range": `bytes */${total}`, "accept-ranges": "bytes" });
+    res.end();
+    return;
+  }
+  end = Math.min(end, total - 1);
+  const slice = buf.subarray(start, end + 1);
+  headers["content-length"] = slice.length;
+  headers["content-range"] = `bytes ${start}-${end}/${total}`;
+  res.writeHead(206, headers);
+  res.end(req.method === "HEAD" ? undefined : slice);
+}
+
+function listOpenRooms() {
+  return [...rooms.values()]
+    .filter((room) => room.phase === "lobby")
+    .map((room) => {
+      const host = room.seats.find((s) => s.token === room.host);
+      return {
+        code: room.code,
+        hostName: host?.nickname || "房主",
+        playerCount: room.seats.length,
+        maxPlayers: room.settings.seats,
+        createdAt: room.createdAt,
+      };
+    })
+    .sort((a, b) => b.createdAt - a.createdAt);
+}
+
+async function handleApi(req, res, urlPath) {
+  if (req.method === "GET" && urlPath === "/api/rooms") {
+    sweepRooms();
+    sendJson(res, 200, { rooms: listOpenRooms() });
+    return true;
+  }
+
+  const bgmMatch = urlPath.match(/^\/api\/rooms\/([^/]+)\/bgm$/);
+  if (!bgmMatch) return false;
+  const code = normalizeRoomCode(bgmMatch[1]);
+  const room = rooms.get(code);
+  if (!room) {
+    sendJson(res, 404, { ok: false, code: "ROOM_NOT_FOUND", message: JOIN_ERRORS.ROOM_NOT_FOUND });
+    return true;
+  }
+
+  if (req.method === "GET" || req.method === "HEAD") {
+    if (!room.bgmBuffer || room.bgm?.mode !== "custom") {
+      sendJson(res, 404, { ok: false, message: "这个房间还没有上传音乐" });
+      return true;
+    }
+    serveAudio(req, res, room.bgmBuffer, room.bgm.mimeType);
+    return true;
+  }
+
+  if (req.method === "POST") {
+    let body;
+    try {
+      body = await readBody(req, BGM_MAX_BYTES + 64 * 1024);
+    } catch (err) {
+      sendJson(res, 413, { ok: false, message: "音乐文件太大，最多 15 MB" });
+      return true;
+    }
+    const contentType = String(req.headers["content-type"] || "");
+    let buffer = body;
+    let mimeType = contentType.split(";")[0].trim() || "application/octet-stream";
+    let name = decodeFileName(req.headers["x-file-name"]) || "自定义音乐";
+    if (/multipart\/form-data/i.test(contentType)) {
+      const parsed = parseMultipart(body, contentType);
+      if (!parsed?.buffer?.length) {
+        sendJson(res, 400, { ok: false, message: "没有读到音乐文件" });
+        return true;
+      }
+      buffer = parsed.buffer;
+      mimeType = parsed.mimeType || mimeType;
+      name = parsed.filename || name;
+    }
+    if (!buffer.length) {
+      sendJson(res, 400, { ok: false, message: "音乐文件是空的" });
+      return true;
+    }
+    if (buffer.length > BGM_MAX_BYTES) {
+      sendJson(res, 413, { ok: false, message: "音乐文件太大，最多 15 MB" });
+      return true;
+    }
+    if (!/^audio\//i.test(mimeType) && mimeType !== "application/octet-stream" && !/video\//i.test(mimeType)) {
+      mimeType = "audio/mpeg";
+    }
+    const bgm = applyCustomBgm(room, Buffer.from(buffer), mimeType, name, decodeFileName(req.headers["x-player-name"]));
+    sendJson(res, 200, { ok: true, bgm });
+    return true;
+  }
+
+  sendJson(res, 405, { ok: false, message: "不支持的请求" });
+  return true;
+}
+
 const server = http.createServer((req, res) => {
+  const urlPath = decodeURIComponent((req.url || "/").split("?")[0]);
+  if (urlPath.startsWith("/api/")) {
+    handleApi(req, res, urlPath).catch(() => {
+      if (!res.headersSent) sendJson(res, 500, { ok: false, message: "服务器出错" });
+    });
+    return;
+  }
   const file = safeFile(req.url || "/");
   if (!file) {
     res.writeHead(403);
@@ -162,6 +464,10 @@ const wss = new WebSocketServer({ server, path: "/ws" });
 
 wss.on("connection", (ws) => {
   ws.meta = { room: null, token: null };
+  ws.isAlive = true;
+  ws.on("pong", () => {
+    ws.isAlive = true;
+  });
 
   ws.on("message", (raw) => {
     let msg;
@@ -183,14 +489,49 @@ wss.on("connection", (ws) => {
     if (!room) return;
     const seat = room.seats.find((s) => s.token === ws.meta.token);
     if (!seat) return;
+    if (seat.ws && seat.ws !== ws) return;
     seat.connected = false;
     seat.ws = null;
     seat.leftAt = Date.now();
-    seat.connected = false;
+    markEmpty(room);
     if (room.phase === "lobby") broadcastLobby(room);
     else broadcast(room, null);
   });
 });
+
+function reclaimSeat(ws, room, seat) {
+  if (seat.ws && seat.ws !== ws && seat.ws.readyState === 1) {
+    try {
+      seat.ws.close();
+    } catch {
+      /* ignore */
+    }
+  }
+  seat.ws = ws;
+  seat.connected = true;
+  seat.leftAt = 0;
+  room.emptySince = 0;
+  ws.meta = { room: room.code, token: seat.token };
+  send(ws, {
+    type: "joined",
+    token: seat.token,
+    code: room.code,
+    you: seat.index,
+    roomBgm: publicBgm(room),
+  });
+  if (room.phase === "lobby") broadcastLobby(room);
+  else {
+    send(ws, {
+      type: "state",
+      state: snapshot(room),
+      anim: null,
+      you: seat.index,
+      phase: room.phase,
+      code: room.code,
+      roomBgm: publicBgm(room),
+    });
+  }
+}
 
 function handle(ws, msg) {
   if (msg.type === "create") {
@@ -204,52 +545,53 @@ function handle(ws, msg) {
       seats: [],
       state: null,
       fast,
+      createdAt: Date.now(),
+      emptySince: 0,
+      bgm: defaultBgm(),
+      bgmBuffer: null,
     };
     const seat = fillSeat({ nickname: cleanName(msg.nickname), look, ws, index: 0 });
     room.host = seat.token;
     room.seats.push(seat);
     rooms.set(code, room);
     ws.meta = { room: code, token: seat.token };
-    send(ws, { type: "joined", token: seat.token, code, you: 0 });
+    send(ws, { type: "joined", token: seat.token, code, you: 0, roomBgm: publicBgm(room) });
     broadcastLobby(room);
     return;
   }
 
   if (msg.type === "join" || msg.type === "reconnect") {
-    const code = String(msg.code || "").toUpperCase();
+    sweepRooms();
+    const code = normalizeRoomCode(msg.code);
     const room = rooms.get(code);
     if (!room) {
-      send(ws, { type: "error", message: "没有这个房间" });
+      fail(ws, "ROOM_NOT_FOUND");
       return;
     }
     if (msg.type === "reconnect" || msg.token) {
       const seat = room.seats.find((s) => s.token === msg.token);
       if (!seat || seat.bot) {
-        send(ws, { type: "error", message: "重连失败，请重新加入" });
+        fail(ws, "RECONNECT_FAILED");
         return;
       }
-      seat.ws = ws;
-      seat.connected = true;
-      ws.meta = { room: code, token: seat.token };
-      send(ws, { type: "joined", token: seat.token, code, you: seat.index });
-      if (room.phase === "lobby") broadcastLobby(room);
-      else send(ws, { type: "state", state: snapshot(room), anim: null, you: seat.index, phase: room.phase, code });
+      reclaimSeat(ws, room, seat);
       return;
     }
     if (room.phase !== "lobby") {
-      send(ws, { type: "error", message: "这局已经开始了" });
+      fail(ws, "ROOM_STARTED");
       return;
     }
     if (room.seats.length >= room.settings.seats) {
-      send(ws, { type: "error", message: "房间已满" });
+      fail(ws, "ROOM_FULL");
       return;
     }
     const used = takenLooks(room);
     const look = !used.has(msg.look) && CHARACTERS.some((c) => c.id === msg.look) ? msg.look : CHARACTERS.find((c) => !used.has(c.id))?.id;
     const seat = fillSeat({ nickname: cleanName(msg.nickname), look, ws, index: room.seats.length });
     room.seats.push(seat);
+    room.emptySince = 0;
     ws.meta = { room: code, token: seat.token };
-    send(ws, { type: "joined", token: seat.token, code, you: seat.index });
+    send(ws, { type: "joined", token: seat.token, code, you: seat.index, roomBgm: publicBgm(room) });
     broadcastLobby(room);
     return;
   }
@@ -258,6 +600,47 @@ function handle(ws, msg) {
   const seat = room?.seats.find((s) => s.token === ws.meta.token);
   if (!room || !seat) {
     send(ws, { type: "error", message: "请先进入房间" });
+    return;
+  }
+
+  if (msg.type === "set_room_bgm") {
+    const trackId = String(msg.trackId || "");
+    if (trackId === "off" || msg.mode === "mute") {
+      room.bgm = {
+        mode: "mute",
+        trackId: "off",
+        name: "关闭音乐",
+        mimeType: "",
+        version: (room.bgm?.version || 0) + 1,
+        updatedBy: seat.nickname,
+      };
+      broadcastBgm(room);
+      return;
+    }
+    if (trackId === "custom" && room.bgmBuffer) {
+      room.bgm = {
+        ...room.bgm,
+        mode: "custom",
+        trackId: "custom",
+        version: (room.bgm?.version || 0) + 1,
+        updatedBy: seat.nickname,
+      };
+      broadcastBgm(room);
+      return;
+    }
+    if (!BUILTIN_BGM[trackId] || trackId === "off") {
+      send(ws, { type: "error", message: "没有这首背景音乐" });
+      return;
+    }
+    room.bgm = {
+      mode: "builtin",
+      trackId,
+      name: BUILTIN_BGM[trackId],
+      mimeType: "",
+      version: (room.bgm?.version || 0) + 1,
+      updatedBy: seat.nickname,
+    };
+    broadcastBgm(room);
     return;
   }
 
@@ -363,6 +746,27 @@ function cleanName(name) {
   const text = String(name || "").trim().slice(0, 8);
   return text || "玩家";
 }
+
+const heartbeat = setInterval(() => {
+  for (const ws of wss.clients) {
+    if (ws.isAlive === false) {
+      ws.terminate();
+      continue;
+    }
+    ws.isAlive = false;
+    try {
+      ws.ping();
+    } catch {
+      /* ignore */
+    }
+  }
+  sweepRooms();
+}, 20000);
+
+heartbeat.unref?.();
+
+const sweeper = setInterval(sweepRooms, 1000);
+sweeper.unref?.();
 
 server.listen(port, "0.0.0.0", () => {
   console.log(`都市大富翁 listening on 0.0.0.0:${port}`);

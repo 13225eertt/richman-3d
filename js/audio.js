@@ -34,6 +34,9 @@ let customPlaying = false;
 let customError = "";
 let customDirectFile = false;
 let gestureArmed = false;
+let roomFollow = false;
+let soloTrackId = "city";
+let soloCustomName = "";
 
 export const FILE_ACCESS_HINT =
   "系统未授权当前浏览器读取该文件，请从手机「文件管理 / 下载(Download)」里选本地 MP3/M4A，或点右上角菜单用系统浏览器打开。";
@@ -82,7 +85,13 @@ function loadMute() {
 
 function saveMute() {
   try {
-    localStorage.setItem(PREF_KEY, JSON.stringify({ muted, sfxOn, trackId, bgmVolume, customName }));
+    localStorage.setItem(PREF_KEY, JSON.stringify({
+      muted,
+      sfxOn,
+      trackId: roomFollow ? soloTrackId : trackId,
+      bgmVolume,
+      customName: roomFollow ? soloCustomName : customName,
+    }));
   } catch {
     /* ignore */
   }
@@ -579,9 +588,14 @@ async function playCustom() {
     customUrl = URL.createObjectURL(blob);
     el.src = customUrl;
     el.load();
-  } else if (el.src !== customUrl) {
-    el.src = customUrl;
-    el.load();
+  } else {
+    const abs = customUrl.startsWith("blob:") || customUrl.startsWith("http")
+      ? customUrl
+      : new URL(customUrl, location.href).href;
+    if (el.src !== abs) {
+      el.src = customUrl;
+      el.load();
+    }
   }
   applyCustomVolume();
   applyMusicGain();
@@ -642,10 +656,10 @@ export async function setBgmTrack(id) {
 }
 
 function resetCustomElement() {
-  if (customUrl) {
+  if (customUrl && customUrl.startsWith("blob:")) {
     URL.revokeObjectURL(customUrl);
-    customUrl = "";
   }
+  customUrl = "";
   if (!customEl) return;
   try {
     customEl.pause();
@@ -728,9 +742,74 @@ export async function uploadCustomBgm(file) {
   return state;
 }
 
+export function beginRoomFollow() {
+  if (!roomFollow) {
+    soloTrackId = trackId;
+    soloCustomName = customName;
+  }
+  roomFollow = true;
+}
+
+export async function endRoomFollow() {
+  if (!roomFollow) return getBgmState();
+  roomFollow = false;
+  customName = soloCustomName;
+  try {
+    await restoreCustom();
+  } catch {
+    /* ignore */
+  }
+  return setBgmTrack(soloTrackId || "city");
+}
+
+export async function applyRoomBgm(bgm, code) {
+  if (!bgm) return getBgmState();
+  beginRoomFollow();
+  if (muted) return getBgmState();
+  if (bgm.mode === "mute" || bgm.trackId === "off") {
+    trackId = "off";
+    stopBgm();
+    applyMusicGain();
+    applyCustomVolume();
+    return getBgmState();
+  }
+  if (bgm.mode === "custom") {
+    const url = `/api/rooms/${encodeURIComponent(code)}/bgm?v=${bgm.version || 0}`;
+    customBuffer = null;
+    customDirectFile = false;
+    customName = bgm.name || "自定义音乐";
+    customError = "";
+    resetCustomElement();
+    customUrl = url;
+    const el = ensureCustomEl();
+    el.src = customUrl;
+    el.load();
+    trackId = "custom";
+    stopBgm();
+    try {
+      await unlock();
+    } catch {
+      /* ignore */
+    }
+    bgmOn = true;
+    await playCustom();
+    return getBgmState();
+  }
+  const next = BGM_TRACKS.some((t) => t.id === bgm.trackId) ? bgm.trackId : "city";
+  trackId = next;
+  stopBgm();
+  if (trackId === "off" || muted) {
+    applyMusicGain();
+    applyCustomVolume();
+    return getBgmState();
+  }
+  startBgm();
+  return getBgmState();
+}
+
 export async function clearCustomBgm() {
   stopCustomPlayback();
-  if (customUrl) URL.revokeObjectURL(customUrl);
+  if (customUrl && customUrl.startsWith("blob:")) URL.revokeObjectURL(customUrl);
   customUrl = "";
   customBuffer = null;
   customName = "";
