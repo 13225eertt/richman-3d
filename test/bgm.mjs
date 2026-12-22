@@ -227,4 +227,79 @@ globalThis.FileReader = class {
 const legacy = await audio.readAudioFileBuffer(readerFile);
 assert(legacy.byteLength === 4, "缺少 arrayBuffer 时应走 FileReader");
 
+const picker = await import("../js/bgm-picker.js");
+function makeInput(name) {
+  return {
+    id: name,
+    value: `C:\\fakepath\\${name}.mp3`,
+    files: [makeFile(`${name}.mp3`, "audio/mpeg")],
+    listeners: {},
+    addEventListener(type, fn) {
+      (this.listeners[type] ||= []).push(fn);
+    },
+    async dispatch(type) {
+      for (const fn of this.listeners[type] || []) await fn();
+    },
+  };
+}
+
+const changeInput = makeInput("keep-handle");
+let seenDuringChange = "";
+picker.bindBgmFileInput(changeInput, async () => {
+  seenDuringChange = changeInput.value;
+});
+await changeInput.dispatch("change");
+assert(seenDuringChange !== "", "change 处理期间必须保留 input.value，避免安卓收回 content:// 句柄");
+assert(changeInput.value !== "", "change 结束后也不能立刻清空 input.value");
+
+await changeInput.dispatch("click");
+assert(changeInput.value === "", "再次点选文件前应安全清空 input.value");
+
+const labelInput = makeInput("label-reset");
+const fakeLabel = {
+  listeners: {},
+  addEventListener(type, fn) {
+    (this.listeners[type] ||= []).push(fn);
+  },
+  click() {
+    for (const fn of this.listeners.click || []) fn();
+  },
+};
+picker.bindBgmFileLabel(fakeLabel, labelInput);
+fakeLabel.click();
+assert(labelInput.value === "", "点击上传标签时应在重新选文件前清空 input.value");
+
+const notFound = new Error("A requested file or directory could not be found at the time an operation was processed.");
+notFound.name = "NotFoundError";
+const androidFile = makeFile("android-content.mp3", "audio/mpeg", [4, 5, 6, 7, 8]);
+androidFile.arrayBuffer = async () => {
+  throw notFound;
+};
+const OrigResponse = globalThis.Response;
+globalThis.Response = class {
+  arrayBuffer() {
+    return Promise.reject(notFound);
+  }
+};
+globalThis.FileReader = class {
+  readAsArrayBuffer() {
+    this.error = notFound;
+    queueMicrotask(() => this.onerror?.());
+  }
+};
+const createdUrls = [];
+const origCreate = URL.createObjectURL.bind(URL);
+URL.createObjectURL = (obj) => {
+  createdUrls.push(obj);
+  return origCreate(obj);
+};
+const fallback = await audio.uploadCustomBgm(androidFile);
+assert(fallback.trackId === "custom", "ArrayBuffer 读取失败时仍应切到自定义音乐");
+assert(fallback.played === true, "应回退到 URL.createObjectURL(file) 并播放");
+assert(fallback.directFile === true, "读取失败时应标记为直接播放 File");
+assert(createdUrls.includes(androidFile), "回退播放必须把原始 File 交给 URL.createObjectURL");
+assert(audio.getBgmState().customName === "android-content.mp3", "回退播放后应显示所选文件名");
+globalThis.Response = OrigResponse;
+URL.createObjectURL = origCreate;
+
 console.log("本地音乐上传与持久化检查通过");

@@ -4,6 +4,7 @@ import { CHARACTERS, CARDS, TILES } from "./data.js";
 import { cutoutFile } from "./chroma.js";
 import { aiDevelop, chooseDice, decide, pickCard } from "./ai.js";
 import * as audio from "./audio.js";
+import { bindBgmFileInput, bindBgmFileLabel } from "./bgm-picker.js";
 import { bindVoiceBubble, speak, speakSpirit, unlockVoice } from "./voice.js";
 import {
   applyDecision,
@@ -151,6 +152,7 @@ function openBgmPanel() {
     <p class="bgm-hint">可选择手机里的 mp3、m4a、wav 等音频。若系统没标类型，也会按文件名尝试播放。</p>
     <div class="bgm-actions">
       <label for="bgm-file-input" class="btn primary" id="bgm-upload">上传本地音乐</label>
+      <label for="bgm-file-input-any" class="bgm-folder-pick" id="bgm-upload-any">打不开/读不到？从文件夹选音频</label>
       ${st.hasCustom ? `<button type="button" class="btn" id="bgm-clear">删除自定义音乐</button>` : ""}
       <button type="button" class="btn ghost" id="bgm-close">关闭</button>
     </div>
@@ -171,12 +173,12 @@ function openBgmPanel() {
     audio.setSfxOn(!audio.getBgmState().sfxOn);
     openBgmPanel();
   };
-  const uploadLabel = panel.querySelector("#bgm-upload");
-  if (uploadLabel) {
-    uploadLabel.addEventListener("click", () => {
-      setBgmStatus("正在读取音乐...");
-    });
-  }
+  bindBgmFileLabel(panel.querySelector("#bgm-upload"), $("bgm-file-input"), () => {
+    setBgmStatus("正在读取音乐...");
+  });
+  bindBgmFileLabel(panel.querySelector("#bgm-upload-any"), $("bgm-file-input-any"), () => {
+    setBgmStatus("正在读取音乐...");
+  });
   const clearBtn = panel.querySelector("#bgm-clear");
   if (clearBtn) {
     clearBtn.onclick = async () => {
@@ -1021,10 +1023,7 @@ function bind() {
     openBgmPanel();
     audio.play("ui");
   };
-  $("bgm-file-input").onchange = async () => {
-    const input = $("bgm-file-input");
-    const file = input.files?.[0];
-    if (!file) return;
+  const onBgmFile = async (file) => {
     setBgmStatus("正在读取音乐...");
     if ($("bgm-panel") && !$("bgm-panel").hidden) openBgmPanel();
     try {
@@ -1039,10 +1038,10 @@ function bind() {
       setBgmStatus(msg);
       ui.toast(msg);
       if ($("bgm-panel") && !$("bgm-panel").hidden) openBgmPanel();
-    } finally {
-      input.value = "";
     }
   };
+  bindBgmFileInput($("bgm-file-input"), onBgmFile);
+  bindBgmFileInput($("bgm-file-input-any"), onBgmFile);
   $("btn-cards").onclick = () => {
     if (!state || !canPlayCards(state) || current(state).id !== (session.online ? session.you : current(state).id)) {
       ui.toast("现在不能出牌");

@@ -894,12 +894,23 @@ button { cursor: pointer; }
   font-weight: 700;
 }
 .bgm-hint { margin: 8px 0 0; color: #4a7aaa; font-size: 12px; font-weight: 600; }
-#bgm-file-input {
+#bgm-file-input,
+#bgm-file-input-any {
   position: fixed;
   left: -9999px;
   width: 1px;
   height: 1px;
   opacity: 0;
+}
+.bgm-folder-pick {
+  display: block;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: #4a7aaa;
+  text-decoration: underline;
+  padding: 2px 0 4px;
+  cursor: pointer;
 }
 .bgm-actions label.btn {
   display: grid;
