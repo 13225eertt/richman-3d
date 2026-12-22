@@ -1,17 +1,35 @@
-/** Procedural Web Audio engine. No external sound files. */
+/** Procedural Web Audio engine plus optional local BGM upload. */
 
 const PREF_KEY = "dushi-dafuweng-audio";
+const IDB_NAME = "dushi-dafuweng-bgm";
+const IDB_STORE = "tracks";
+
+export const BGM_TRACKS = [
+  { id: "city", name: "欢快都市" },
+  { id: "jiangnan", name: "江南水乡" },
+  { id: "jazz", name: "轻松爵士" },
+  { id: "battle", name: "热血对战" },
+  { id: "off", name: "关闭音乐" },
+];
 
 let ctx = null;
 let master = null;
 let musicGain = null;
 let sfxGain = null;
 let muted = false;
+let sfxOn = true;
 let unlocked = false;
 let bgmTimer = 0;
 let bgmStep = 0;
 let bgmOn = false;
 let engineNodes = null;
+let trackId = "city";
+let bgmVolume = 0.16;
+let customName = "";
+let customBuffer = null;
+let customEl = null;
+let customSrc = null;
+let customUrl = "";
 
 const MELODY = [
   523.25, 587.33, 659.25, 783.99, 659.25, 587.33, 523.25, 392.0,
@@ -20,11 +38,24 @@ const MELODY = [
   392.0, 440.0, 523.25, 587.33, 523.25, 440.0, 392.0, 329.63,
 ];
 const BASS = [130.81, 130.81, 146.83, 146.83, 164.81, 164.81, 196.0, 174.61];
+const PENTA = [392.0, 440.0, 493.88, 587.33, 659.25, 783.99, 880.0, 987.77];
+const JAZZ_BASS = [110.0, 130.81, 146.83, 164.81, 174.61, 164.81, 146.83, 130.81];
+const JAZZ_CHORD = [
+  [261.63, 329.63, 392.0, 493.88],
+  [293.66, 349.23, 440.0, 523.25],
+  [329.63, 392.0, 493.88, 587.33],
+  [246.94, 311.13, 369.99, 440.0],
+];
+const BATTLE = [659.25, 783.99, 880.0, 987.77, 880.0, 783.99, 659.25, 587.33];
 
 function loadMute() {
   try {
     const raw = JSON.parse(localStorage.getItem(PREF_KEY) || "{}");
     if (typeof raw.muted === "boolean") muted = raw.muted;
+    if (typeof raw.sfxOn === "boolean") sfxOn = raw.sfxOn;
+    if (typeof raw.trackId === "string") trackId = raw.trackId;
+    if (typeof raw.bgmVolume === "number") bgmVolume = Math.max(0, Math.min(1, raw.bgmVolume));
+    if (typeof raw.customName === "string") customName = raw.customName;
   } catch {
     /* ignore */
   }
@@ -32,10 +63,67 @@ function loadMute() {
 
 function saveMute() {
   try {
-    localStorage.setItem(PREF_KEY, JSON.stringify({ muted }));
+    localStorage.setItem(PREF_KEY, JSON.stringify({ muted, sfxOn, trackId, bgmVolume, customName }));
   } catch {
     /* ignore */
   }
+}
+
+function openDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function idbSet(value) {
+  const db = await openDb();
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction(IDB_STORE, "readwrite");
+    tx.objectStore(IDB_STORE).put(value, "custom");
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error);
+  });
+  db.close();
+}
+
+async function idbGet() {
+  const db = await openDb();
+  const value = await new Promise((resolve, reject) => {
+    const tx = db.transaction(IDB_STORE, "readonly");
+    const req = tx.objectStore(IDB_STORE).get("custom");
+    req.onsuccess = () => resolve(req.result || null);
+    req.onerror = () => reject(req.error);
+  });
+  db.close();
+  return value;
+}
+
+async function idbDel() {
+  const db = await openDb();
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction(IDB_STORE, "readwrite");
+    tx.objectStore(IDB_STORE).delete("custom");
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error);
+  });
+  db.close();
+}
+
+function applyMusicGain() {
+  if (!musicGain || !ctx) return;
+  const silent = muted || trackId === "off" || bgmVolume <= 0;
+  musicGain.gain.setTargetAtTime(silent ? 0 : bgmVolume, ctx.currentTime, 0.04);
+}
+
+function applySfxGain() {
+  if (!sfxGain || !ctx) return;
+  sfxGain.gain.setTargetAtTime(!sfxOn || muted ? 0 : 0.22, ctx.currentTime, 0.03);
 }
 
 function ensure() {
@@ -46,33 +134,75 @@ function ensure() {
   master = ctx.createGain();
   musicGain = ctx.createGain();
   sfxGain = ctx.createGain();
-  musicGain.gain.value = 0.11;
+  musicGain.gain.value = bgmVolume;
   sfxGain.gain.value = 0.22;
   master.gain.value = muted ? 0 : 1;
   musicGain.connect(master);
   sfxGain.connect(master);
   master.connect(ctx.destination);
+  applyMusicGain();
+  applySfxGain();
   return ctx;
 }
 
 function applyMute() {
   if (master) master.gain.setTargetAtTime(muted ? 0 : 1, ctx.currentTime, 0.03);
+  applyMusicGain();
+  applySfxGain();
 }
 
 export function isMuted() {
-  return muted;
+  return muted || !sfxOn;
+}
+
+export function isBgmMuted() {
+  return muted || trackId === "off";
 }
 
 export function setMuted(v) {
   muted = !!v;
   saveMute();
   if (ctx) applyMute();
-  if (muted) stopEngine();
+  if (muted) {
+    stopEngine();
+    stopBgm();
+  } else if (unlocked) startBgm();
   return muted;
 }
 
 export function toggleMute() {
   return setMuted(!muted);
+}
+
+export function getBgmState() {
+  const built = BGM_TRACKS.find((t) => t.id === trackId);
+  const name = trackId === "custom" ? customName || "自定义音乐" : built?.name || "欢快都市";
+  return {
+    trackId,
+    name,
+    volume: bgmVolume,
+    sfxOn,
+    muted,
+    customName,
+    hasCustom: !!customBuffer || !!customName,
+    tracks: BGM_TRACKS,
+  };
+}
+
+export function setBgmVolume(v) {
+  bgmVolume = Math.max(0, Math.min(1, Number(v) || 0));
+  saveMute();
+  applyMusicGain();
+  if (customEl) customEl.volume = 1;
+  return bgmVolume;
+}
+
+export function setSfxOn(v) {
+  sfxOn = !!v;
+  saveMute();
+  applySfxGain();
+  if (!sfxOn) stopEngine();
+  return sfxOn;
 }
 
 export async function unlock() {
@@ -86,7 +216,15 @@ export async function unlock() {
     }
   }
   unlocked = ac.state === "running";
-  if (unlocked && !bgmOn && !muted) startBgm();
+  if (unlocked && !customBuffer && customName) {
+    try {
+      await restoreCustom();
+    } catch {
+      /* ignore */
+    }
+  }
+  if (unlocked && !bgmOn && !muted && trackId !== "off") startBgm();
+  else if (unlocked && trackId === "custom" && customEl?.paused && !muted) playCustom();
   return unlocked;
 }
 
@@ -134,58 +272,187 @@ function chord(freqs, dur, type = "triangle", peak = 0.12) {
   freqs.forEach((f, i) => tone(f, dur, type, peak * (1 - i * 0.12), sfxGain));
 }
 
+function blipNote(freq, dur, type, peak, when = 0) {
+  if (!ctx) return;
+  const t = ctx.currentTime + when;
+  const o = ctx.createOscillator();
+  const g = ctx.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(freq, t);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(peak, t + 0.02);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g);
+  g.connect(musicGain);
+  o.start(t);
+  o.stop(t + dur + 0.02);
+}
+
+function hatTick(peak = 0.05) {
+  if (!ctx) return;
+  const hat = ctx.createBufferSource();
+  const n = Math.floor(ctx.sampleRate * 0.04);
+  const buf = ctx.createBuffer(1, n, ctx.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / n);
+  hat.buffer = buf;
+  const hg = ctx.createGain();
+  hg.gain.value = peak;
+  hat.connect(hg);
+  hg.connect(musicGain);
+  hat.start();
+}
+
 function scheduleBgm() {
-  if (!ctx || !bgmOn) return;
-  const t = ctx.currentTime;
+  if (!ctx || !bgmOn || trackId === "custom" || trackId === "off") return;
+  if (trackId === "jiangnan") {
+    const note = PENTA[bgmStep % PENTA.length];
+    blipNote(note, 0.42, "sine", 0.16);
+    if (bgmStep % 2 === 0) blipNote(note * 0.5, 0.5, "triangle", 0.1);
+    if (bgmStep % 4 === 0) blipNote(PENTA[(bgmStep / 4) % PENTA.length] * 2, 0.18, "sine", 0.05);
+    bgmStep += 1;
+    bgmTimer = window.setTimeout(scheduleBgm, 320);
+    return;
+  }
+  if (trackId === "jazz") {
+    const bass = JAZZ_BASS[bgmStep % JAZZ_BASS.length];
+    blipNote(bass, 0.28, "sine", 0.2);
+    if (bgmStep % 2 === 0) {
+      const chord = JAZZ_CHORD[Math.floor(bgmStep / 2) % JAZZ_CHORD.length];
+      chord.forEach((f, i) => blipNote(f, 0.36, "triangle", 0.06 - i * 0.008));
+    }
+    if (bgmStep % 2 === 1) hatTick(0.035);
+    bgmStep += 1;
+    bgmTimer = window.setTimeout(scheduleBgm, 240);
+    return;
+  }
+  if (trackId === "battle") {
+    const note = BATTLE[bgmStep % BATTLE.length];
+    blipNote(note, 0.14, "square", 0.09);
+    blipNote(note * 0.5, 0.16, "sawtooth", 0.07);
+    if (bgmStep % 2 === 0) hatTick(0.07);
+    bgmStep += 1;
+    bgmTimer = window.setTimeout(scheduleBgm, 140);
+    return;
+  }
   const note = MELODY[bgmStep % MELODY.length];
   const bass = BASS[Math.floor(bgmStep / 2) % BASS.length];
-  const lead = ctx.createOscillator();
-  const lg = ctx.createGain();
-  lead.type = "triangle";
-  lead.frequency.value = note;
-  lg.gain.setValueAtTime(0.0001, t);
-  lg.gain.exponentialRampToValueAtTime(0.18, t + 0.02);
-  lg.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
-  lead.connect(lg);
-  lg.connect(musicGain);
-  lead.start(t);
-  lead.stop(t + 0.24);
-
-  if (bgmStep % 2 === 0) {
-    const b = ctx.createOscillator();
-    const bg = ctx.createGain();
-    b.type = "sine";
-    b.frequency.value = bass;
-    bg.gain.setValueAtTime(0.0001, t);
-    bg.gain.exponentialRampToValueAtTime(0.22, t + 0.03);
-    bg.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
-    b.connect(bg);
-    bg.connect(musicGain);
-    b.start(t);
-    b.stop(t + 0.36);
-  }
-
-  if (bgmStep % 2 === 1) {
-    const hat = ctx.createBufferSource();
-    const n = Math.floor(ctx.sampleRate * 0.04);
-    const buf = ctx.createBuffer(1, n, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < n; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / n);
-    hat.buffer = buf;
-    const hg = ctx.createGain();
-    hg.gain.value = 0.05;
-    hat.connect(hg);
-    hg.connect(musicGain);
-    hat.start(t);
-  }
-
+  blipNote(note, 0.22, "triangle", 0.18);
+  if (bgmStep % 2 === 0) blipNote(bass, 0.34, "sine", 0.22);
+  if (bgmStep % 2 === 1) hatTick(0.05);
   bgmStep += 1;
   bgmTimer = window.setTimeout(scheduleBgm, 210);
 }
 
+function stopCustomPlayback() {
+  if (customEl) {
+    try {
+      customEl.pause();
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+function ensureCustomGraph() {
+  if (!ensure() || !customEl) return;
+  if (!customSrc) {
+    customSrc = ctx.createMediaElementSource(customEl);
+    customSrc.connect(musicGain);
+  }
+}
+
+async function playCustom() {
+  if (!customBuffer) return false;
+  if (!customEl) {
+    customEl = new Audio();
+    customEl.loop = true;
+    customEl.preload = "auto";
+    customEl.crossOrigin = "anonymous";
+  }
+  if (!customUrl) {
+    const blob = new Blob([customBuffer.buffer], { type: customBuffer.type || "audio/mpeg" });
+    customUrl = URL.createObjectURL(blob);
+    customEl.src = customUrl;
+  }
+  ensureCustomGraph();
+  applyMusicGain();
+  try {
+    await customEl.play();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function restoreCustom() {
+  const saved = await idbGet();
+  if (!saved?.buffer) return false;
+  customBuffer = { buffer: saved.buffer, type: saved.type || "audio/mpeg" };
+  customName = saved.name || customName || "自定义音乐";
+  return true;
+}
+
+export async function setBgmTrack(id) {
+  const next = id === "custom" || BGM_TRACKS.some((t) => t.id === id) ? id : "city";
+  trackId = next;
+  saveMute();
+  stopBgm();
+  if (trackId === "off" || muted) {
+    applyMusicGain();
+    return getBgmState();
+  }
+  if (unlocked) startBgm();
+  return getBgmState();
+}
+
+export async function uploadCustomBgm(file) {
+  if (!file) throw new Error("没有选到音乐文件");
+  const buffer = await file.arrayBuffer();
+  customBuffer = { buffer, type: file.type || "audio/mpeg" };
+  customName = file.name || "自定义音乐";
+  if (customUrl) {
+    URL.revokeObjectURL(customUrl);
+    customUrl = "";
+  }
+  await idbSet({ name: customName, type: customBuffer.type, buffer });
+  trackId = "custom";
+  saveMute();
+  stopBgm();
+  await unlock();
+  startBgm();
+  return getBgmState();
+}
+
+export async function clearCustomBgm() {
+  stopCustomPlayback();
+  if (customUrl) URL.revokeObjectURL(customUrl);
+  customUrl = "";
+  customBuffer = null;
+  customName = "";
+  try {
+    await idbDel();
+  } catch {
+    /* ignore */
+  }
+  if (trackId === "custom") trackId = "city";
+  saveMute();
+  stopBgm();
+  if (unlocked && !muted) startBgm();
+  return getBgmState();
+}
+
 export function startBgm() {
-  if (!ensure() || bgmOn) return;
+  if (!ensure() || muted || trackId === "off") return;
   bgmOn = true;
+  applyMusicGain();
+  if (trackId === "custom") {
+    stopCustomPlayback();
+    playCustom();
+    return;
+  }
+  stopCustomPlayback();
+  if (bgmTimer) return;
   bgmStep = 0;
   scheduleBgm();
 }
@@ -194,12 +461,13 @@ export function stopBgm() {
   bgmOn = false;
   if (bgmTimer) window.clearTimeout(bgmTimer);
   bgmTimer = 0;
+  stopCustomPlayback();
 }
 
 export function play(name) {
   if (!ensure()) return;
   if (ctx.state === "suspended") unlock();
-  if (muted) return;
+  if (muted || !sfxOn) return;
   switch (name) {
     case "ui":
       tone(740, 0.05, "square", 0.05);
@@ -360,7 +628,7 @@ export function play(name) {
 
 export function startEngine(kind) {
   stopEngine();
-  if (!ensure() || muted || (kind !== "moto" && kind !== "car")) return;
+  if (!ensure() || muted || !sfxOn || (kind !== "moto" && kind !== "car")) return;
   const o = ctx.createOscillator();
   const g = ctx.createGain();
   o.type = "sawtooth";
@@ -385,6 +653,7 @@ export function stopEngine() {
 
 export function bindUnlock(root = document) {
   loadMute();
+  restoreCustom().catch(() => {});
   const go = () => {
     unlock();
   };

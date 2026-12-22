@@ -604,7 +604,7 @@ function modalHTML(state) {
       const color = meta?.color || (i === 0 ? "#f5a623" : "#22d3ee");
       return `<button type="button" class="choice fork-choice" data-act="fork" data-tile="${idx}" style="--fork:${color}">${esc(arrow)} ${esc(word)}：${esc(dest)}</button>`;
     }).join("");
-    return sheet("岔路口", `<p>前面有分叉，还剩 ${pnd.remain} 步。点箭头或下面的按钮选路。</p>${opts}`, "");
+    return `<div class="fork-banner"><div class="fork-hint">点击棋盘上的箭头选择路线</div><div class="fork-fallback">${opts}</div></div>`;
   }
   if (pnd.type === "buyLarge" || pnd.type === "chooseLarge") {
     const tile = TILES[pnd.tile];
@@ -927,6 +927,7 @@ export function logHTML(state) {
 
 export function menuHTML(hasSound) {
   return `<div class="sheet"><h3>菜单</h3>
+    <button type="button" class="choice" data-d="bgm">背景音乐</button>
     <button type="button" class="choice" data-d="sound">${hasSound ? "关闭音乐和音效" : "打开音乐和音效"}</button>
     <button type="button" class="choice" data-d="speed">切换动画加速</button>
     <button type="button" class="choice" data-d="auto">切换托管</button>

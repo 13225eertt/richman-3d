@@ -1,7 +1,7 @@
 /** Pure 3D stylized cartoon board in the Richman 10 sample-A look. */
 
 import * as THREE from "three";
-import { GROUPS, SPIRITS, TILES } from "./data.js";
+import { GROUPS, LINKS, SPIRITS, TILES } from "./data.js";
 import { forkBranchPath } from "./engine.js";
 import { tilePose, wait } from "./util.js";
 import { applyGuofengTextures, buildProperty, makeArchBridge, makeLantern, makeLotPad, makeLotusPond, makePavilionSilhouette, makeRoadTile, makeWillow, mats, waterMaterial } from "./build3d.js";
@@ -845,12 +845,37 @@ export function createCityScene(canvas, hooks = {}) {
     lamp.position.set(x, 0.2, z);
     scene.add(lamp);
   }
-  for (const [x, z, rot] of [[0, 10.7, 0], [-9.4, 0.2, Math.PI / 2], [0, -9.5, 0], [9.5, 0.2, Math.PI / 2]]) {
-    const bridge = makeArchBridge();
-    bridge.position.set(x, 0.02, z);
-    bridge.rotation.y = rot;
-    scene.add(bridge);
+  function placeForkBridges() {
+    const seen = new Set();
+    const cross = new Set(["0-44", "12-56", "22-52", "33-48"]);
+    for (const tile of TILES) {
+      if (!tile.fork) continue;
+      for (const nb of LINKS[tile.index] || []) {
+        const key = tile.index < nb ? `${tile.index}-${nb}` : `${nb}-${tile.index}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const a = tilePose(tile.index);
+        const b = tilePose(nb);
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const span = Math.hypot(dx, dz) || 1;
+        const grand = cross.has(key);
+        const bridge = makeArchBridge();
+        const usable = Math.max(grand ? 2.6 : 1.35, span - (grand ? 2.15 : 1.55));
+        bridge.scale.set(usable / 3.05, grand ? 1.05 : 0.78, grand ? 1.08 : 0.82);
+        bridge.position.set((a.x + b.x) / 2, grand ? 0.06 : 0.03, (a.z + b.z) / 2);
+        bridge.rotation.y = Math.atan2(-dz, dx);
+        bridge.traverse((obj) => {
+          if (obj.isMesh) {
+            obj.castShadow = true;
+            obj.receiveShadow = true;
+          }
+        });
+        scene.add(bridge);
+      }
+    }
   }
+  placeForkBridges();
   void winTex;
 
   const tileRoots = [];
@@ -943,6 +968,11 @@ export function createCityScene(canvas, hooks = {}) {
   let monsterMesh = null;
   let lastState = null;
   const bursts = [];
+  const walkA = new THREE.Vector3();
+  const walkB = new THREE.Vector3();
+  const camTarget = new THREE.Vector3();
+  let walkJob = null;
+  let lastFrameAt = performance.now();
   const sfx = (name) => hooks.onSfx?.(name);
 
   function resize() {
@@ -961,18 +991,127 @@ export function createCityScene(canvas, hooks = {}) {
       cam.tz + Math.cos(cam.yaw) * cp * cam.dist,
     );
     camera.lookAt(cam.tx, cam.ty, cam.tz);
+    camera.updateMatrixWorld();
     diceGroup.position.set(0, -0.08, -4.35);
   }
 
-  function focus(index, immediate) {
+  function focus(index, immediate, dt = 0.016) {
     const p = worldOf(index);
     if (immediate) {
       cam.tx = p.x;
       cam.tz = p.z;
     } else {
-      cam.tx += (p.x - cam.tx) * 0.12;
-      cam.tz += (p.z - cam.tz) * 0.12;
+      const k = 1 - Math.exp(-7.2 * dt);
+      cam.tx += (p.x - cam.tx) * k;
+      cam.tz += (p.z - cam.tz) * k;
     }
+    cam.follow = true;
+  }
+
+  function slotOffset(playerId) {
+    const slot = playerId % 4;
+    return {
+      ox: slot % 2 === 0 ? -0.62 : 0.62,
+      oz: slot < 2 ? -0.58 : 0.58,
+    };
+  }
+
+  function shortestAngle(from, to) {
+    let d = to - from;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    return d;
+  }
+
+  function arriveWalkTile(job, index, pathIndex) {
+    const vehicle = job.vehicle;
+    if (pathIndex > 0) sfx(vehicle === "moto" ? "moto" : vehicle === "car" ? "car" : "step");
+    const ev = (job.events || []).find((e) => e.at === pathIndex);
+    if (ev && /炸|雷|爆/.test(ev.text)) {
+      burst(index, 0xff7a45);
+      sfx("boom");
+    }
+    if (ev && /路障/.test(ev.text)) sfx("block");
+    job.lastArrived = pathIndex;
+  }
+
+  function finishWalk(job) {
+    const g = job.g;
+    if (g) {
+      const last = job.path[job.path.length - 1];
+      const p = worldOf(last);
+      g.position.set(p.x + job.ox, 0, p.z + job.oz);
+      g.userData.moving = false;
+      if (g.userData.body) {
+        g.userData.body.scale.set(1, 1, 1);
+        g.userData.body.rotation.z = 0;
+      }
+    }
+    if (job.move.teleport != null && job.player) {
+      placeToken(job.player, job.move.teleport, 0);
+      burst(job.path[job.path.length - 1], 0xff5533);
+      sfx("teleport");
+      focus(job.move.teleport, true);
+    }
+    hooks.onEngine?.(null);
+    animLock = false;
+    walkJob = null;
+    if (lastState) sync(lastState);
+    job.resolve();
+  }
+
+  function stepWalk(dt, now) {
+    const job = walkJob;
+    if (!job) return;
+    const g = job.g;
+    if (job.path.length <= 1) {
+      job.hold += dt;
+      if (g) {
+        g.userData.moving = false;
+        poseWalk(g, now / 1000, false);
+      }
+      if (job.hold >= (job.fast ? 0.05 : 0.12)) finishWalk(job);
+      return;
+    }
+    job.u += job.speed * dt;
+    while (job.u >= 1 && job.seg < job.path.length - 1) {
+      job.u -= 1;
+      job.seg += 1;
+      arriveWalkTile(job, job.path[job.seg], job.seg);
+    }
+    if (job.seg >= job.path.length - 1) {
+      finishWalk(job);
+      return;
+    }
+    const from = job.path[job.seg];
+    const to = job.path[job.seg + 1];
+    const a = worldOf(from);
+    const b = worldOf(to);
+    walkA.set(a.x + job.ox, 0, a.z + job.oz);
+    walkB.set(b.x + job.ox, 0, b.z + job.oz);
+    const u = Math.min(1, job.u);
+    const hopH = job.vehicle === "foot" ? 0.34 : 0.1;
+    const hop = Math.sin(u * Math.PI) * hopH;
+    if (g) {
+      g.position.set(walkA.x + (walkB.x - walkA.x) * u, hop, walkA.z + (walkB.z - walkA.z) * u);
+      const want = Math.atan2(walkB.x - walkA.x, walkB.z - walkA.z);
+      g.rotation.y += shortestAngle(g.rotation.y, want) * (1 - Math.exp(-14 * dt));
+      g.userData.moving = true;
+      g.userData.movedAt = now;
+      g.userData.moveDir = g.userData.moveDir || new THREE.Vector3();
+      g.userData.moveDir.set(walkB.x - walkA.x, 0, walkB.z - walkA.z).normalize();
+      g.userData.fast = job.fastRun;
+      poseWalk(g, now / 1000, true);
+      if (g.userData.body) {
+        const squash = job.vehicle === "foot" ? 1 + Math.sin(u * Math.PI) * 0.08 : 1;
+        g.userData.body.scale.set(1 / squash, squash, 1 / squash);
+        g.userData.body.rotation.z = job.vehicle === "foot" ? 0 : Math.sin(u * Math.PI * 2) * 0.06;
+      }
+    }
+    camTarget.set(walkA.x + (walkB.x - walkA.x) * u, 0, walkA.z + (walkB.z - walkA.z) * u);
+    const k = 1 - Math.exp(-6.4 * dt);
+    cam.tx += (camTarget.x - cam.tx) * k;
+    cam.tz += (camTarget.z - cam.tz) * k;
     cam.follow = true;
   }
 
@@ -1326,57 +1465,39 @@ export function createCityScene(canvas, hooks = {}) {
 
   async function animateMove(move, fast) {
     if (!move?.path?.length) return;
+    if (walkJob) finishWalk(walkJob);
     animLock = true;
     const player = lastState?.players?.[move.playerId];
     const vehicle = player?.vehicle || "foot";
     if (vehicle === "moto" || vehicle === "car") hooks.onEngine?.(vehicle);
-    const step = fast ? 90 : vehicle === "car" ? 260 : vehicle === "moto" ? 320 : 450;
-    for (let i = 0; i < move.path.length; i++) {
-      const index = move.path[i];
-      const g = player ? placeToken(player, index, 0) : null;
-      const next = move.path[Math.min(i + 1, move.path.length - 1)];
-      if (g) {
-        g.userData.moving = i < move.path.length - 1;
-        g.userData.movedAt = performance.now();
-        g.userData.fast = !!(fast || (move.faces && move.faces.length >= 2) || vehicle === "car");
-        if (i < move.path.length - 1) {
-          const a = worldOf(index);
-          const b = worldOf(next);
-          g.userData.moveDir = new THREE.Vector3(b.x - a.x, 0, b.z - a.z).normalize();
-          g.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
-        }
-      }
-      if (i > 0) sfx(vehicle === "moto" ? "moto" : vehicle === "car" ? "car" : "step");
-      const t0 = performance.now();
-      while (performance.now() - t0 < step) {
-        const u = (performance.now() - t0) / step;
-        if (g) {
-          g.position.y = Math.sin(u * Math.PI) * (vehicle === "foot" ? 0.28 : 0.08);
-          poseWalk(g, performance.now() / 1000, true);
-        }
-        focus(index, false);
-        await wait(16);
-      }
-      if (g) {
-        g.position.y = 0;
-        if (i === move.path.length - 1) g.userData.moving = false;
-      }
-      const ev = (move.events || []).find((e) => e.at === i);
-      if (ev && /炸|雷|爆/.test(ev.text)) {
-        burst(index, 0xff7a45);
-        sfx("boom");
-      }
-      if (ev && /路障/.test(ev.text)) sfx("block");
+    const g = player ? placeToken(player, move.path[0], 0) : null;
+    const off = slotOffset(player?.id ?? move.playerId ?? 0);
+    if (g && move.path.length > 1) {
+      const a = worldOf(move.path[0]);
+      const b = worldOf(move.path[1]);
+      g.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
     }
-    if (move.teleport != null && player) {
-      placeToken(player, move.teleport, 0);
-      burst(move.path[move.path.length - 1], 0xff5533);
-      sfx("teleport");
-      focus(move.teleport, true);
-    }
-    hooks.onEngine?.(null);
-    animLock = false;
-    if (lastState) sync(lastState);
+    const speed = fast ? 9.5 : vehicle === "car" ? 4.4 : vehicle === "moto" ? 3.7 : 2.55;
+    await new Promise((resolve) => {
+      walkJob = {
+        move,
+        path: move.path,
+        events: move.events || [],
+        player,
+        g,
+        vehicle,
+        ox: off.ox,
+        oz: off.oz,
+        fast: !!fast,
+        fastRun: !!(fast || (move.faces && move.faces.length >= 2) || vehicle === "car"),
+        speed,
+        seg: 0,
+        u: 0,
+        hold: 0,
+        lastArrived: 0,
+        resolve,
+      };
+    });
   }
 
   async function animateDice(faces, fast) {
@@ -1462,19 +1583,36 @@ export function createCityScene(canvas, hooks = {}) {
   function makeForkArrow(color) {
     const g = new THREE.Group();
     const mat = new THREE.MeshBasicMaterial({ color });
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 1.05, 12), mat);
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 1.28, 14), mat);
     shaft.rotation.x = Math.PI / 2;
-    shaft.position.z = 0.22;
-    const head = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.68, 14), mat);
+    shaft.position.z = 0.28;
+    const head = new THREE.Mesh(new THREE.ConeGeometry(0.52, 0.82, 16), mat);
     head.rotation.x = Math.PI / 2;
-    head.position.z = 1.02;
+    head.position.z = 1.22;
     const halo = new THREE.Mesh(
-      new THREE.RingGeometry(0.42, 0.62, 20),
-      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
+      new THREE.RingGeometry(0.5, 0.78, 22),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }),
     );
     halo.rotation.x = -Math.PI / 2;
-    halo.position.y = -1.55;
-    g.add(shaft, head, halo);
+    halo.position.y = -2.35;
+    const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.2, 10), mat);
+    pin.position.y = -1.15;
+    const glow = new THREE.Mesh(
+      new THREE.SphereGeometry(0.92, 16, 12),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.28, depthWrite: false }),
+    );
+    const outline = new THREE.Mesh(new THREE.ConeGeometry(0.62, 0.96, 16), new THREE.MeshBasicMaterial({ color: 0x1a2740 }));
+    outline.rotation.x = Math.PI / 2;
+    outline.position.z = 1.2;
+    outline.scale.setScalar(1.12);
+    glow.position.set(0, 0.1, 0.55);
+    const hit = new THREE.Mesh(
+      new THREE.SphereGeometry(1.35, 12, 10),
+      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }),
+    );
+    hit.position.set(0, 0.1, 0.55);
+    hit.userData.forkHit = true;
+    g.add(outline, shaft, head, halo, glow, hit, pin);
     g.userData.bob = true;
     return g;
   }
@@ -1483,10 +1621,12 @@ export function createCityScene(canvas, hooks = {}) {
     while (forkLayer.children.length) forkLayer.remove(forkLayer.children[0]);
     forkPickables.length = 0;
     forkChoice = null;
+    canvas.dataset.forkArrows = "";
     clearPathGlow();
   }
 
   function projectWorld(x, y, z) {
+    camera.updateMatrixWorld();
     const v = new THREE.Vector3(x, y, z).project(camera);
     const w = canvas.clientWidth || 1;
     const h = canvas.clientHeight || 1;
@@ -1511,7 +1651,7 @@ export function createCityScene(canvas, hooks = {}) {
     return GROUPS[tile.group]?.name || tile.name;
   }
 
-  const FORK_COLORS = [0xf5a623, 0x22d3ee, 0xf472b6];
+  const FORK_COLORS = [0xff8a00, 0x00c2ff, 0xff3d8a];
 
   function showForkGuides(state) {
     clearForkGuides();
@@ -1526,12 +1666,17 @@ export function createCityScene(canvas, hooks = {}) {
       const path = forkBranchPath(state, next, 4);
       paintPathGlow(path, color);
       const arrow = makeForkArrow(color);
-      const here = worldOf(next);
+      const here = worldOf(player.pos);
+      const dest = worldOf(next);
       const ahead = worldOf(path[1] ?? next);
-      arrow.position.set(here.x, 2.15, here.z);
-      arrow.rotation.y = Math.atan2(ahead.x - here.x, ahead.z - here.z);
-      arrow.scale.setScalar(1.95);
-      arrow.userData.baseY = 2.15;
+      const mx = here.x + (dest.x - here.x) * 0.58;
+      const mz = here.z + (dest.z - here.z) * 0.58;
+      arrow.position.set(mx, 3.35, mz);
+      const dirX = path[1] != null ? ahead.x - dest.x : dest.x - here.x;
+      const dirZ = path[1] != null ? ahead.z - dest.z : dest.z - here.z;
+      arrow.rotation.y = Math.atan2(dirX, dirZ);
+      arrow.scale.setScalar(2.55);
+      arrow.userData.baseY = 3.35;
       arrow.userData.forkNext = next;
       arrow.traverse((obj) => {
         obj.userData.forkNext = next;
@@ -1544,8 +1689,12 @@ export function createCityScene(canvas, hooks = {}) {
         color: `#${color.toString(16).padStart(6, "0")}`,
         dest: destName(next),
         path,
+        screen: projectWorld(arrow.position.x, arrow.position.y, arrow.position.z),
       };
     });
+    canvas.dataset.forkArrows = JSON.stringify(
+      Object.entries(meta).map(([next, info]) => ({ next: Number(next), x: info.screen.x, y: info.screen.y })),
+    );
     return meta;
   }
 
@@ -1586,9 +1735,21 @@ export function createCityScene(canvas, hooks = {}) {
     animLock = false;
   }
 
+  let pendingForkHit = null;
+  function hitForkArrow(e) {
+    if (!forkPickables.length) return null;
+    const rect = canvas.getBoundingClientRect();
+    pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(pointer, camera);
+    const arrowHits = raycaster.intersectObjects(forkPickables, true);
+    const next = arrowHits[0]?.object?.userData?.forkNext;
+    return next != null ? next : null;
+  }
   function onPointerDown(e) {
     canvas.setPointerCapture?.(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    pendingForkHit = hitForkArrow(e);
     if (pointers.size === 2) {
       const pts = [...pointers.values()];
       pinch = { dist: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y), yaw: cam.yaw, ang: Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x) };
@@ -1630,19 +1791,20 @@ export function createCityScene(canvas, hooks = {}) {
     if (!start) return;
     const moved = Math.hypot(e.clientX - start.x, e.clientY - start.y) > 8 || canvas.dataset.dragged === "1";
     canvas.dataset.dragged = "0";
-    if (moved || !hooks.onTile) return;
+    if (moved || !hooks.onTile) {
+      pendingForkHit = null;
+      return;
+    }
+    const forkHit = pendingForkHit ?? hitForkArrow(e);
+    pendingForkHit = null;
+    if (forkHit != null) {
+      hooks.onTile(forkHit);
+      return;
+    }
     const rect = canvas.getBoundingClientRect();
     pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
     raycaster.setFromCamera(pointer, camera);
-    if (forkPickables.length) {
-      const arrowHits = raycaster.intersectObjects(forkPickables, true);
-      const next = arrowHits[0]?.object?.userData?.forkNext;
-      if (next != null) {
-        hooks.onTile(next);
-        return;
-      }
-    }
     const hits = raycaster.intersectObjects(pads, false);
     if (hits[0]) hooks.onTile(hits[0].object.userData.index);
   }
@@ -1659,10 +1821,14 @@ export function createCityScene(canvas, hooks = {}) {
   const startedAt = performance.now();
   function frame() {
     raf = requestAnimationFrame(frame);
-    const t = (performance.now() - startedAt) / 1000;
-    if (cam.follow && lastState && !animLock) {
+    const now = performance.now();
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameAt) / 1000));
+    lastFrameAt = now;
+    const t = (now - startedAt) / 1000;
+    if (walkJob) stepWalk(dt, now);
+    else if (cam.follow && lastState && !animLock) {
       const cur = lastState.players[lastState.current];
-      if (cur) focus(cur.pos, false);
+      if (cur) focus(cur.pos, false, dt);
     }
     applyCamera();
     for (const cloud of clouds) {
@@ -1675,7 +1841,7 @@ export function createCityScene(canvas, hooks = {}) {
     }
     pond.rotation.y = Math.sin(t * 0.15) * 0.02;
     for (const actor of tokenMap.values()) {
-      if (!animLock) poseWalk(actor, t, !!actor.userData.moving);
+      if (!walkJob) poseWalk(actor, t, !!actor.userData.moving);
       if (!actor.userData.moving) {
         const dx = camera.position.x - actor.position.x;
         const dz = camera.position.z - actor.position.z;
@@ -1690,9 +1856,9 @@ export function createCityScene(canvas, hooks = {}) {
       if (fig.userData.halo) fig.userData.halo.rotation.z = t * 0.8;
     });
     forkLayer.children.forEach((arrow, i) => {
-      const base = arrow.userData.baseY ?? 2.15;
-      arrow.position.y = base + Math.sin(t * 3.2 + i) * 0.12;
-      arrow.scale.setScalar(1 + Math.sin(t * 4.4 + i) * 0.06);
+      const base = arrow.userData.baseY ?? 3.35;
+      arrow.position.y = base + Math.sin(t * 3.2 + i) * 0.16;
+      arrow.scale.setScalar(2.55 + Math.sin(t * 4.4 + i) * 0.1);
     });
     for (const slot of tileRoots) {
       if (slot.glow?.visible) slot.glow.material.opacity = 0.38 + Math.sin(t * 4) * 0.16;
@@ -1770,12 +1936,25 @@ export function createCityScene(canvas, hooks = {}) {
     clearForkGuides,
     forkChoiceMeta,
     frameFork() {
+      const pnd = lastState?.pending;
+      if (!pnd || pnd.type !== "fork") return;
+      const player = lastState.players[pnd.playerId != null ? pnd.playerId : lastState.current];
+      if (!player) return;
+      const ids = [player.pos, ...(pnd.options || [])];
+      let cx = 0;
+      let cz = 0;
+      for (const id of ids) {
+        const p = worldOf(id);
+        cx += p.x;
+        cz += p.z;
+      }
       cam.follow = false;
-      cam.tx = -1.2;
-      cam.tz = 9.8;
-      cam.dist = 30;
-      cam.pitch = 0.88;
-      cam.yaw = 0.58;
+      cam.tx = cx / ids.length;
+      cam.tz = cz / ids.length - 1.6;
+      cam.dist = 20;
+      cam.pitch = 0.86;
+      cam.yaw = 0.18;
+      applyCamera();
     },
     playSpiritFx(info) {
       const player = lastState?.players?.[info.playerId];

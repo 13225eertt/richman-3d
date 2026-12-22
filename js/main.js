@@ -104,6 +104,69 @@ function toggleSound() {
   savePrefs();
   paint();
 }
+function closeBgmPanel() {
+  const panel = $("bgm-panel");
+  if (panel) panel.hidden = true;
+}
+function openBgmPanel() {
+  const panel = $("bgm-panel");
+  if (!panel) return;
+  const st = audio.getBgmState();
+  const tracks = st.tracks.map((t) =>
+    `<button type="button" class="bgm-track${st.trackId === t.id ? " on" : ""}" data-bgm="${t.id}">${t.name}</button>`,
+  ).join("");
+  const customBtn = st.hasCustom
+    ? `<button type="button" class="bgm-track${st.trackId === "custom" ? " on" : ""}" data-bgm="custom">${st.customName || "自定义音乐"}</button>`
+    : "";
+  panel.hidden = false;
+  panel.innerHTML = `<div class="bgm-sheet">
+    <h3>背景音乐</h3>
+    <p class="bgm-now">正在播放：${st.trackId === "off" ? "已关闭" : st.name}</p>
+    ${tracks}
+    ${customBtn}
+    <div class="bgm-row">
+      <label for="bgm-vol">音量</label>
+      <input id="bgm-vol" type="range" min="0" max="100" value="${Math.round(st.volume * 100)}">
+    </div>
+    <div class="bgm-row">
+      <label>音效</label>
+      <button type="button" class="btn" id="bgm-sfx">${st.sfxOn ? "音效开" : "音效关"}</button>
+    </div>
+    <div class="bgm-actions">
+      <button type="button" class="btn primary" id="bgm-upload">上传本地音乐</button>
+      ${st.hasCustom ? `<button type="button" class="btn" id="bgm-clear">删除自定义音乐</button>` : ""}
+      <button type="button" class="btn ghost" id="bgm-close">关闭</button>
+    </div>
+  </div>`;
+  panel.querySelectorAll("[data-bgm]").forEach((btn) => {
+    btn.onclick = async () => {
+      await audio.unlock();
+      await audio.setBgmTrack(btn.dataset.bgm);
+      session.sound = !audio.isMuted() || !audio.isBgmMuted();
+      ui.setMuted(audio.isBgmMuted() && audio.isMuted());
+      openBgmPanel();
+    };
+  });
+  panel.querySelector("#bgm-vol").oninput = (e) => {
+    audio.setBgmVolume(Number(e.target.value) / 100);
+  };
+  panel.querySelector("#bgm-sfx").onclick = () => {
+    audio.setSfxOn(!audio.getBgmState().sfxOn);
+    openBgmPanel();
+  };
+  panel.querySelector("#bgm-upload").onclick = () => $("file-bgm").click();
+  const clearBtn = panel.querySelector("#bgm-clear");
+  if (clearBtn) {
+    clearBtn.onclick = async () => {
+      await audio.clearCustomBgm();
+      openBgmPanel();
+    };
+  }
+  panel.querySelector("#bgm-close").onclick = closeBgmPanel;
+  panel.onclick = (e) => {
+    if (e.target === panel) closeBgmPanel();
+  };
+}
 function sfxForPending(state) {
   if (!state) return;
   const turnKey = `${state.day}:${state.current}:${state.beganTurn ? 1 : 0}`;
@@ -310,12 +373,12 @@ function paint() {
   const city = ensureScene();
   city.sync(state);
   if (state.pending?.type === "fork") {
-    ui.setForkMeta(city.showForkGuides(state));
     const forkKey = `${state.pending.playerId}:${(state.pending.options || []).join(",")}`;
     if (lastForkFrame !== forkKey) {
-      city.frameFork?.();
+      city.frameFork?.(state);
       lastForkFrame = forkKey;
     }
+    ui.setForkMeta(city.showForkGuides(state));
   } else {
     lastForkFrame = "";
     city.clearForkGuides();
@@ -805,6 +868,11 @@ function handleDrawer(data) {
     saveGame();
     return;
   }
+  if (data.d === "bgm") {
+    ui.closeDrawer();
+    openBgmPanel();
+    return;
+  }
   if (data.d === "sound") {
     toggleSound();
     ui.openDrawer(ui.menuHTML(session.sound));
@@ -926,8 +994,20 @@ function bind() {
   $("btn-audio").onclick = () => {
     audio.unlock();
     unlockVoice();
-    toggleSound();
+    openBgmPanel();
     audio.play("ui");
+  };
+  $("file-bgm").onchange = async () => {
+    const file = $("file-bgm").files?.[0];
+    $("file-bgm").value = "";
+    if (!file) return;
+    try {
+      await audio.uploadCustomBgm(file);
+      ui.toast(`已载入 ${file.name}`);
+      openBgmPanel();
+    } catch (err) {
+      ui.toast(err.message || "音乐上传失败");
+    }
   };
   $("btn-cards").onclick = () => {
     if (!state || !canPlayCards(state) || current(state).id !== (session.online ? session.you : current(state).id)) {
