@@ -410,8 +410,16 @@ export function makeCartoonLotPad(large = false) {
   put(group, roundedGeom(s + 0.7, s + 0.7, 0.16, 0.32), cartoonMats.lavender, 0, -0.58, 0);
   const plinth = put(group, roundedGeom(s + 0.52, s + 0.52, 0.7, 0.3), cartoonMats.cream, 0, -0.48, 0);
   const curb = put(group, roundedGeom(s + 0.38, s + 0.38, 0.16, 0.26), cartoonMats.ivory, 0, 0.16, 0);
-  const pad = put(group, roundedGeom(s + 0.08, s + 0.08, 0.08, 0.18), cartoonMats.slate, 0, 0.3, 0);
-  const rim = put(group, roundedGeom(s + 0.26, s + 0.26, 0.06, 0.2), cartoonMats.gold, 0, 0.36, 0);
+  const pad = put(group, roundedGeom(s + 0.08, s + 0.08, 0.08, 0.18), cartoonMats.slate, 0, 0.4, 0);
+  const rim = put(group, roundedGeom(s + 0.26, s + 0.26, 0.05, 0.2), cartoonMats.gold, 0, 0.5, 0);
+  pad.material = cartoonMats.slate.clone();
+  pad.material.polygonOffset = true;
+  pad.material.polygonOffsetFactor = -2;
+  pad.material.polygonOffsetUnits = -2;
+  rim.material = cartoonMats.gold.clone();
+  rim.material.polygonOffset = true;
+  rim.material.polygonOffsetFactor = -4;
+  rim.material.polygonOffsetUnits = -4;
   rim.visible = false;
   return { group, curb, pad, border: rim, plinth, rim, size: s };
 }
@@ -439,27 +447,33 @@ function faceTexture(lookId, photo) {
     }
     g.fillStyle = "#f6c8a8";
     g.beginPath();
-    g.arc(128, 132, 110, 0, Math.PI * 2);
+    g.arc(128, 128, 112, 0, Math.PI * 2);
     g.fill();
     g.fillStyle = "#2a1c18";
     g.beginPath();
-    g.ellipse(92, 124, 16, 22, 0, 0, Math.PI * 2);
-    g.ellipse(164, 124, 16, 22, 0, 0, Math.PI * 2);
+    g.ellipse(90, 108, 20, 26, 0, 0, Math.PI * 2);
+    g.ellipse(166, 108, 20, 26, 0, 0, Math.PI * 2);
     g.fill();
     g.fillStyle = "#ffffff";
     g.beginPath();
-    g.arc(98, 116, 6, 0, Math.PI * 2);
-    g.arc(170, 116, 6, 0, Math.PI * 2);
+    g.arc(98, 98, 8, 0, Math.PI * 2);
+    g.arc(174, 98, 8, 0, Math.PI * 2);
     g.fill();
-    g.fillStyle = "rgba(255, 140, 150, .55)";
+    g.fillStyle = "rgba(255,255,255,.85)";
     g.beginPath();
-    g.ellipse(78, 156, 16, 10, 0, 0, Math.PI * 2);
-    g.ellipse(178, 156, 16, 10, 0, 0, Math.PI * 2);
+    g.arc(84, 116, 4, 0, Math.PI * 2);
+    g.arc(160, 116, 4, 0, Math.PI * 2);
     g.fill();
-    g.strokeStyle = "#c45b5b";
-    g.lineWidth = 6;
+    g.fillStyle = "rgba(255, 118, 138, .72)";
     g.beginPath();
-    g.arc(128, 158, 28, 0.15 * Math.PI, 0.85 * Math.PI);
+    g.ellipse(72, 138, 20, 12, 0, 0, Math.PI * 2);
+    g.ellipse(184, 138, 20, 12, 0, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = "#d4535d";
+    g.lineWidth = 7;
+    g.lineCap = "round";
+    g.beginPath();
+    g.arc(128, 142, 30, 0.18 * Math.PI, 0.82 * Math.PI);
     g.stroke();
     void lookId;
   });
@@ -558,10 +572,12 @@ export function makeChibi(lookId, color, photo) {
 
   put(body, SPHERE, skin, 0, 1.12, 0, 0.42, 0.4, 0.4);
   const face = new THREE.Mesh(
-    new THREE.CircleGeometry(0.34, 24),
-    new THREE.MeshBasicMaterial({ map: faceTexture(lookId, photo), transparent: true }),
+    new THREE.CircleGeometry(0.38, 28),
+    new THREE.MeshBasicMaterial({ map: faceTexture(lookId, photo), transparent: true, depthWrite: false }),
   );
-  face.position.set(0, 1.12, 0.36);
+  face.position.set(0, 1.24, 0.43);
+  face.rotation.x = -0.38;
+  face.renderOrder = 3;
   body.add(face);
 
   if (look.hairStyle === "bob") {
@@ -653,10 +669,12 @@ export function makeCartoonSpirit(id) {
   put(g, SPHERE, gloss(look.skin, { roughness: 0.38 }), 0, 0.82, 0, 0.3, 0.28, 0.28);
   put(g, SPHERE, gloss(look.hat), 0, 1.02, -0.02, 0.28, 0.16, 0.26);
   const face = new THREE.Mesh(
-    new THREE.CircleGeometry(0.22, 20),
-    new THREE.MeshBasicMaterial({ map: faceTexture(id), transparent: true }),
+    new THREE.CircleGeometry(0.26, 22),
+    new THREE.MeshBasicMaterial({ map: faceTexture(id), transparent: true, depthWrite: false }),
   );
-  face.position.set(0, 0.82, 0.26);
+  face.position.set(0, 0.9, 0.3);
+  face.rotation.x = -0.38;
+  face.renderOrder = 3;
   g.add(face);
   g.userData.spirit = id;
   return g;

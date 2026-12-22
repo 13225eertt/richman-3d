@@ -884,7 +884,7 @@ export function createCityScene(canvas, hooks = {}) {
       lotRim = lot.rim;
       root.add(lot.group);
       root.userData.lotCurb = lot.curb;
-      content.position.set(ox, 0.34, oz);
+      content.position.set(ox, 0.46, oz);
       mark.position.set(ox, 0, oz);
     } else {
       content.position.y = 0.18;
@@ -976,7 +976,7 @@ export function createCityScene(canvas, hooks = {}) {
     cam.follow = true;
   }
 
-  function ownerLotMaterial(ownerHex) {
+  function ownerLotMaterial(ownerHex, lift = 0) {
     return new THREE.MeshStandardMaterial({
       map: mats.stone.map || null,
       color: ownerHex,
@@ -984,26 +984,38 @@ export function createCityScene(canvas, hooks = {}) {
       metalness: 0.06,
       emissive: ownerHex,
       emissiveIntensity: 0.42,
+      polygonOffset: lift > 0,
+      polygonOffsetFactor: lift > 0 ? -2 * lift : 0,
+      polygonOffsetUnits: lift > 0 ? -2 * lift : 0,
     });
   }
 
   function paintLot(slot, ownerHex, owned) {
     if (!slot.lotBase) return;
     if (owned) {
-      slot.lotBase.material = ownerLotMaterial(ownerHex);
-      if (slot.lotCurb) slot.lotCurb.material = ownerLotMaterial(ownerHex);
+      slot.lotBase.material = ownerLotMaterial(ownerHex, 1);
+      slot.lotBase.position.y = 0.4;
+      if (slot.lotCurb) slot.lotCurb.material = ownerLotMaterial(ownerHex, 0);
       if (slot.lotRim) {
         slot.lotRim.visible = true;
+        slot.lotRim.position.y = 0.5;
         slot.lotRim.material = new THREE.MeshStandardMaterial({
           color: ownerHex,
           emissive: ownerHex,
           emissiveIntensity: 1.05,
           roughness: 0.18,
           metalness: 0.28,
+          polygonOffset: true,
+          polygonOffsetFactor: -4,
+          polygonOffsetUnits: -4,
         });
       }
     } else {
-      slot.lotBase.material = mats.slate;
+      slot.lotBase.material = mats.slate.clone();
+      slot.lotBase.material.polygonOffset = true;
+      slot.lotBase.material.polygonOffsetFactor = -2;
+      slot.lotBase.material.polygonOffsetUnits = -2;
+      slot.lotBase.position.y = 0.4;
       if (slot.lotCurb) slot.lotCurb.material = mats.stone;
       if (slot.lotRim) slot.lotRim.visible = false;
     }
