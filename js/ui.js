@@ -5,6 +5,7 @@ import {
   FATES,
   GROUPS,
   LARGE_BUILDINGS,
+  CHARACTERS,
   LEVEL_NAMES,
   LOTTERY_COST,
   NEWS,
@@ -28,6 +29,7 @@ import {
   chainInfo,
   computeToll,
   current,
+  shopCost,
   liquidationOptions,
   setProgress,
   totalAssets,
@@ -202,7 +204,7 @@ export function render(state, session = {}) {
   const hudLevel = $("hud-level");
   const hudRank = $("hud-rank");
   if (hudName) hudName.textContent = player.name;
-  if (hudCash) hudCash.innerHTML = `<span class="ingot" aria-hidden="true"></span>¥ ${formatMoney(player.cash)}`;
+  if (hudCash) hudCash.innerHTML = `<span>¥${formatMoney(player.cash)}</span><small>存 ¥${formatMoney(player.deposit)}</small>`;
   if (hudAvatar) {
     const src = faceSrc(player);
     if (hudAvatar.tagName === "IMG") {
@@ -219,7 +221,7 @@ export function render(state, session = {}) {
   $("btn-speed").textContent = session.fast ? "加速中" : "加速";
   $("btn-auto").hidden = !!session.online;
   $("btn-speed").hidden = true;
-  $("btn-chat").hidden = !session.online;
+  $("btn-chat").hidden = false;
   $("btn-auto").classList.toggle("on", !!session.autoplay);
   $("btn-auto").textContent = session.autoplay ? "托管中" : "托管";
   const banner = $("turn-banner");
@@ -237,7 +239,7 @@ export function render(state, session = {}) {
       const spec = p.spirit ? SPIRITS[p.spirit] : null;
       return `<button type="button" class="pchip${p.id === state.current && !state.over ? " now" : ""}${p.bankrupt ? " out" : ""}" data-player="${p.id}">
         <span class="chip-main">${face ? `<img class="chip-face" src="${esc(face)}" alt="">` : p.emoji}<b>${esc(p.name)}</b>${spec ? `<span class="chip-spirit" data-spirit-player="${p.id}" role="button" tabindex="0" aria-label="${esc(spec.name)}">${spec.emoji}</span>` : ""}</span>
-        <em>${p.bankrupt ? "破产" : `¥${formatCompact(p.cash)}`}</em>
+        <em>${p.bankrupt ? "破产" : `¥${formatCompact(p.cash)} · 存${formatCompact(p.deposit)}`}</em>
       </button>`;
     })
     .join("");
@@ -616,10 +618,17 @@ function modalHTML(state) {
     }).join("");
     return `<div class="fork-banner"><div class="fork-hint">点击棋盘上的箭头选择路线</div><div class="fork-fallback">${opts}</div></div>`;
   }
+  if (pnd.type === "researchPick") {
+    const opts = (pnd.options || []).map((id) => {
+      const spec = CARDS[id];
+      return `<button type="button" class="choice" data-act="research" data-card="${id}"><b>${spec.emoji} ${esc(spec.name)}</b><small>${esc(spec.desc)}</small></button>`;
+    }).join("");
+    return sheet("研究所选题", `<p>研究所 ${pnd.level} 级，请选择要研究的卡片。完成后会自动送到手上。</p>${opts}`, "");
+  }
   if (pnd.type === "buyLarge" || pnd.type === "chooseLarge") {
     const tile = TILES[pnd.tile];
     const afford = pnd.type === "chooseLarge" || canSpend(player, pnd.price);
-    const opts = Object.values(LARGE_BUILDINGS).map((b) =>
+    const opts = Object.values(LARGE_BUILDINGS).filter((b) => b.id !== "park").map((b) =>
       `<button type="button" class="choice large-opt" data-act="yes" data-building="${b.id}"${afford ? "" : " disabled"}><b>${b.emoji} ${esc(b.name)}</b><small>${esc(b.desc)}</small></button>`,
     ).join("");
     return sheet(
@@ -765,10 +774,10 @@ function moneyHTML(state, player, type) {
          <div class="money-grid">
            <button type="button" class="btn" data-act="deposit" data-amt="1000">存1000</button>
            <button type="button" class="btn" data-act="deposit" data-amt="half">存一半</button>
-           <button type="button" class="btn" data-act="deposit" data-amt="all">全存</button>
+           <button type="button" class="btn" data-act="deposit" data-amt="all">全部存入</button>
            <button type="button" class="btn" data-act="withdraw" data-amt="1000">取1000</button>
            <button type="button" class="btn" data-act="withdraw" data-amt="half">取一半</button>
-           <button type="button" class="btn" data-act="withdraw" data-amt="all">全取</button>
+           <button type="button" class="btn" data-act="withdraw" data-amt="all">全部取出</button>
          </div>
          <p class="muted">存款日终计息，单日有上限。查税和均富只看现金，过路费不够时会自动取款。</p>`
       : `<p class="muted">红涨绿跌。想存取现金，请走到银行。</p>`;
@@ -779,8 +788,9 @@ function shopHTML(state, player) {
   const goods = state.shop
     .map((item) => {
       const spec = CARDS[item.id];
-      return `<button type="button" class="choice" data-act="buy" data-card="${item.id}"${item.sold || player.points < spec.cost ? " disabled" : ""}>
-        ${spec.emoji} ${esc(spec.name)} · ${spec.cost} 点券${item.sold ? "（售出）" : ""}<br><small>${esc(spec.desc)}</small>
+      const cost = shopCost(player, spec);
+      return `<button type="button" class="choice" data-act="buy" data-card="${item.id}"${item.sold || player.points < cost ? " disabled" : ""}>
+        ${spec.emoji} ${esc(spec.name)} · ${cost} 点券${item.sold ? "（售出）" : ""}<br><small>${esc(spec.desc)}</small>
       </button>`;
     })
     .join("");
@@ -892,7 +902,7 @@ export function assetHTML(state, playerId, manage) {
     const g = GROUPS[tile.group];
     let actions = "";
     if (manage && playerId === current(state).id) {
-      if (!prop.mortgaged && prop.level < (tile.large ? 3 : 4) && !(state.upgradesThisTurn >= 1) && (!tile.large || prop.building)) {
+      if (!prop.mortgaged && prop.level < (tile.large ? 5 : 4) && !(state.upgradesThisTurn >= 1) && (!tile.large || prop.building)) {
         actions += `<button type="button" class="btn" data-d="upgrade" data-tile="${i}">升级 ${formatMoney(upgradeCost(tile, prop.level))}</button>`;
       }
       if (!prop.mortgaged && prop.level > 0) {
@@ -915,7 +925,8 @@ export function assetHTML(state, playerId, manage) {
     .join("");
   return `<div class="sheet"><h3>${player.emoji} ${esc(player.name)}</h3>
     <div class="statline"><span>现金</span><b>${formatMoney(player.cash)}</b></div>
-    <div class="statline"><span>存款</span><b>${formatMoney(player.deposit)}</b></div>
+    <div class="statline"><span>银行存款</span><b>${formatMoney(player.deposit)}</b></div>
+    <div class="statline"><span>天赋</span><b>${esc((CHARACTERS.find((c) => c.id === player.look) || {}).talent || "无")}</b></div>
     <div class="statline"><span>点券</span><b>${player.points}</b></div>
     <div class="statline"><span>载具</span><b>${vehicleOf(player.vehicle).emoji} ${vehicleOf(player.vehicle).name}</b></div>
     <div class="statline"><span>总资产</span><b>${formatMoney(totalAssets(state, player))}</b></div>
@@ -951,7 +962,8 @@ export function menuHTML(hasSound) {
 export function rulesHTML() {
   return `<div class="sheet"><h3>规则摘要</h3>
     <p>棋盘是国风水乡的六十格，分成荷花水坊、青石集市、朱雀长街、聚宝内岛，石桥处有岔路。步行只能掷 1 颗骰子。摩托车可选 1 或 2 颗，轿车可选 1 到 3 颗。</p>
-    <p>小地可以盖到聚宝阁。大地不收过路费，买下后可选研究院、石油公司、大型旅馆或景观公园。同街区小地会连锁加租。</p>
+    <p>小地可以盖到聚宝阁。大地可升到 5 级，买下后可选商业中心、研究所、石油公司、大饭店、土地庙或证券中心。同街区小地会连锁加租。</p>
+    <p>现金和银行存款分开。路过或停在银行可以存取。付账先用现金，不够再自动取存款。</p>
     <p>道具店可以买机车卡和汽车卡。打出卡片才会召唤载具。只有正好停在神明格子上才会附身，路过不会收走。踩中大牢或医馆要休息。</p>
     <p>路障、地雷、炸弹只能放在自己身边 5 步以内。购地卡、拆屋卡和放置卡都直接点棋盘上的高亮格子。</p>
     <p>银行可存取。存款每天计息，但有上限。点券在道具店买卡，也能把卡卖回一半点券。</p>
@@ -969,7 +981,7 @@ export function spiritsHTML() {
     .join("");
   return `<div class="sheet"><h3>神仙图鉴</h3>
     <p>路上会刷新小天使、财神、福神、土地公、穷神、衰神和糊涂神。只有正好停在对应格子上才会附身，路过不会收走，也不会把神明带走。</p>
-    <p>附身期间按图鉴效果生效。送神卡可以立刻送走穷神、衰神或糊涂神。走到自己的景观公园时，也会驱散身上的恶神。</p>
+    <p>附身期间按图鉴效果生效。送神卡可以立刻送走穷神、衰神或糊涂神。走到自己的土地庙时，也会驱散身上的恶神。</p>
     <div class="spirit-guide">${cards}</div>
     <div class="row"><button type="button" class="btn primary" data-close="1">知道了</button></div></div>`;
 }

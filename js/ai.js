@@ -359,6 +359,27 @@ export function pickCard(state) {
     if (mine && player.persona === "aggressive") return mine;
   }
 
+  const missile = cardById(player, "missile");
+  if (missile && leader) return { uid: missile.uid, target: leader.id };
+  const sleep = cardById(player, "sleep");
+  if (sleep && leader) return { uid: sleep.uid, target: leader.id };
+  const repay = cardById(player, "repay");
+  if (repay) {
+    const rich = foes.filter((f) => f.deposit >= 800).sort((a, b) => b.deposit - a.deposit)[0];
+    if (rich) return { uid: repay.uid, target: rich.id };
+  }
+  const worker = cardById(player, "worker");
+  if (worker) {
+    const opts = listTargets(state, "worker");
+    if (opts.length) return { uid: worker.uid, target: opts[0].value };
+  }
+  const nuke = cardById(player, "nuke");
+  if (nuke && leader) return { uid: nuke.uid, target: leader.pos };
+  const doll = cardById(player, "doll");
+  if (doll && state.items.length) return { uid: doll.uid, target: null };
+  const stay = cardById(player, "stay");
+  if (stay && TILES[player.pos]?.kind === "lottery") return { uid: stay.uid, target: null };
+
   const monster = cardById(player, "monster");
   if (monster && !state.monster) {
     let levels = 0;
@@ -412,10 +433,10 @@ function decideMoneyPlace(state, player, pnd) {
 }
 
 function shopPrefs(persona) {
-  if (persona === "aggressive") return ["bomb", "wreck", "audit", "block", "mine", "monster", "remote"];
-  if (persona === "careful") return ["free", "banish", "block", "remote", "turtle", "reverse", "buy"];
-  if (persona === "gambler") return ["remote", "monster", "equal", "buy", "bomb"];
-  return ["remote", "buy", "free", "wreck", "block", "turtle"];
+  if (persona === "aggressive") return ["nuke", "missile", "bomb", "wreck", "audit", "block", "mine", "monster", "remote"];
+  if (persona === "careful") return ["free", "banish", "block", "remote", "turtle", "reverse", "buy", "stay"];
+  if (persona === "gambler") return ["remote", "monster", "equal", "buy", "bomb", "missile"];
+  return ["remote", "buy", "free", "wreck", "block", "turtle", "worker", "doll"];
 }
 
 export function decide(state) {
@@ -432,6 +453,12 @@ export function decide(state) {
       return { act: wantBuy(state, player, pnd.tile, pnd.price) ? "yes" : "no", building: pickLarge(state, player) };
     case "chooseLarge":
       return { act: "build", building: pickLarge(state, player) };
+    case "researchPick": {
+      const opts = pnd.options || [];
+      const prefer = ["nuke", "teleport", "remote", "repay", "worker"];
+      const cardId = prefer.find((id) => opts.includes(id)) || opts[0];
+      return { act: "research", cardId };
+    }
     case "fork":
       return { act: "fork", next: pickFork(state, pnd) };
     case "upgrade":
@@ -533,10 +560,10 @@ export function aiFullTurn(state) {
 
 function pickLarge(state, player) {
   const ownedLabs = state.props.filter((p) => p && p.owner === player.id && p.building === "lab").length;
-  if (player.persona === "careful") return "park";
+  if (player.persona === "careful") return "temple";
   if (player.persona === "aggressive") return ownedLabs ? "hotel" : "lab";
-  if (player.persona === "gambler") return "oil";
-  return ownedLabs ? "oil" : "lab";
+  if (player.persona === "gambler") return "mall";
+  return ownedLabs ? "securities" : "lab";
 }
 
 function pickFork(state, pnd) {

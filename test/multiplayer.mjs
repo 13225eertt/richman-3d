@@ -64,6 +64,7 @@ function decide(state, you) {
   if (actor !== you) return null;
   if (p.type === "fork") return { act: "fork", next: p.options[0] };
   if (p.type === "buyLarge" || p.type === "chooseLarge") return { act: "yes", building: "lab" };
+  if (p.type === "researchPick") return { act: "research", cardId: (p.options || ["worker"])[0] };
   if (p.type === "buy" || p.type === "upgrade" || p.type === "redeem") return { act: "yes" };
   if (p.type === "toll" || p.type === "tax") return { act: "pay" };
   if (p.type === "raise") return { act: "bankrupt" };
@@ -118,23 +119,19 @@ async function drive(c, you, flags, initial) {
       continue;
     }
     if (!state.hasRolled && me.cards.length && !flags.card) {
-      const card = me.cards.find((c) => c.id !== "buy" && c.id !== "wreck" && c.id !== "moto" && c.id !== "car");
+      const card = me.cards.find((c) => ["free", "stay", "doll", "remote", "turtle", "reverse", "equal", "audit", "missile", "sleep"].includes(c.id));
       if (card) {
         let target = null;
-        if (card.id === "remote") target = state.diceCount === 1 ? 3 : 6;
-        else if (card.id === "block" || card.id === "mine" || card.id === "bomb") {
-          target = state.props.findIndex((p, i) => i !== 0 && !(state.items || []).some((it) => it.tile === i));
-        }         else if (card.id === "banish") {
-          target = state.players.find((p) => ["poverty", "badluck", "confusion"].includes(p.spirit))?.id;
+        if (card.id === "remote") target = 3;
+        else if (card.id === "equal" || card.id === "audit" || card.id === "missile") {
+          target = state.players.find((p) => p.id !== you && !p.bankrupt)?.id;
           if (target == null) continue;
-        } else if (card.id === "equal" || card.id === "audit" || card.id === "turtle" || card.id === "reverse") {
+        } else if (card.id === "turtle" || card.id === "reverse" || card.id === "sleep") {
           target = state.players.find((p) => p.id !== you && !p.bankrupt)?.id ?? you;
         }
-        if (target !== -1) {
-          c.ws.send(JSON.stringify({ type: "action", action: { kind: "card", uid: card.uid, target } }));
-          flags.card = true;
-          continue;
-        }
+        c.ws.send(JSON.stringify({ type: "action", action: { kind: "card", uid: card.uid, target } }));
+        flags.card = true;
+        continue;
       }
     }
     if (!state.hasRolled && state.beganTurn) {

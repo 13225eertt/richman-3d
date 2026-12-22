@@ -184,33 +184,21 @@ function tileTexture(tile) {
     g.lineJoin = "round";
     const ink = "#2a1840";
     if (tile.kind === "property") {
-      const group = GROUPS[tile.group];
-      g.fillStyle = group.color;
-      g.font = "800 46px sans-serif";
-      g.fillText(tile.large ? "大地" : group.name, 256, 118);
       g.fillStyle = ink;
-      g.font = "800 72px sans-serif";
+      g.font = "800 78px sans-serif";
       g.fillText(tile.name, 256, 256);
-      g.fillStyle = "#5a3a78";
-      g.font = "700 34px sans-serif";
-      g.fillText(tile.large ? "2×2" : "小地", 256, 372);
     } else if (tile.kind === "start") {
-      g.fillStyle = "#fff8f4";
-      g.font = "800 92px sans-serif";
-      g.fillText("起点", 256, 210);
       g.fillStyle = "#7a1830";
-      g.font = "800 48px sans-serif";
-      g.fillText("GO", 256, 320);
+      g.font = "800 96px sans-serif";
+      g.fillText("起点", 256, 256);
     } else if (tile.kind === "shop") {
       g.fillStyle = "#146338";
       g.font = "800 88px sans-serif";
       g.fillText("商店", 256, 256);
     } else if (tile.kind === "lottery" || tile.kind === "bank") {
       g.fillStyle = "#6a3a08";
-      g.font = "800 120px sans-serif";
-      g.fillText("$", 256, 210);
-      g.font = "800 48px sans-serif";
-      g.fillText(tile.kind === "bank" ? "钱庄" : tile.name, 256, 340);
+      g.font = "800 92px sans-serif";
+      g.fillText(tile.kind === "bank" ? "钱庄" : tile.name, 256, 256);
     } else if (tile.kind === "fate" || tile.kind === "news") {
       g.fillStyle = "#4a2878";
       g.font = "800 88px sans-serif";
@@ -222,7 +210,7 @@ function tileTexture(tile) {
     } else {
       const face = KIND_FACE[tile.kind] || KIND_FACE.park;
       g.fillStyle = ink;
-      g.font = "800 72px sans-serif";
+      g.font = "800 80px sans-serif";
       g.fillText(face.title, 256, 256);
     }
   });
@@ -762,8 +750,8 @@ export function createCityScene(canvas, hooks = {}) {
   renderer.toneMappingExposure = 1.04;
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x8fd4f2);
-  scene.fog = new THREE.Fog(0x9ad4ea, 88, 170);
+  scene.background = new THREE.Color(0x9adfff);
+  scene.fog = new THREE.Fog(0xb7e9ff, 92, 176);
   scene.add(makeSky());
 
   const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 180);
@@ -806,26 +794,34 @@ export function createCityScene(canvas, hooks = {}) {
   pond.position.set(0.15, 0.02, 0.1);
   pond.scale.setScalar(0.72);
   scene.add(pond);
-  const island = makeIslandPad(12.4, 12.4, 0xf0c9a0, 0xc9b0ea);
+  const island = makeIslandPad(13.6, 13.6, 0xf2eeff, 0xb48cf2);
   island.position.set(0, -0.08, 0);
   scene.add(island);
-  const decks = [];
-  for (const tile of TILES) {
-    const pose = tilePose(tile.index);
-    const rim = tile.index >= 44 ? 0x7ad4d0 : 0xc9b0ea;
-    const deck = makeIslandPad(2.42, 2.42, 0xf0c9a0, rim);
-    deck.position.set(pose.x, -0.04, pose.z);
-    scene.add(deck);
-    decks.push(deck);
-    const nextPose = tilePose(tile.index === 43 ? 0 : tile.index === 59 ? 44 : tile.index + 1);
-    const mx = (pose.x + nextPose.x) / 2;
-    const mz = (pose.z + nextPose.z) / 2;
-    const span = Math.hypot(nextPose.x - pose.x, nextPose.z - pose.z);
-    const link = makeIslandPad(1.55, Math.max(1.15, span * 0.92), 0xe8b888, rim);
-    link.position.set(mx, -0.06, mz);
-    link.rotation.y = Math.atan2(nextPose.x - pose.x, nextPose.z - pose.z);
-    scene.add(link);
+  function districtPlatform(indices) {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (const index of indices) {
+      const pose = tilePose(index);
+      for (const [x, z] of [[pose.x, pose.z], [pose.lotX, pose.lotZ]]) {
+        minX = Math.min(minX, x);
+        maxX = Math.max(maxX, x);
+        minZ = Math.min(minZ, z);
+        maxZ = Math.max(maxZ, z);
+      }
+    }
+    const pad = 2.35;
+    const w = Math.max(6.4, maxX - minX + pad * 2);
+    const d = Math.max(6.4, maxZ - minZ + pad * 2);
+    const plat = makeIslandPad(w, d, 0xf2eeff, 0xb48cf2);
+    plat.position.set((minX + maxX) / 2, -0.1, (minZ + maxZ) / 2);
+    scene.add(plat);
   }
+  districtPlatform(TILES.filter((t) => t.index <= 10).map((t) => t.index));
+  districtPlatform(TILES.filter((t) => t.index >= 11 && t.index <= 21).map((t) => t.index));
+  districtPlatform(TILES.filter((t) => t.index >= 22 && t.index <= 32).map((t) => t.index));
+  districtPlatform(TILES.filter((t) => t.index >= 33 && t.index <= 43).map((t) => t.index));
   const willowLayer = new THREE.Group();
   scene.add(willowLayer);
   function plantWillows() {
@@ -859,10 +855,34 @@ export function createCityScene(canvas, hooks = {}) {
     willowLayer.add(bankPond);
   }
   plantWillows();
+  const lanterns = [];
   for (const [x, z] of [[-12, 10], [-13, 0], [-8, -12], [0, -15], [12, -8], [14, 2], [8, 12], [-2, 15], [3.6, 3.6], [-3.6, -3.6], [3.6, -3.6], [-3.6, 3.6]]) {
     const lamp = makeLantern();
     lamp.position.set(x, 0.2, z);
     scene.add(lamp);
+    lanterns.push(lamp);
+  }
+  const waterwheel = new THREE.Group();
+  const wheel = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.1, 8, 18), new THREE.MeshStandardMaterial({ color: 0xc48a4a, roughness: 0.4 }));
+  waterwheel.add(wheel);
+  for (let i = 0; i < 8; i++) {
+    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.1, 0.08), new THREE.MeshStandardMaterial({ color: 0xa86b32 }));
+    spoke.rotation.z = (i / 8) * Math.PI;
+    waterwheel.add(spoke);
+  }
+  waterwheel.position.set(-7.4, 0.7, 7.6);
+  waterwheel.rotation.y = 0.6;
+  scene.add(waterwheel);
+  const petals = [];
+  for (let i = 0; i < 28; i++) {
+    const petal = new THREE.Mesh(
+      new THREE.SphereGeometry(0.07, 8, 6),
+      new THREE.MeshBasicMaterial({ color: 0xff8fb4, transparent: true, opacity: 0.85 }),
+    );
+    petal.scale.set(1.4, 0.45, 1);
+    petal.position.set((Math.random() - 0.5) * 28, 1 + Math.random() * 6, (Math.random() - 0.5) * 28);
+    scene.add(petal);
+    petals.push(petal);
   }
   function placeForkBridges() {
     const seen = new Set();
@@ -932,24 +952,24 @@ export function createCityScene(canvas, hooks = {}) {
       lotRim = lot.rim;
       root.add(lot.group);
       root.userData.lotCurb = lot.curb;
-      content.position.set(ox, 0.46, oz);
-      mark.position.set(ox, 0, oz);
+      content.position.set(ox, 0.3, oz);
+      mark.position.set(ox, 0.18, oz);
     } else {
-      content.position.y = 0.18;
+      content.position.y = 0.22;
     }
     const glow = new THREE.Mesh(
-      new THREE.CircleGeometry(1.22, 24),
+      new THREE.CircleGeometry(1.05, 24),
       new THREE.MeshBasicMaterial({ color: 0xf5a623, transparent: true, opacity: 0.0, depthWrite: false }),
     );
     glow.rotation.x = -Math.PI / 2;
-    glow.position.y = 0.52;
+    glow.position.y = 0.6;
     glow.visible = false;
     const pickRing = new THREE.Mesh(
-      new THREE.TorusGeometry(1.12, 0.13, 10, 28),
+      new THREE.TorusGeometry(0.98, 0.11, 10, 28),
       new THREE.MeshBasicMaterial({ color: 0x3dff9a, transparent: true, opacity: 0, depthWrite: false }),
     );
     pickRing.rotation.x = Math.PI / 2;
-    pickRing.position.y = 0.58;
+    pickRing.position.y = 0.62;
     pickRing.visible = false;
     pickRing.userData.index = tile.index;
     root.add(glow, pickRing);
@@ -1005,6 +1025,14 @@ export function createCityScene(canvas, hooks = {}) {
   let forkChoice = null;
 
   const cam = { yaw: 0.72, pitch: 0.74, dist: 17.2, follow: true, tx: 0, ty: 0.55, tz: 0 };
+  let zoomHome = 17.2;
+  let zoomUntil = 0;
+  let shakeUntil = 0;
+  function zoomPulse() {
+    zoomHome = cam.dist;
+    cam.dist = Math.max(11, cam.dist * 0.82);
+    zoomUntil = performance.now() + 900;
+  }
   const pointers = new Map();
   let pinch = null;
   const raycaster = new THREE.Raycaster();
@@ -1195,11 +1223,11 @@ export function createCityScene(canvas, hooks = {}) {
     if (!slot.lotBase) return;
     if (owned) {
       slot.lotBase.material = ownerLotMaterial(ownerHex, 1);
-      slot.lotBase.position.y = 0.4;
+      slot.lotBase.position.y = 0.24;
       if (slot.lotCurb) slot.lotCurb.material = ownerLotMaterial(ownerHex, 0);
       if (slot.lotRim) {
         slot.lotRim.visible = true;
-        slot.lotRim.position.y = 0.5;
+        slot.lotRim.position.y = 0.28;
         slot.lotRim.material = new THREE.MeshStandardMaterial({
           color: ownerHex,
           emissive: ownerHex,
@@ -1213,18 +1241,18 @@ export function createCityScene(canvas, hooks = {}) {
       }
     } else {
       slot.lotBase.material = new THREE.MeshStandardMaterial({
-        color: 0xf6d7a8,
-        roughness: 0.34,
+        color: 0xaca69e,
+        roughness: 0.42,
         metalness: 0.04,
         polygonOffset: true,
         polygonOffsetFactor: -2,
         polygonOffsetUnits: -2,
       });
-      slot.lotBase.position.y = 0.4;
+      slot.lotBase.position.y = 0.24;
       if (slot.lotCurb) {
         slot.lotCurb.material = new THREE.MeshStandardMaterial({
-          color: 0xe8b888,
-          roughness: 0.36,
+          color: 0xf8f6ff,
+          roughness: 0.3,
           metalness: 0.04,
         });
       }
@@ -1275,7 +1303,7 @@ export function createCityScene(canvas, hooks = {}) {
         const slot = tileRoots[tile.index];
         const prop = lastState.props[tile.index];
         const owner = prop && prop.owner != null ? lastState.players[prop.owner] : null;
-        paintLot(slot, owner ? new THREE.Color(owner.color).getHex() : 0xf6d7a8, !!owner);
+        paintLot(slot, owner ? new THREE.Color(owner.color).getHex() : 0xaca69e, !!owner);
       }
     }
   }
@@ -1290,7 +1318,7 @@ export function createCityScene(canvas, hooks = {}) {
     slot.level = prop ? prop.level : 0;
     while (slot.content.children.length) slot.content.remove(slot.content.children[0]);
     while (slot.mark.children.length) slot.mark.remove(slot.mark.children[0]);
-    const accent = owner ? new THREE.Color(owner.color).getHex() : 0xf6d7a8;
+    const accent = owner ? new THREE.Color(owner.color).getHex() : 0xaca69e;
     paintLot(slot, accent, !!owner);
     if (tile.kind === "property") {
       buildProperty(slot.content, prop && prop.owner != null && !prop.mortgaged ? prop.level : 0, accent, !!owner, !!tile.large, prop?.building);
@@ -1581,6 +1609,7 @@ export function createCityScene(canvas, hooks = {}) {
   }
 
   async function animateDice(faces, fast) {
+    zoomPulse();
     const shown = faces && faces.length ? faces : [1];
     dice.forEach((d, i) => {
       d.visible = i < shown.length;
@@ -1953,8 +1982,49 @@ export function createCityScene(canvas, hooks = {}) {
     }
     pond.rotation.y = Math.sin(t * 0.15) * 0.02;
     willowLayer.children.forEach((obj, i) => {
-      if (obj.userData?.bobBoat) obj.position.y = -0.18 + Math.sin(t * 1.6 + i) * 0.05;
+      if (obj.userData?.bobBoat) {
+        obj.userData.glide = (obj.userData.glide || 0) + dt * 0.18;
+        const a = obj.userData.glide + i;
+        obj.position.x += Math.cos(a) * 0.012;
+        obj.position.z += Math.sin(a * 0.8) * 0.012;
+        obj.position.y = -0.18 + Math.sin(t * 1.6 + i) * 0.05;
+        obj.rotation.y += 0.002;
+      }
     });
+    if (waterwheel) waterwheel.rotation.z = t * 0.7;
+    petals.forEach((p, i) => {
+      p.position.y -= 0.012;
+      p.position.x += Math.sin(t + i) * 0.01;
+      if (p.position.y < -0.1) p.position.y = 6 + (i % 5);
+    });
+    lanterns.forEach((lamp, i) => {
+      lamp.rotation.z = Math.sin(t * 1.8 + i) * 0.12;
+    });
+    if (shakeUntil > performance.now()) {
+      camera.position.x += (Math.random() - 0.5) * 0.18;
+      camera.position.y += (Math.random() - 0.5) * 0.12;
+    }
+    if (zoomUntil && performance.now() > zoomUntil) {
+      cam.dist += (zoomHome - cam.dist) * 0.08;
+      if (Math.abs(cam.dist - zoomHome) < 0.08) zoomUntil = 0;
+    }
+    for (const actor of tokenMap.values()) {
+      if (!actor.userData.moving) {
+        actor.position.y = Math.sin(t * 2.2 + actor.position.x) * 0.035;
+        if (actor.userData.reactUntil && performance.now() < actor.userData.reactUntil) {
+          const happy = actor.userData.reactHappy;
+          actor.position.y += happy ? 0.22 : -0.04;
+          if (actor.userData.body) actor.userData.body.rotation.x = happy ? 0 : 0.28;
+        } else if (actor.userData.body) actor.userData.body.rotation.x = 0;
+      }
+      if (actor.userData.emote) {
+        actor.userData.emote.position.y = 2.15 + Math.sin(t * 3) * 0.05;
+        if (performance.now() > (actor.userData.emoteUntil || 0)) {
+          actor.remove(actor.userData.emote);
+          actor.userData.emote = null;
+        }
+      }
+    }
     for (const actor of tokenMap.values()) {
       if (!walkJob) poseWalk(actor, t, !!actor.userData.moving);
       if (!actor.userData.moving) {
@@ -2136,11 +2206,49 @@ export function createCityScene(canvas, hooks = {}) {
     },
     playUpgradeFx(info) {
       burst(info.tile, 0xffd76a);
+      burst(info.tile, 0xffe08a);
       const slot = tileRoots[info.tile];
       if (slot) {
         slot.content.scale.setScalar(0.2);
+        slot.content.position.y += 0.35;
         slot.grow = 0.2;
       }
+    },
+    playBombFx(info) {
+      const tile = info?.tile ?? 0;
+      burst(tile, 0x333333);
+      burst(tile, 0xff5533);
+      shakeUntil = performance.now() + 420;
+      zoomPulse();
+    },
+    zoomPulse,
+    reactRent(playerId, happy) {
+      const actor = tokenMap.get(playerId);
+      if (!actor) return;
+      actor.userData.reactHappy = !!happy;
+      actor.userData.reactUntil = performance.now() + 700;
+    },
+    showEmote(playerId, text) {
+      const actor = tokenMap.get(playerId);
+      if (!actor || !text) return;
+      if (actor.userData.emote) actor.remove(actor.userData.emote);
+      const tex = canvasTex(256, 80, (g) => {
+        g.clearRect(0, 0, 256, 80);
+        g.fillStyle = "rgba(255,248,236,.94)";
+        roundRect(g, 8, 10, 240, 60, 18);
+        g.fill();
+        g.fillStyle = "#3a250f";
+        g.font = "800 28px sans-serif";
+        g.textAlign = "center";
+        g.textBaseline = "middle";
+        g.fillText(String(text).slice(0, 10), 128, 42);
+      });
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+      sprite.scale.set(1.8, 0.56, 1);
+      sprite.position.set(0, 2.15, 0);
+      actor.add(sprite);
+      actor.userData.emote = sprite;
+      actor.userData.emoteUntil = performance.now() + 2200;
     },
     playBanishFx(playerId) {
       const player = lastState?.players?.[playerId];

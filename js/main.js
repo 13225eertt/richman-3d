@@ -296,7 +296,7 @@ function paintChars() {
   const row = $("char-row");
   row.innerHTML = CHARACTERS.map(
     (c, i) => `<button type="button" class="char${!setup.useCustom && i === setup.human ? " on" : ""}" data-char="${i}">
-      ${charFace(c)}<b>${c.name}</b><small>${c.blurb}</small>
+      ${charFace(c)}<b>${c.name}</b><small>${c.blurb}</small><small class="talent">${c.talent || ""}</small>
     </button>`,
   ).join("");
   row.querySelectorAll("[data-char]").forEach((btn) => {
@@ -349,19 +349,21 @@ function decisionIsHuman() {
 }
 let lastCueKey = "";
 let lastCutinAt = 0;
+let lastBombAt = 0;
 function playCues() {
   if (!state) return;
   const cue = state.voiceCue;
   const spirit = state.spiritFx;
   const cut = state.cutin;
   const up = state.upgradeFx;
-  const key = JSON.stringify({ cue, spirit: spirit?.at, cut: cut?.at, up: up?.at });
+  const key = JSON.stringify({ cue, spirit: spirit?.at, cut: cut?.at, up: up?.at, bomb: state.bombFx?.at });
   if (key === lastCueKey) return;
   lastCueKey = key;
   if (spirit?.line) {
     ui.showSpiritBanner(spirit.line, spirit.desc || SPIRITS[spirit.id]?.desc);
     speakSpirit(spirit.line);
     ensureScene().playSpiritFx?.(spirit);
+    ensureScene().zoomPulse?.();
   }
   if (spirit?.banish) {
     audio.play("banish");
@@ -369,13 +371,20 @@ function playCues() {
   }
   if (cut && cut.at && cut.at !== lastCutinAt) {
     lastCutinAt = cut.at;
-    const title = cut.kind === "jail" ? "官府大牢" : cut.kind === "hotel" ? "大型旅馆" : "回春医馆";
-    const text = cut.kind === "jail" ? "铁栏落下，先在牢里歇着。" : cut.kind === "hotel" ? "对手的旅馆留你休息。" : "药香升起，先去医馆歇一歇。";
+    const title = cut.title || (cut.kind === "jail" ? "官府大牢" : cut.kind === "hotel" ? "大饭店" : cut.kind === "news" ? "城市新闻" : cut.kind === "fate" ? "命运" : "回春医馆");
+    const text = cut.text || (cut.kind === "jail" ? "铁栏落下，先在牢里歇着。" : cut.kind === "hotel" ? "对手的饭店留你休息。" : "药香升起，先去医馆歇一歇。");
     ui.showCutin(cut.kind, title, text);
     audio.play(cut.kind === "jail" ? "gong" : "bell");
     const who = state.players[cut.playerId];
     if (who) speak(who, cut.kind === "jail" ? "jail" : "hospital");
   }
+  if (state.bombFx?.at && state.bombFx.at !== lastBombAt) {
+    lastBombAt = state.bombFx.at;
+    ensureScene().playBombFx?.(state.bombFx);
+    audio.play("boom");
+  }
+  if (cue?.kind === "payRent") ensureScene().reactRent?.(cue.playerId, false);
+  if (state.pending?.type === "toll" && state.pending.to != null) ensureScene().reactRent?.(state.pending.to, true);
   if (up) {
     audio.play("upgrade");
     ensureScene().playUpgradeFx?.(up);
@@ -819,6 +828,8 @@ function onNet(msg) {
   }
   if (msg.type === "chat") {
     ui.toast(`${msg.from}：${msg.text}`);
+    ui.showBubble(`${msg.from}：${msg.text}`);
+    ensureScene().showEmote?.(msg.playerId, msg.text);
     return;
   }
   if (msg.type === "state") {
@@ -853,7 +864,7 @@ function renderLobby() {
   const me = lobby.seats[net.you];
   const used = new Set(lobby.seats.filter((s) => s.index !== net.you).map((s) => s.look));
   $("lobby-chars").innerHTML = CHARACTERS.map((c) => `<button type="button" class="char${me?.look === c.id ? " on" : ""}" data-look="${c.id}" ${used.has(c.id) ? "disabled" : ""}>
-    ${charFace(c)}<b>${c.name}</b><small>${c.blurb}</small>
+    ${charFace(c)}<b>${c.name}</b><small>${c.blurb}</small><small class="talent">${c.talent || ""}</small>
   </button>`).join("");
   $("lobby-chars").querySelectorAll("[data-look]").forEach((btn) => {
     btn.onclick = () => send({ type: "look", look: btn.dataset.look });
@@ -1036,12 +1047,12 @@ function askTarget(spec, cardId) {
     ui.toast(cardId === "buy" ? "没有能买的地" : "没有合适的目标");
     return Promise.resolve(null);
   }
-  const tileLike = spec.target === "tile" || spec.target === "lot" || spec.target === "building";
+  const tileLike = spec.target === "tile" || spec.target === "lot" || spec.target === "building" || spec.target === "ownlot" || cardId === "nuke";
   if (tileLike) {
     const ids = targets.map((t) => t.value);
     ui.closeDrawer();
     ui.setPickSet(ids);
-    const verb = cardId === "buy" ? "购买" : cardId === "wreck" ? "拆除" : "放置";
+    const verb = cardId === "buy" ? "购买" : cardId === "wreck" ? "拆除" : cardId === "worker" ? "升级" : cardId === "nuke" ? "轰炸" : "放置";
     ui.showPickBanner(`点击棋盘高亮格子${verb}${spec.name}`);
     if (cardId === "bomb") ui.showPickBanner("点击棋盘高亮格子放置炸弹");
     ui.bindPickCancel(() => {
@@ -1062,11 +1073,32 @@ function askTarget(spec, cardId) {
   paint();
   ui.openDrawer(ui.targetHTML(`使用${spec.name}`, targets));
   return new Promise((resolve) => {
-    targetWait = (value) => {
+    targetWait = async (value) => {
       targetWait = null;
       ui.setPickSet(null);
       ui.closeDrawer();
       paint();
+      if (cardId === "teleport" && value != null) {
+        const tiles = [];
+        for (let i = 0; i < TILES.length; i++) tiles.push({ value: i, label: TILES[i].name });
+        ui.setPickSet(tiles.map((t) => t.value));
+        ui.showPickBanner("点击棋盘格子传送过去");
+        ui.bindPickCancel(() => {
+          if (targetWait) targetWait(null);
+        });
+        ensureScene().framePick?.(tiles.map((t) => t.value));
+        const tile = await new Promise((res) => {
+          targetWait = (v) => {
+            targetWait = null;
+            ui.setPickSet(null);
+            ui.hidePickBanner();
+            paint();
+            res(v);
+          };
+        });
+        resolve(tile == null ? null : { playerId: value, tile });
+        return;
+      }
       resolve(value);
     };
   });
@@ -1347,7 +1379,16 @@ function bind() {
   };
   $("btn-chat").onclick = () => { $("chat-bar").hidden = !$("chat-bar").hidden; };
   $("chat-bar").querySelectorAll("[data-chat]").forEach((btn) => {
-    btn.onclick = () => send({ type: "chat", text: btn.dataset.chat });
+    btn.onclick = () => {
+      const text = btn.dataset.chat;
+      $("chat-bar").hidden = true;
+      if (session.online) send({ type: "chat", text });
+      else {
+        const me = myPlayer();
+        ui.showBubble(text);
+        ensureScene().showEmote?.(me?.id ?? 0, text);
+      }
+    };
   });
   $("btn-menu").onclick = () => ui.openDrawer(ui.menuHTML(session.sound));
   $("log-peek").onclick = () => state && ui.openDrawer(ui.logHTML(state));

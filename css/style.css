@@ -215,7 +215,11 @@ button { cursor: pointer; }
 .hud-meta { display: grid; line-height: 1.1; padding-right: 4px; }
 .hud-meta b { font-size: 13px; color: #1d4a78; }
 .hud-meta small { color: #4a7aaa; font-size: 11px; }
-.hud-cash { font-weight: 800; color: #c47a12; padding: 4px 12px; margin: 0 auto; }
+.hud-cash { font-weight: 800; color: #c47a12; padding: 3px 8px; margin: 0 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.15; min-width: 78px; overflow: visible; }
+.hud-cash small { font-size: 10px; color: #2a6a8a; font-weight: 700; white-space: nowrap; }
+.hud-me { min-width: 0; }
+.hud-meta b { max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.char small.talent { display: block; color: #9d2430; font-weight: 700; }
 .ingot {
   width: 18px; height: 14px;
   border-radius: 3px 3px 8px 8px;
@@ -228,7 +232,7 @@ button { cursor: pointer; }
 .status-row {
   position: absolute;
   z-index: 6;
-  top: calc(52px + var(--safe-t));
+  top: calc(64px + var(--safe-t));
   left: 8px; right: 8px;
   display: flex;
   align-items: center;
@@ -386,8 +390,8 @@ button { cursor: pointer; }
   box-shadow: 0 4px 10px rgba(40, 110, 160, .16);
 }
 .turn-banner.mine { background: linear-gradient(180deg, #ffe08a, #f0c14a); color: #6a3a08; }
-#screen-game .player-strip { top: calc(86px + var(--safe-t)); left: 0; right: 0; }
-#screen-game .log-peek { top: calc(128px + var(--safe-t)); left: 10px; right: 10px; }
+#screen-game .player-strip { top: calc(98px + var(--safe-t)); left: 0; right: 0; }
+#screen-game .log-peek { top: calc(140px + var(--safe-t)); left: 10px; right: 10px; }
 #screen-game #actions {
   left: 0; right: 0; bottom: 0;
   background: linear-gradient(0deg, rgba(12, 22, 30, .42), rgba(12, 22, 30, 0));
