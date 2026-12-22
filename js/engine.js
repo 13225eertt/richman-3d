@@ -843,19 +843,21 @@ function cleanseIfPark(state, player, tileIndex) {
   }
 }
 
-function applyStepEffects(state, player, pos, dir, path, events) {
+function applyStepEffects(state, player, pos, dir, path, events, landed) {
   if (pos === 0 && dir === 1) {
     player.cash += SALARY;
     player.points += 5;
     events.push({ at: path.length - 1, text: `+${SALARY}`, kind: "good" });
     pushLog(state, `${player.name} 经过起点，领取薪水 ${SALARY.toLocaleString("zh-CN")} 元，点券 +5。`);
   }
-  const spirit = (state.boardSpirits || []).find((s) => s.tile === pos);
-  if (spirit) {
-    state.boardSpirits = state.boardSpirits.filter((s) => s !== spirit);
-    possess(state, player, spirit.id);
-    const spec = SPIRITS[spirit.id];
-    events.push({ at: path.length - 1, text: spec.name, kind: spec.good ? "good" : "bad" });
+  if (landed) {
+    const spirit = (state.boardSpirits || []).find((s) => s.tile === pos);
+    if (spirit) {
+      state.boardSpirits = state.boardSpirits.filter((s) => s !== spirit);
+      possess(state, player, spirit.id);
+      const spec = SPIRITS[spirit.id];
+      events.push({ at: path.length - 1, text: spec.name, kind: spec.good ? "good" : "bad" });
+    }
   }
   cleanseIfPark(state, player, pos);
   if (player.spirit === "angel") {
@@ -928,8 +930,9 @@ function continueMove(state) {
     player.pos = next;
     mv.path.push(next);
     mv.remain -= 1;
-    applyStepEffects(state, player, next, dir, mv.path, mv.events);
     const block = state.items.find((it) => it.tile === next && it.kind === "roadblock");
+    const landed = mv.remain <= 0 || !!block;
+    applyStepEffects(state, player, next, dir, mv.path, mv.events, landed);
     if (block) {
       state.items = state.items.filter((it) => it !== block);
       mv.events.push({ at: mv.path.length - 1, text: "路障", kind: "bad" });
@@ -952,6 +955,26 @@ function movePlayer(state, player, steps) {
   };
   state.needLanding = false;
   return continueMove(state);
+}
+
+export function forkBranchPath(state, first, count = 4) {
+  const player = current(state);
+  const sign = state.moveState?.sign ?? 1;
+  const dir = sign < 0 ? -player.dir : player.dir;
+  const path = [];
+  let pos = player.pos;
+  let from = player.from;
+  let next = first;
+  for (let i = 0; i < count && next != null; i++) {
+    path.push(next);
+    const prev = pos;
+    pos = next;
+    from = prev;
+    const cands = nextCandidates(pos, from, dir);
+    if (!cands.length) break;
+    next = cands.length === 1 ? cands[0] : defaultNext(pos, from, dir);
+  }
+  return path;
 }
 
 export function chooseFork(state, next) {

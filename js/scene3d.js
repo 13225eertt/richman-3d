@@ -2,9 +2,11 @@
 
 import * as THREE from "three";
 import { GROUPS, SPIRITS, TILES } from "./data.js";
+import { forkBranchPath } from "./engine.js";
 import { tilePose, wait } from "./util.js";
 import { applyGuofengTextures, buildProperty, makeArchBridge, makeLantern, makeLotPad, makeLotusPond, makePavilionSilhouette, makeRoadTile, makeWillow, mats, waterMaterial } from "./build3d.js";
 import { LOOK_ART, SPIRIT_HALO, charUrl, contactShadow, loadGuofeng, spriteFrom } from "./guofeng.js";
+import { DIE_FACE_ORDER, dieFaceQuaternion, diceBadgeText } from "./dice.js";
 
 const SPAN = 2.55;
 const LOOKS = {
@@ -127,7 +129,7 @@ function pipTexture(n) {
     g.strokeStyle = "#e0b84a";
     g.lineWidth = 10;
     g.strokeRect(6, 6, 116, 116);
-    g.fillStyle = "#c9a227";
+    g.fillStyle = n === 1 || n === 4 ? "#d32f2f" : "#1a120c";
     const spots = {
       1: [[64, 64]],
       2: [[36, 36], [92, 92]],
@@ -312,9 +314,9 @@ function roundRect(g, x, y, w, h, r) {
 function makeSky() {
   const tex = canvasTex(16, 256, (g) => {
     const grd = g.createLinearGradient(0, 0, 0, 256);
-    grd.addColorStop(0, "#5eb4f2");
-    grd.addColorStop(0.42, "#9ad8f6");
-    grd.addColorStop(1, "#f3e6c8");
+    grd.addColorStop(0, "#7ec8f8");
+    grd.addColorStop(0.42, "#c5ecff");
+    grd.addColorStop(1, "#fff4d8");
     g.fillStyle = grd;
     g.fillRect(0, 0, 16, 256);
   });
@@ -828,19 +830,19 @@ export function createCityScene(canvas, hooks = {}) {
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.32;
+  renderer.toneMappingExposure = 1.5;
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0xc5ebfb);
-  scene.fog = new THREE.Fog(0xf6edd8, 78, 150);
+  scene.background = new THREE.Color(0xd7f3ff);
+  scene.fog = new THREE.Fog(0xfff6e4, 96, 180);
   scene.add(makeSky());
 
   const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 180);
   scene.add(camera);
 
-  const hemi = new THREE.HemisphereLight(0xd4eeff, 0x628470, 1.72);
+  const hemi = new THREE.HemisphereLight(0xe8f6ff, 0x8fa892, 1.42);
   scene.add(hemi);
-  const sun = new THREE.DirectionalLight(0xfff3d6, 3.15);
+  const sun = new THREE.DirectionalLight(0xfff7e6, 2.35);
   sun.position.set(16, 28, 10);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
@@ -851,7 +853,9 @@ export function createCityScene(canvas, hooks = {}) {
   sun.shadow.camera.top = 24;
   sun.shadow.camera.bottom = -24;
   sun.shadow.bias = -0.0008;
+  sun.shadow.intensity = 0.42;
   scene.add(sun);
+  scene.add(new THREE.AmbientLight(0xfff4e4, 0.48));
 
   const winTex = windowMap();
   const clouds = [];
@@ -926,7 +930,7 @@ export function createCityScene(canvas, hooks = {}) {
     const cushion = makeRoadTile();
     cushion.body.userData.index = tile.index;
     const tileTex = tileTexture(tile);
-    cushion.body.material = new THREE.MeshBasicMaterial({ map: tileTex, transparent: true, depthWrite: false });
+    cushion.body.material = new THREE.MeshBasicMaterial({ map: tileTex, color: 0xffffff, transparent: true, depthWrite: false });
     cushion.body.renderOrder = 2;
     root.add(cushion.group);
     pads.push(cushion.body);
@@ -935,6 +939,7 @@ export function createCityScene(canvas, hooks = {}) {
     const mark = new THREE.Group();
     let lotBase = null;
     let lotBorder = null;
+    let lotRim = null;
     if (tile.kind === "property") {
       const ox = pose.lotX - pose.x;
       const oz = pose.lotZ - pose.z;
@@ -942,6 +947,7 @@ export function createCityScene(canvas, hooks = {}) {
       lot.group.position.set(ox, 0, oz);
       lotBase = lot.pad;
       lotBorder = lot.border;
+      lotRim = lot.rim;
       root.add(lot.group);
       root.userData.lotCurb = lot.curb;
       content.position.set(ox, 0.34, oz);
@@ -949,9 +955,17 @@ export function createCityScene(canvas, hooks = {}) {
     } else {
       content.position.y = 0.18;
     }
+    const glow = new THREE.Mesh(
+      new THREE.CircleGeometry(1.22, 24),
+      new THREE.MeshBasicMaterial({ color: 0xf5a623, transparent: true, opacity: 0.0, depthWrite: false }),
+    );
+    glow.rotation.x = -Math.PI / 2;
+    glow.position.y = 0.52;
+    glow.visible = false;
+    root.add(glow);
     root.add(content, mark);
     scene.add(root);
-    tileRoots.push({ root, content, mark, pad: cushion.body, lotBase, lotBorder, lotCurb: root.userData.lotCurb || null, decal, tileTex, road: 0xf4ecdc, key: "" });
+    tileRoots.push({ root, content, mark, pad: cushion.body, lotBase, lotBorder, lotRim, lotCurb: root.userData.lotCurb || null, glow, decal, tileTex, road: 0xfffaf0, key: "" });
   }
 
   const actors = new THREE.Group();
@@ -967,15 +981,22 @@ export function createCityScene(canvas, hooks = {}) {
   diceGroup.scale.setScalar(1.5);
   camera.add(diceGroup);
   const dice = [];
-  const faceOrder = [1, 6, 2, 5, 3, 4];
   for (let d = 0; d < 3; d++) {
-    const materials = faceOrder.map((n) => new THREE.MeshStandardMaterial({ map: pipTexture(n), roughness: 0.32, metalness: 0.05 }));
+    const materials = DIE_FACE_ORDER.map((n) => new THREE.MeshBasicMaterial({
+      map: pipTexture(n),
+      color: 0xffffff,
+    }));
     const die = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.42), materials);
     die.castShadow = true;
     die.visible = false;
     diceGroup.add(die);
     dice.push(die);
   }
+
+  const forkLayer = new THREE.Group();
+  scene.add(forkLayer);
+  const forkPickables = [];
+  let forkChoice = null;
 
   const cam = { yaw: 0.72, pitch: 0.74, dist: 17.2, follow: true, tx: 0, ty: 0.55, tz: 0 };
   const pointers = new Map();
@@ -1006,7 +1027,7 @@ export function createCityScene(canvas, hooks = {}) {
       cam.tz + Math.cos(cam.yaw) * cp * cam.dist,
     );
     camera.lookAt(cam.tx, cam.ty, cam.tz);
-    diceGroup.position.set(0, -0.72, -3.8);
+    diceGroup.position.set(0, -0.08, -4.35);
   }
 
   function focus(index, immediate) {
@@ -1021,19 +1042,59 @@ export function createCityScene(canvas, hooks = {}) {
     cam.follow = true;
   }
 
+  function ownerLotMaterial(ownerHex) {
+    return new THREE.MeshStandardMaterial({
+      map: mats.stone.map || null,
+      color: ownerHex,
+      roughness: 0.38,
+      metalness: 0.06,
+      emissive: ownerHex,
+      emissiveIntensity: 0.42,
+    });
+  }
+
   function paintLot(slot, ownerHex, owned) {
     if (!slot.lotBase) return;
-    slot.lotBase.material = owned ? mats.moss : mats.slate;
-    const curbMat = new THREE.MeshStandardMaterial({
-      map: mats.stone.map,
-      color: owned ? ownerHex : 0xfff8ee,
-      roughness: owned ? 0.22 : 0.48,
-      metalness: owned ? 0.28 : 0.04,
-      emissive: owned ? ownerHex : 0x2a2014,
-      emissiveIntensity: owned ? 0.38 : 0.08,
+    if (owned) {
+      slot.lotBase.material = ownerLotMaterial(ownerHex);
+      if (slot.lotCurb) slot.lotCurb.material = ownerLotMaterial(ownerHex);
+      if (slot.lotRim) {
+        slot.lotRim.visible = true;
+        slot.lotRim.material = new THREE.MeshStandardMaterial({
+          color: ownerHex,
+          emissive: ownerHex,
+          emissiveIntensity: 1.05,
+          roughness: 0.18,
+          metalness: 0.28,
+        });
+      }
+    } else {
+      slot.lotBase.material = mats.slate;
+      if (slot.lotCurb) slot.lotCurb.material = mats.stone;
+      if (slot.lotRim) slot.lotRim.visible = false;
+    }
+  }
+
+  function ownerBadge(name, level, color, mortgaged) {
+    const tex = canvasTex(320, 96, (g) => {
+      g.clearRect(0, 0, 320, 96);
+      g.fillStyle = color;
+      roundRect(g, 8, 10, 304, 76, 22);
+      g.fill();
+      g.strokeStyle = "#fff8e0";
+      g.lineWidth = 6;
+      roundRect(g, 8, 10, 304, 76, 22);
+      g.stroke();
+      g.fillStyle = "#fffef6";
+      g.font = "800 36px sans-serif";
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText(mortgaged ? `${name} 抵押` : `${name} Lv.${level}`, 160, 50);
     });
-    if (slot.lotCurb) slot.lotCurb.material = curbMat;
-    if (slot.lotBorder) slot.lotBorder.visible = false;
+    const badge = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+    badge.scale.set(1.55, 0.46, 1);
+    badge.position.set(0, 1.18, 0.72);
+    return badge;
   }
 
   function setPick(indices) {
@@ -1042,7 +1103,7 @@ export function createCityScene(canvas, hooks = {}) {
       const on = pick && pick.has(t.pad.userData.index);
       t.pad.material = on
         ? mat(0xb7e0c2, { roughness: 0.35, emissive: 0x1d6b45, emissiveIntensity: 0.28 })
-        : new THREE.MeshBasicMaterial({ map: t.tileTex, transparent: true });
+        : new THREE.MeshBasicMaterial({ map: t.tileTex, color: 0xffffff, transparent: true });
     }
     if (!pick && lastState) {
       for (const tile of TILES) {
@@ -1067,7 +1128,13 @@ export function createCityScene(canvas, hooks = {}) {
     const accent = owner ? new THREE.Color(owner.color).getHex() : 0xc8c2b6;
     paintLot(slot, accent, !!owner);
     if (tile.kind === "property") {
-      buildProperty(slot.content, prop && prop.owner != null && !prop.mortgaged ? prop.level : 0, accent, !!(owner && !prop.mortgaged), !!tile.large, prop?.building);
+      buildProperty(slot.content, prop && prop.owner != null && !prop.mortgaged ? prop.level : 0, accent, !!owner, !!tile.large, prop?.building);
+      if (owner) {
+        const flag = makeFlag(accent);
+        flag.position.set(tile.large ? -1.45 : -0.82, 0.12, tile.large ? -1.45 : -0.82);
+        slot.mark.add(flag);
+        slot.mark.add(ownerBadge(owner.name, prop.level || 0, owner.color, !!prop.mortgaged));
+      }
       if (owner && prop.level > 0) {
         const stars = new THREE.Sprite(new THREE.SpriteMaterial({ map: starTexture(prop.level, owner.color), transparent: true, depthWrite: false }));
         stars.scale.set(1.35, 0.5, 1);
@@ -1308,6 +1375,7 @@ export function createCityScene(canvas, hooks = {}) {
 
   function sync(state) {
     lastState = state;
+    if (state.pending?.type !== "fork") clearForkGuides();
     for (const tile of TILES) rebuildTile(tileRoots[tile.index], state, tile);
     if (!animLock) {
       for (const player of state.players) placeToken(player, player.pos, 0);
@@ -1409,22 +1477,12 @@ export function createCityScene(canvas, hooks = {}) {
     if (lastState) sync(lastState);
   }
 
-  function dieRotation(n) {
-    const e = new THREE.Euler();
-    if (n === 2) e.set(0, 0, 0);
-    else if (n === 5) e.set(Math.PI, 0, 0);
-    else if (n === 1) e.set(0, 0, Math.PI / 2);
-    else if (n === 6) e.set(0, 0, -Math.PI / 2);
-    else if (n === 3) e.set(-Math.PI / 2, 0, 0);
-    else e.set(Math.PI / 2, 0, 0);
-    return e;
-  }
-
   async function animateDice(faces, fast) {
     const shown = faces && faces.length ? faces : [1];
     dice.forEach((d, i) => {
       d.visible = i < shown.length;
       d.position.set((i - (shown.length - 1) / 2) * 0.62, 0, 0);
+      d.quaternion.identity();
     });
     const roller = lastState?.players?.[lastState.current];
     const rollerMesh = roller && tokenMap.get(roller.id);
@@ -1433,29 +1491,178 @@ export function createCityScene(canvas, hooks = {}) {
       burst(roller.pos, 0xfff1b0);
     }
     sfx("diceShake");
-    const ticks = fast ? 10 : 26;
-    for (let t = 0; t < ticks; t++) {
+    const tumbleMs = fast ? 280 : 1100;
+    const t0 = performance.now();
+    const spin = dice.map(() => new THREE.Vector3(8 + Math.random() * 6, 7 + Math.random() * 5, 5 + Math.random() * 4));
+    while (performance.now() - t0 < tumbleMs) {
+      const u = (performance.now() - t0) / tumbleMs;
       sfx("diceTumble");
-      for (const d of dice) {
-        if (!d.visible) continue;
-        d.rotation.x += 0.55;
-        d.rotation.y += 0.38;
-        d.rotation.z += 0.22;
-        const bounce = Math.abs(Math.sin(t * 0.55));
-        d.position.y = bounce * (t < ticks * 0.7 ? 0.55 : 0.22);
-      }
-      await wait(fast ? 24 : 50);
+      dice.forEach((d, i) => {
+        if (!d.visible) return;
+        d.rotateX(spin[i].x * 0.016);
+        d.rotateY(spin[i].y * 0.016);
+        d.rotateZ(spin[i].z * 0.016);
+        const bounce = Math.abs(Math.sin(u * Math.PI * 4));
+        d.position.y = bounce * (u < 0.72 ? 0.55 : 0.22);
+      });
+      await wait(fast ? 16 : 24);
+    }
+    const targets = shown.map((n) => {
+      const q = dieFaceQuaternion(n);
+      const tilt = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.08, 0.06, 0));
+      return tilt.multiply(q);
+    });
+    const starts = dice.map((d) => d.quaternion.clone());
+    const settleMs = fast ? 80 : 220;
+    const s0 = performance.now();
+    while (performance.now() - s0 < settleMs) {
+      const u = Math.min(1, (performance.now() - s0) / settleMs);
+      const ease = 1 - (1 - u) * (1 - u);
+      dice.forEach((d, i) => {
+        if (!d.visible) return;
+        d.quaternion.slerpQuaternions(starts[i], targets[i], ease);
+        d.position.y = 0;
+      });
+      await wait(16);
     }
     dice.forEach((d, i) => {
       if (!d.visible) return;
-      d.rotation.copy(dieRotation(shown[i]));
+      d.quaternion.copy(targets[i]);
       d.position.y = 0;
     });
     sfx("diceLand");
-    await wait(fast ? 140 : 500);
+    hooks.onDiceBadge?.(diceBadgeText(shown), true);
+    await wait(fast ? 280 : 1400);
+    hooks.onDiceBadge?.("", false);
     dice.forEach((d) => {
       d.visible = false;
     });
+  }
+
+  function clearPathGlow() {
+    for (const slot of tileRoots) {
+      if (!slot.glow) continue;
+      slot.glow.visible = false;
+      slot.glow.material.opacity = 0;
+    }
+  }
+
+  function paintPathGlow(indices, color) {
+    for (const index of indices) {
+      const slot = tileRoots[index];
+      if (!slot?.glow) continue;
+      slot.glow.visible = true;
+      slot.glow.material.color.set(color);
+      slot.glow.material.opacity = 0.72;
+    }
+  }
+
+  function makeForkArrow(color) {
+    const g = new THREE.Group();
+    const mat = new THREE.MeshBasicMaterial({ color });
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 1.05, 12), mat);
+    shaft.rotation.x = Math.PI / 2;
+    shaft.position.z = 0.22;
+    const head = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.68, 14), mat);
+    head.rotation.x = Math.PI / 2;
+    head.position.z = 1.02;
+    const halo = new THREE.Mesh(
+      new THREE.RingGeometry(0.42, 0.62, 20),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
+    );
+    halo.rotation.x = -Math.PI / 2;
+    halo.position.y = -1.55;
+    g.add(shaft, head, halo);
+    g.userData.bob = true;
+    return g;
+  }
+
+  function clearForkGuides() {
+    while (forkLayer.children.length) forkLayer.remove(forkLayer.children[0]);
+    forkPickables.length = 0;
+    forkChoice = null;
+    clearPathGlow();
+  }
+
+  function projectWorld(x, y, z) {
+    const v = new THREE.Vector3(x, y, z).project(camera);
+    const w = canvas.clientWidth || 1;
+    const h = canvas.clientHeight || 1;
+    return { x: (v.x * 0.5 + 0.5) * w, y: (-v.y * 0.5 + 0.5) * h };
+  }
+
+  function screenDir(fromIndex, toIndex) {
+    const a = worldOf(fromIndex);
+    const b = worldOf(toIndex);
+    const pa = projectWorld(a.x, 0.4, a.z);
+    const pb = projectWorld(b.x, 0.4, b.z);
+    const dx = pb.x - pa.x;
+    const dy = pb.y - pa.y;
+    if (Math.abs(dx) >= Math.abs(dy)) return dx < 0 ? { arrow: "←", word: "往左" } : { arrow: "→", word: "往右" };
+    return dy < 0 ? { arrow: "↑", word: "往上" } : { arrow: "↓", word: "往下" };
+  }
+
+  function destName(index) {
+    const tile = TILES[index];
+    if (!tile) return "";
+    if (tile.city) return tile.city;
+    return GROUPS[tile.group]?.name || tile.name;
+  }
+
+  const FORK_COLORS = [0xf5a623, 0x22d3ee, 0xf472b6];
+
+  function showForkGuides(state) {
+    clearForkGuides();
+    const pnd = state?.pending;
+    if (!pnd || pnd.type !== "fork") return {};
+    const player = state.players[pnd.playerId != null ? pnd.playerId : state.current];
+    if (!player) return {};
+    forkChoice = { options: pnd.options.slice(), playerId: player.id };
+    const meta = {};
+    pnd.options.forEach((next, i) => {
+      const color = FORK_COLORS[i % FORK_COLORS.length];
+      const path = forkBranchPath(state, next, 4);
+      paintPathGlow(path, color);
+      const arrow = makeForkArrow(color);
+      const here = worldOf(next);
+      const ahead = worldOf(path[1] ?? next);
+      arrow.position.set(here.x, 2.15, here.z);
+      arrow.rotation.y = Math.atan2(ahead.x - here.x, ahead.z - here.z);
+      arrow.scale.setScalar(1.95);
+      arrow.userData.baseY = 2.15;
+      arrow.userData.forkNext = next;
+      arrow.traverse((obj) => {
+        obj.userData.forkNext = next;
+      });
+      forkLayer.add(arrow);
+      forkPickables.push(arrow);
+      const dir = screenDir(player.pos, next);
+      meta[next] = {
+        ...dir,
+        color: `#${color.toString(16).padStart(6, "0")}`,
+        dest: destName(next),
+        path,
+      };
+    });
+    return meta;
+  }
+
+  function forkChoiceMeta(state) {
+    const pnd = state?.pending;
+    if (!pnd || pnd.type !== "fork") return {};
+    const player = state.players[pnd.playerId != null ? pnd.playerId : state.current];
+    if (!player) return {};
+    const meta = {};
+    pnd.options.forEach((next, i) => {
+      const color = FORK_COLORS[i % FORK_COLORS.length];
+      const dir = screenDir(player.pos, next);
+      meta[next] = {
+        ...dir,
+        color: `#${color.toString(16).padStart(6, "0")}`,
+        dest: destName(next),
+      };
+    });
+    return meta;
   }
 
   async function animateMonster(info, fast) {
@@ -1526,6 +1733,14 @@ export function createCityScene(canvas, hooks = {}) {
     pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
     raycaster.setFromCamera(pointer, camera);
+    if (forkPickables.length) {
+      const arrowHits = raycaster.intersectObjects(forkPickables, true);
+      const next = arrowHits[0]?.object?.userData?.forkNext;
+      if (next != null) {
+        hooks.onTile(next);
+        return;
+      }
+    }
     const hits = raycaster.intersectObjects(pads, false);
     if (hits[0]) hooks.onTile(hits[0].object.userData.index);
   }
@@ -1566,7 +1781,13 @@ export function createCityScene(canvas, hooks = {}) {
       fig.position.y = 0.28 + Math.sin(t * 2.4 + i) * 0.14;
       if (fig.userData.halo) fig.userData.halo.rotation.z = t * 0.8;
     });
+    forkLayer.children.forEach((arrow, i) => {
+      const base = arrow.userData.baseY ?? 2.15;
+      arrow.position.y = base + Math.sin(t * 3.2 + i) * 0.12;
+      arrow.scale.setScalar(1 + Math.sin(t * 4.4 + i) * 0.06);
+    });
     for (const slot of tileRoots) {
+      if (slot.glow?.visible) slot.glow.material.opacity = 0.38 + Math.sin(t * 4) * 0.16;
       if (slot.grow != null) {
         slot.grow += 0.09;
         const bounce = slot.grow < 1 ? slot.grow : 1 + Math.sin((slot.grow - 1) * Math.PI) * 0.08;
@@ -1637,6 +1858,17 @@ export function createCityScene(canvas, hooks = {}) {
     animateMonster,
     burst,
     setPick,
+    showForkGuides,
+    clearForkGuides,
+    forkChoiceMeta,
+    frameFork() {
+      cam.follow = false;
+      cam.tx = -1.2;
+      cam.tz = 9.8;
+      cam.dist = 30;
+      cam.pitch = 0.88;
+      cam.yaw = 0.58;
+    },
     playSpiritFx(info) {
       const player = lastState?.players?.[info.playerId];
       if (!player) return;

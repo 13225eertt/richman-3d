@@ -193,7 +193,20 @@ function scripted() {
   gods.beganTurn = true;
   rollAndMove(gods, 3);
   resolveForks(gods);
-  assert(gods.players[0].spirit === "angel", "踩到小天使应该附身");
+  assert(gods.players[0].pos === 4, "应该正好停在小天使格子");
+  assert(gods.players[0].spirit === "angel", "正好停在小天使格子应该附身");
+  assert(!gods.boardSpirits.some((s) => s.tile === 4), "停在格子上后神明应离开棋盘");
+
+  const passGod = make(16, 8, 2);
+  passGod.boardSpirits = [{ id: "wealth", tile: 3 }];
+  passGod.players[0].pos = 1;
+  passGod.players[0].from = 0;
+  passGod.beganTurn = true;
+  rollAndMove(passGod, 4);
+  resolveForks(passGod);
+  assert(passGod.players[0].pos === 5, `路过神明后应停在 5，停在 ${passGod.players[0].pos}`);
+  assert(passGod.players[0].spirit == null, "路过神明格子不能附身");
+  assert(passGod.boardSpirits.some((s) => s.id === "wealth" && s.tile === 3), "路过时神明应留在原格");
 
   const luck = make(19, 8, 2);
   luck.players[0].spirit = "fortune";

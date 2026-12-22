@@ -164,6 +164,7 @@ export function spriteFrom(file, height, extra = {}) {
     alphaTest: extra.alphaTest ?? 0.08,
     depthWrite: extra.depthWrite ?? false,
     color: extra.color ?? 0xffffff,
+    opacity: extra.opacity ?? 1,
   });
   const sprite = new THREE.Sprite(mat);
   sprite.scale.set(height * aspect, height, 1);
@@ -177,7 +178,7 @@ export function spriteFrom(file, height, extra = {}) {
 export function contactShadow(radius = 0.72) {
   const shadow = new THREE.Mesh(
     new THREE.CircleGeometry(radius, 24),
-    new THREE.MeshBasicMaterial({ color: 0x1a120c, transparent: true, opacity: 0.28, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ color: 0x3a2a18, transparent: true, opacity: 0.18, depthWrite: false }),
   );
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = 0.03;

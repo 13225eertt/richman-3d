@@ -60,6 +60,10 @@ function ensureScene() {
   const canvas = $("city");
   scene = createCityScene(canvas, {
     onTile: (index) => {
+      if (state?.pending?.type === "fork" && canPickFork() && state.pending.options.includes(index)) {
+        pickFork(index);
+        return;
+      }
       if (!targetWait || !ui.hasPick()) return;
       if (!ui.isPickable(index)) {
         ui.toast("这个格子不能选");
@@ -68,6 +72,7 @@ function ensureScene() {
       targetWait(index);
     },
     onSfx: (name) => audio.play(name),
+    onDiceBadge: (text, on) => ui.showDiceBadge(text, on),
     onEngine: (kind) => {
       if (kind) audio.startEngine(kind);
       else audio.stopEngine();
@@ -280,9 +285,40 @@ function playCues() {
   state.voiceCue = null;
 }
 
+function canPickFork() {
+  if (!state?.pending || state.pending.type !== "fork") return false;
+  if (session.online) return state.current === session.you || state.pending.playerId === session.you;
+  return decisionIsHuman();
+}
+function pickFork(next) {
+  const d = { act: "fork", next, tile: next };
+  if (session.online) {
+    send({ type: "action", action: { kind: "decision", decision: d } });
+    return;
+  }
+  if (decisionWait) {
+    const r = decisionWait;
+    decisionWait = null;
+    r(d);
+  }
+}
+let lastForkFrame = "";
 function paint() {
   if (!state) return;
-  ensureScene().sync(state);
+  const city = ensureScene();
+  city.sync(state);
+  if (state.pending?.type === "fork") {
+    ui.setForkMeta(city.showForkGuides(state));
+    const forkKey = `${state.pending.playerId}:${(state.pending.options || []).join(",")}`;
+    if (lastForkFrame !== forkKey) {
+      city.frameFork?.();
+      lastForkFrame = forkKey;
+    }
+  } else {
+    lastForkFrame = "";
+    city.clearForkGuides();
+    ui.setForkMeta(null);
+  }
   ui.render(state, session);
   sfxForPending(state);
   playCues();
@@ -471,7 +507,7 @@ function bootSolo(next) {
   session.you = next.players.findIndex((p) => p.human);
   abortWaits();
   state = next;
-  window.__DFW = { get state() { return state; }, session, scene: () => scene };
+  window.__DFW = { get state() { return state; }, session, scene: () => scene, paint };
   ui.showGame();
   ensureScene();
   saveGame();
