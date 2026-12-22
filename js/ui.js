@@ -18,7 +18,7 @@ import {
   upgradeCost,
   vehicleOf,
 } from "./data.js";
-import { CARD_ART, avatarUrl } from "./guofeng.js";
+import { CARD_ART, avatarUrl, cardArtUrl } from "./guofeng.js";
 import {
   allowedDice,
   canEnd,
@@ -246,8 +246,11 @@ export function render(state, session = {}) {
   const me = player;
   const myTurn = actor.id === you;
   const cardsBtn = $("btn-cards");
-  cardsBtn.disabled = !myTurn || !canPlayCards(state) || !!session.autoplay;
-  cardsBtn.innerHTML = `卡牌${me.cards.length ? `<span class="badge">${me.cards.length}</span>` : ""}`;
+  if (cardsBtn) {
+    cardsBtn.hidden = false;
+    cardsBtn.disabled = !myTurn || !canPlayCards(state) || !!session.autoplay;
+    cardsBtn.innerHTML = `卡牌${me.cards.length ? `<span class="badge">${me.cards.length}</span>` : ""}`;
+  }
   const badge = $("vehicle-badge");
   if (badge) {
     const v = vehicleOf(me.vehicle);
@@ -274,22 +277,7 @@ export function render(state, session = {}) {
     spiritBadge.textContent = spec ? `${spec.emoji}${me.spiritLeft}` : "";
   }
   const fan = $("hand-fan");
-  if (fan) {
-    const cards = me.cards || [];
-    const shown = cards.slice(0, 5);
-    const counts = {};
-    for (const c of cards) counts[c.id] = (counts[c.id] || 0) + 1;
-    fan.innerHTML = shown.map((c, i) => {
-      const spec = CARDS[c.id];
-      const rot = (i - (shown.length - 1) / 2) * 10;
-      const art = CARD_ART[c.id];
-      const artHtml = art ? `<img src="${art}" alt="">` : `<i>${spec.emoji}</i>`;
-      return `<button type="button" class="k-${esc(c.id)}" data-d="card" data-uid="${esc(c.uid)}" style="--rot:${rot}deg;--lift:${Math.abs(rot) * -0.12}px">${artHtml}<span class="card-name">${esc(spec.name)}</span><span class="cnt">x${counts[c.id]}</span></button>`;
-    }).join("") || `<span class="vehicle-badge">无手牌</span>`;
-    fan.querySelectorAll("[data-d]").forEach((btn) => {
-      btn.onclick = () => onDrawer({ ...btn.dataset });
-    });
-  }
+  if (fan) fan.hidden = true;
   const pick = $("dice-pick");
   if (pick) {
     const max = allowedDice(me);
@@ -814,6 +802,9 @@ export function openDrawer(html, center = false) {
   drawer.hidden = false;
   drawer.className = center ? "center" : "";
   drawer.innerHTML = html;
+  drawer.onclick = (e) => {
+    if (e.target === drawer) closeDrawer();
+  };
   drawer.querySelectorAll("[data-d]").forEach((btn) => {
     btn.onclick = () => onDrawer({ ...btn.dataset });
   });
@@ -829,15 +820,23 @@ export function closeDrawer() {
 
 export function handHTML(state) {
   const player = current(state);
+  const counts = {};
+  for (const c of player.cards) counts[c.id] = (counts[c.id] || 0) + 1;
   const cards = player.cards
-    .map((c) => {
+    .map((c, i) => {
       const spec = CARDS[c.id];
-      return `<button type="button" class="playcard" data-d="card" data-uid="${esc(c.uid)}"><i></i><b>${esc(spec.name)}</b><small>${esc(spec.desc)}</small></button>`;
+      const rot = (i - (player.cards.length - 1) / 2) * 4;
+      return `<button type="button" class="illust-card k-${esc(c.id)}" data-d="card" data-uid="${esc(c.uid)}" style="--rot:${rot}deg">
+        <img src="${cardArtUrl(c.id)}" alt="">
+        <b>${esc(spec.name)}</b>
+        <small>${esc(spec.desc)}</small>
+        <span class="cnt">x${counts[c.id]}</span>
+      </button>`;
     })
     .join("");
-  return `<div class="sheet"><h3>手牌 ${player.cards.length}/8</h3>
-    <p class="muted">本回合还能用 ${Math.max(0, 3 - state.cardsUsed)} 张。点一张使用。</p>
-    <div class="card-grid">${cards || `<p>还没有卡。走到道具店，用点券买。</p>`}</div>
+  return `<div class="sheet card-drawer"><h3>手牌 ${player.cards.length}/8</h3>
+    <p class="muted">本回合还能用 ${Math.max(0, 3 - state.cardsUsed)} 张。点一张使用，点空白处收起。</p>
+    <div class="illust-fan">${cards || `<p>还没有卡。走到道具店，用点券买。</p>`}</div>
     <div class="row"><button type="button" class="btn primary" data-close="1">收起</button></div></div>`;
 }
 

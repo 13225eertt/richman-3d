@@ -646,8 +646,9 @@ async function useFromHand(uid) {
   }
   const res = useCard(state, uid, target);
   if (res.ok) {
-    const sfx = { remote: "remote", block: "block", mine: "boom", bomb: "boom", monster: "monster", free: "shield", reverse: "teleport", banish: "banish", moto: "summon", car: "summon" }[card.id] || "card";
+    const sfx = { remote: "remote", block: "block", mine: "boom", bomb: "boom", monster: "monster", free: "shield", reverse: "reverse", banish: "banish", moto: "summon", car: "summon", turtle: "turtle", audit: "audit", equal: "equal", wreck: "wreck", buy: "deed" }[card.id] || "card";
     audio.play(sfx);
+    ensureScene().playCardFx?.({ id: card.id, playerId: player.id, tile: typeof target === "number" ? target : player.pos, face: card.id === "remote" ? target : 0 });
   }
   ui.toast(res.reason || (res.ok ? "已使用" : "用不了"));
   paint();

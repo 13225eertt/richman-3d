@@ -40,8 +40,8 @@ export function roundedGeom(w, d, height, radius) {
   const geo = new THREE.ExtrudeGeometry(roundedShape(w, d, radius), {
     depth: height,
     bevelEnabled: true,
-    bevelThickness: Math.min(0.06, height * 0.22),
-    bevelSize: Math.min(0.05, radius * 0.55),
+    bevelThickness: Math.min(0.07, height * 0.22),
+    bevelSize: Math.min(0.06, radius * 0.55),
     bevelSegments: 3,
     curveSegments: 6,
   });
@@ -63,11 +63,19 @@ const fallbackStone = canvasTex(128, 128, (g) => {
   }
 });
 const slateTex = canvasTex(128, 128, (g) => {
-  g.fillStyle = "#3d4650";
+  g.fillStyle = "#3f464b";
   g.fillRect(0, 0, 128, 128);
-  for (let i = 0; i < 48; i++) {
-    g.fillStyle = `rgba(255,255,255,${0.03 + (i % 5) * 0.012})`;
+  for (let i = 0; i < 56; i++) {
+    g.fillStyle = `rgba(255,255,255,${0.035 + (i % 5) * 0.012})`;
     g.fillRect((i * 17) % 128, (i * 29) % 128, 18, 10);
+  }
+});
+const mossTex = canvasTex(128, 128, (g) => {
+  g.fillStyle = "#4d6a45";
+  g.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 40; i++) {
+    g.fillStyle = i % 2 ? "rgba(90,130,70,.35)" : "rgba(40,70,38,.28)";
+    g.fillRect((i * 19) % 128, (i * 31) % 128, 16, 12);
   }
 });
 
@@ -78,19 +86,21 @@ function pbr(color, maps = {}) {
     roughness: maps.roughness ?? 0.55,
     metalness: maps.metalness ?? 0.04,
     emissive: maps.emissive || 0x000000,
-    emissiveIntensity: maps.emissiveIntensity ?? 0.2,
+    emissiveIntensity: maps.emissiveIntensity ?? 0.16,
     transparent: !!maps.transparent,
     opacity: maps.opacity ?? 1,
   });
 }
 
 export const mats = {
-  stone: pbr(0xffffff, { map: fallbackStone, roughness: 0.82 }),
-  slate: pbr(0xffffff, { map: slateTex, roughness: 0.78 }),
-  ivory: pbr(0xf7f0e2, { roughness: 0.48 }),
+  stone: pbr(0xfff6ea, { map: fallbackStone, roughness: 0.68 }),
+  slate: pbr(0xffffff, { map: slateTex, roughness: 0.8 }),
+  moss: pbr(0xffffff, { map: mossTex, roughness: 0.86 }),
+  ivory: new THREE.MeshBasicMaterial({ color: 0xfaf3e2 }),
   wood: pbr(0x8a3a28, { roughness: 0.7 }),
-  gold: pbr(0xe0b84a, { roughness: 0.32, metalness: 0.55 }),
+  gold: pbr(0xe0b84a, { roughness: 0.28, metalness: 0.55 }),
   red: pbr(0xb4332a, { roughness: 0.5 }),
+  wet: pbr(0x8aa090, { roughness: 0.35, metalness: 0.08 }),
 };
 
 export function applyGuofengTextures() {
@@ -98,20 +108,18 @@ export function applyGuofengTextures() {
   const water = getTex("tex-water.jpg");
   if (stone) {
     stone.wrapS = stone.wrapT = THREE.RepeatWrapping;
-    stone.repeat.set(2.4, 2.4);
+    stone.repeat.set(2.2, 2.2);
     mats.stone.map = stone;
-    mats.stone.color.set(0xffffff);
+    mats.stone.color.set(0xfff8ee);
+    mats.stone.emissive.set(0x2a2014);
+    mats.stone.emissiveIntensity = 0.08;
     mats.stone.needsUpdate = true;
   }
   if (water) {
     water.wrapS = water.wrapT = THREE.RepeatWrapping;
-    water.repeat.set(16, 16);
+    water.repeat.set(14, 14);
     waterMaterial.map = water;
-    waterMaterial.color.set(0xffffff);
-    waterMaterial.emissive.set(0x1a6a72);
-    waterMaterial.emissiveIntensity = 0.08;
-    waterMaterial.roughness = 0.12;
-    waterMaterial.metalness = 0.18;
+    waterMaterial.color.set(0xd8fff8);
     waterMaterial.needsUpdate = true;
   }
 }
@@ -128,20 +136,31 @@ function put(parent, geometry, material, x, y, z, sx = 1, sy = 1, sz = 1) {
 
 export function makeRoadTile() {
   const group = new THREE.Group();
-  const bed = put(group, roundedGeom(2.08, 2.08, 0.18, 0.3), mats.stone, 0, 0, 0);
-  const top = put(group, roundedGeom(1.94, 1.94, 0.09, 0.28), mats.ivory, 0, 0.16, 0);
+  const wet = put(group, roundedGeom(2.36, 2.36, 0.12, 0.34), mats.wet, 0, -0.68, 0);
+  const bed = put(group, roundedGeom(2.24, 2.24, 0.82, 0.3), mats.stone, 0, -0.58, 0);
+  const top = put(group, roundedGeom(1.88, 1.88, 0.14, 0.26), mats.ivory, 0, 0.22, 0);
+  const face = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.72, 1.72),
+    new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }),
+  );
+  face.rotation.x = -Math.PI / 2;
+  face.position.y = 0.5;
+  group.add(face);
+  wet.receiveShadow = true;
   bed.receiveShadow = true;
-  return { group, body: top };
+  return { group, body: face, top, bed };
 }
 
 export function makeLotPad(large = false) {
   const s = large ? 4.2 : 2.16;
   const group = new THREE.Group();
-  const curb = put(group, roundedGeom(s + 0.34, s + 0.34, 0.22, 0.26), mats.stone, 0, 0, 0);
-  const pad = put(group, roundedGeom(s - 0.18, s - 0.18, 0.06, 0.16), mats.slate, 0, 0.08, 0);
-  const rim = put(group, roundedGeom(s + 0.42, s + 0.42, 0.08, 0.24), mats.stone.clone(), 0, 0.18, 0);
-  rim.material = mats.stone.clone();
-  return { group, curb, pad, border: rim, size: s };
+  put(group, roundedGeom(s + 0.72, s + 0.72, 0.12, 0.28), mats.wet, 0, -0.62, 0);
+  const plinth = put(group, roundedGeom(s + 0.58, s + 0.58, 0.78, 0.28), mats.stone, 0, -0.52, 0);
+  const curb = put(group, roundedGeom(s + 0.42, s + 0.42, 0.14, 0.24), mats.stone, 0, 0.16, 0);
+  const pad = put(group, roundedGeom(s - 0.28, s - 0.28, 0.06, 0.12), mats.slate, 0, 0.28, 0);
+  const rim = put(group, roundedGeom(s - 0.08, s - 0.08, 0.04, 0.14), mats.gold, 0, 0.33, 0);
+  rim.visible = false;
+  return { group, curb, pad, border: rim, plinth, rim, size: s };
 }
 
 export function salePlaque(large = false) {
@@ -149,29 +168,32 @@ export function salePlaque(large = false) {
   c.width = 512;
   c.height = 256;
   const g = c.getContext("2d");
-  g.fillStyle = "#2c333c";
+  g.fillStyle = "#5a3b26";
   g.fillRect(0, 0, 512, 256);
-  g.strokeStyle = "#c4b49a";
-  g.lineWidth = 14;
-  g.strokeRect(18, 18, 476, 220);
-  g.fillStyle = "#f4efe4";
+  g.strokeStyle = "#e0b84a";
+  g.lineWidth = 10;
+  g.strokeRect(16, 16, 480, 224);
+  g.strokeStyle = "#8a6230";
+  g.lineWidth = 4;
+  g.strokeRect(28, 28, 456, 200);
+  g.fillStyle = "#fff8ec";
   g.font = "800 92px serif";
   g.textAlign = "center";
   g.textBaseline = "middle";
   g.fillText("待售", 256, 108);
   g.font = "700 42px sans-serif";
-  g.fillStyle = "#e8d7b0";
+  g.fillStyle = "#f0d48a";
   g.fillText("ON SALE", 256, 178);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  const w = large ? 2.35 : 1.22;
-  const h = large ? 1.18 : 0.62;
+  const w = large ? 2.2 : 1.18;
+  const h = large ? 1.1 : 0.6;
   const board = new THREE.Mesh(
     new THREE.PlaneGeometry(w, h),
-    new THREE.MeshBasicMaterial({ map: tex, transparent: false }),
+    new THREE.MeshBasicMaterial({ map: tex }),
   );
   board.rotation.x = -Math.PI / 2;
-  board.position.set(0, 0.2, 0);
+  board.position.set(0, 0.36, 0);
   board.receiveShadow = true;
   return board;
 }
@@ -187,11 +209,11 @@ export function buildProperty(parent, level, accent, owned, large, building) {
     return;
   }
   const file = buildingFile(level, large, building);
-  const height = large ? 3.55 : level >= 3 ? 2.55 : 2.15;
+  const height = (large ? 3.55 : level >= 3 ? 2.55 : 2.15) * 1.7;
   const sprite = spriteFrom(file, height, { centerY: 0.02 });
   if (sprite) {
-    sprite.position.y = 0.18;
-    parent.add(contactShadow(large ? 1.35 : 0.78));
+    sprite.position.y = 0.36;
+    parent.add(contactShadow(large ? 1.7 : 1.05));
     parent.add(sprite);
     parent.userData.buildingSprite = sprite;
   } else {
@@ -206,15 +228,19 @@ export function buildLandmark() {
 
 export function makeLotusPond() {
   const g = new THREE.Group();
-  const sprite = spriteFrom("prop-lotus-pond.png", 6.4, { centerY: 0.12 });
+  put(g, new THREE.CylinderGeometry(3.55, 3.75, 0.42, 32), mats.stone, 0, 0.08, 0);
+  put(g, new THREE.CylinderGeometry(3.15, 3.15, 0.1, 32), mats.wet, 0, 0.28, 0);
+  const sprite = spriteFrom("prop-lotus-pond.png", 6.6, { centerY: 0.12 });
   if (sprite) {
-    sprite.position.y = 0.05;
-    g.add(contactShadow(2.6));
+    sprite.position.y = 0.22;
     g.add(sprite);
     g.userData.sprite = sprite;
-  } else {
-    put(g, new THREE.CylinderGeometry(3.15, 3.35, 0.22, 28), mats.stone, 0, 0.08, 0);
   }
+  const lampL = makeLantern();
+  const lampR = makeLantern();
+  lampL.position.set(-2.7, 0.2, 1.6);
+  lampR.position.set(2.7, 0.2, 1.6);
+  g.add(lampL, lampR);
   return g;
 }
 
@@ -234,7 +260,7 @@ export function makeWillow(scale = 1) {
 export function makeLantern() {
   const g = new THREE.Group();
   put(g, new THREE.CylinderGeometry(0.018, 0.018, 0.42, 6), mats.wood, 0, 0.78, 0);
-  const lamp = put(g, new THREE.SphereGeometry(0.13, 10, 8), pbr(0xff4a3a, { emissive: 0xff3a22, emissiveIntensity: 0.95, roughness: 0.35 }), 0, 0.5, 0);
+  const lamp = put(g, new THREE.SphereGeometry(0.13, 10, 8), pbr(0xff4a3a, { emissive: 0xff3a22, emissiveIntensity: 1.05, roughness: 0.32 }), 0, 0.5, 0);
   lamp.scale.set(1, 1.28, 1);
   put(g, new THREE.CylinderGeometry(0.05, 0.05, 0.04, 8), mats.gold, 0, 0.68, 0);
   return g;
@@ -242,17 +268,31 @@ export function makeLantern() {
 
 export function makeArchBridge() {
   const g = new THREE.Group();
-  put(g, roundedGeom(2.5, 1.15, 0.18, 0.12), mats.stone, 0, 0.18, 0);
-  const arch = put(g, new THREE.TorusGeometry(0.72, 0.11, 8, 16, Math.PI), mats.stone, 0, 0.18, 0);
+  put(g, roundedGeom(2.8, 1.35, 0.28, 0.12), mats.stone, 0, 0.22, 0);
+  const arch = put(g, new THREE.TorusGeometry(0.82, 0.14, 10, 18, Math.PI), mats.stone, 0, 0.18, 0);
   arch.rotation.y = Math.PI / 2;
   arch.rotation.z = Math.PI;
-  put(g, roundedGeom(2.6, 0.1, 0.3, 0.04), mats.stone, 0, 0.44, 0.5);
-  put(g, roundedGeom(2.6, 0.1, 0.3, 0.04), mats.stone, 0, 0.44, -0.5);
+  put(g, roundedGeom(2.9, 0.12, 0.36, 0.04), mats.stone, 0, 0.52, 0.58);
+  put(g, roundedGeom(2.9, 0.12, 0.36, 0.04), mats.stone, 0, 0.52, -0.58);
+  const lampL = makeLantern();
+  const lampR = makeLantern();
+  lampL.position.set(-1.15, 0.42, 0.58);
+  lampR.position.set(1.15, 0.42, 0.58);
+  g.add(lampL, lampR);
+  return g;
+}
+
+export function makePavilionSilhouette() {
+  const g = new THREE.Group();
+  put(g, roundedGeom(1.6, 1.3, 0.7, 0.08), mats.stone, 0, 0.1, 0);
+  put(g, new THREE.ConeGeometry(1.15, 0.55, 4), mats.red, 0, 1.05, 0);
+  g.children[g.children.length - 1].rotation.y = Math.PI / 4;
   return g;
 }
 
 export const brickMaterial = mats.stone;
-export const waterMaterial = pbr(0x3ec8c0, {
+export const waterMaterial = new THREE.MeshStandardMaterial({
+  color: 0xd8fff8,
   map: canvasTex(128, 64, (g) => {
     const grd = g.createLinearGradient(0, 0, 128, 0);
     grd.addColorStop(0, "#1fb8b4");
@@ -261,8 +301,8 @@ export const waterMaterial = pbr(0x3ec8c0, {
     g.fillStyle = grd;
     g.fillRect(0, 0, 128, 64);
   }),
-  roughness: 0.1,
-  metalness: 0.2,
-  emissive: 0x146a72,
-  emissiveIntensity: 0.12,
+  roughness: 0.08,
+  metalness: 0.38,
+  emissive: 0x1a8a88,
+  emissiveIntensity: 0.16,
 });

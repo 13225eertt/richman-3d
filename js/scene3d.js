@@ -3,7 +3,7 @@
 import * as THREE from "three";
 import { GROUPS, SPIRITS, TILES } from "./data.js";
 import { tilePose, wait } from "./util.js";
-import { applyGuofengTextures, buildProperty, makeArchBridge, makeLantern, makeLotPad, makeLotusPond, makeRoadTile, makeWillow, mats, waterMaterial } from "./build3d.js";
+import { applyGuofengTextures, buildProperty, makeArchBridge, makeLantern, makeLotPad, makeLotusPond, makePavilionSilhouette, makeRoadTile, makeWillow, mats, waterMaterial } from "./build3d.js";
 import { LOOK_ART, SPIRIT_HALO, charUrl, contactShadow, loadGuofeng, spriteFrom } from "./guofeng.js";
 
 const SPAN = 2.55;
@@ -159,55 +159,90 @@ const KIND_FACE = {
 };
 
 function tileTexture(tile) {
-  return canvasTex(512, 512, (g) => {
-    g.fillStyle = "#f7f0e2";
-    g.fillRect(0, 0, 512, 512);
-    g.strokeStyle = "rgba(168,132,86,.42)";
-    g.lineWidth = 18;
-    g.strokeRect(18, 18, 476, 476);
+  const tex = canvasTex(512, 512, (g) => {
+    g.clearRect(0, 0, 512, 512);
     g.textAlign = "center";
     g.textBaseline = "middle";
     if (tile.kind === "property") {
       const group = GROUPS[tile.group];
       g.fillStyle = group.color;
-      g.font = "800 42px serif";
-      g.fillText(tile.large ? "大地" : group.name, 256, 108);
+      g.font = "800 48px serif";
+      g.fillText(tile.large ? "大地" : group.name, 256, 120);
       g.fillStyle = "#2c1c10";
-      g.font = "800 72px serif";
+      g.font = "800 78px serif";
       g.fillText(tile.name, 256, 256);
       g.fillStyle = "#8a6a48";
       g.font = "700 36px sans-serif";
       g.fillText(tile.large ? "2×2" : "小地", 256, 372);
-    } else if (tile.kind === "lottery") {
-      g.fillStyle = "#d4a017";
+    } else if (tile.kind === "start") {
+      g.fillStyle = "#c73842";
       g.beginPath();
-      g.ellipse(256, 188, 78, 52, 0, 0, Math.PI * 2);
+      g.moveTo(168, 118);
+      g.lineTo(168, 250);
+      g.lineTo(188, 250);
+      g.lineTo(188, 118);
+      g.fill();
+      g.beginPath();
+      g.moveTo(188, 118);
+      g.lineTo(332, 168);
+      g.lineTo(188, 218);
+      g.fill();
+      g.fillStyle = "#9d2430";
+      g.font = "800 72px serif";
+      g.fillText("起点", 256, 360);
+    } else if (tile.kind === "shop") {
+      g.fillStyle = "#1f8a45";
+      g.fillRect(176, 128, 160, 88);
+      g.fillStyle = "#2e7a4a";
+      g.beginPath();
+      g.moveTo(156, 128);
+      g.lineTo(256, 78);
+      g.lineTo(356, 128);
+      g.fill();
+      g.fillStyle = "#146338";
+      g.font = "800 72px serif";
+      g.fillText("商店", 256, 360);
+    } else if (tile.kind === "lottery") {
+      g.fillStyle = "#8a5a12";
+      roundRect(g, 118, 292, 276, 92, 28);
       g.fill();
       g.fillStyle = "#f0d48a";
-      g.beginPath();
-      g.ellipse(256, 176, 58, 34, 0, 0, Math.PI * 2);
-      g.fill();
-      g.fillStyle = "#8a5a12";
-      g.font = "800 64px serif";
+      g.font = "800 58px sans-serif";
       g.fillText(tile.name === "元宝" ? "$1000" : "元宝", 256, 340);
+      g.fillStyle = "#e0b84a";
+      g.beginPath();
+      g.ellipse(256, 188, 86, 54, 0, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = "#ffe7a0";
+      g.beginPath();
+      g.ellipse(256, 172, 62, 34, 0, 0, Math.PI * 2);
+      g.fill();
     } else if (tile.kind === "fate") {
       g.strokeStyle = "#1d6dcc";
-      g.lineWidth = 22;
+      g.lineWidth = 26;
       g.beginPath();
-      g.arc(256, 196, 78, 0.2, Math.PI * 1.7);
+      g.arc(256, 196, 82, 0.15, Math.PI * 1.75);
       g.stroke();
       g.fillStyle = "#1d6dcc";
-      g.font = "800 64px serif";
+      g.beginPath();
+      g.moveTo(318, 128);
+      g.lineTo(352, 168);
+      g.lineTo(300, 176);
+      g.fill();
+      g.font = "800 72px serif";
       g.fillText("命运", 256, 360);
     } else {
       const face = KIND_FACE[tile.kind] || KIND_FACE.park;
-      g.font = "120px sans-serif";
+      g.font = "128px sans-serif";
       g.fillStyle = face.fg;
       g.fillText(face.icon, 256, 196);
-      g.font = "800 64px serif";
+      g.font = "800 68px serif";
       g.fillText(face.title, 256, 360);
     }
   });
+  tex.flipY = true;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 function faceTexture(lookId) {
@@ -372,40 +407,38 @@ function limb(material, sx, sy, sz) {
   return pivot;
 }
 
-function makeMotorcycle(color) {
+function artVehicle(file, height) {
   const g = new THREE.Group();
-  const body = mat(color, { roughness: 0.35, metalness: 0.25 });
-  const dark = mat(0x1c2026, { roughness: 0.4, metalness: 0.3 });
-  const chrome = mat(0xd8dee6, { metalness: 0.7, roughness: 0.22 });
-  g.add(mesh(geo.cyl, dark, 0.22, 0.08, 0.22, 0, 0.22, 0.42));
-  g.children[g.children.length - 1].rotation.z = Math.PI / 2;
-  g.add(mesh(geo.cyl, dark, 0.22, 0.08, 0.22, 0, 0.22, -0.42));
-  g.children[g.children.length - 1].rotation.z = Math.PI / 2;
-  addBox(g, color, 0.22, 0.16, 0.7, 0, 0.38, 0, { roughness: 0.35, metalness: 0.25 });
-  addBox(g, 0x2a3140, 0.2, 0.08, 0.28, 0, 0.5, -0.08);
-  addBox(g, color, 0.16, 0.22, 0.16, 0, 0.52, 0.28);
-  g.add(mesh(geo.cyl, chrome, 0.03, 0.28, 0.03, 0, 0.62, 0.34));
-  addBox(g, 0xffe08a, 0.08, 0.06, 0.04, 0, 0.58, 0.42, { emissive: 0xffd27a, emissiveIntensity: 0.6 });
-  void body;
-  g.scale.setScalar(1.15);
+  const sprite = spriteFrom(file, height, { centerY: 0.08 });
+  if (sprite) {
+    sprite.position.set(0.42, 0.02, 0.18);
+    g.add(sprite);
+  }
+  g.add(contactShadow(0.46));
+  const puff = new THREE.Mesh(
+    geo.sphere,
+    new THREE.MeshBasicMaterial({ color: 0xf4efe4, transparent: true, opacity: 0.35, depthWrite: false }),
+  );
+  puff.scale.setScalar(0.08);
+  puff.position.set(-0.28, 0.18, -0.22);
+  puff.userData.exhaust = true;
+  g.add(puff);
+  return g;
+}
+
+function makeMotorcycle(color) {
+  const g = artVehicle("card-moto.png", 1.15);
+  if (!g.children.some((c) => c.isSprite)) {
+    addBox(g, color, 0.22, 0.16, 0.7, 0, 0.38, 0, { roughness: 0.35, metalness: 0.25 });
+  }
   return g;
 }
 
 function makeCar(color) {
-  const g = new THREE.Group();
-  addBox(g, color, 0.72, 0.22, 1.25, 0, 0.28, 0, { roughness: 0.32, metalness: 0.28 });
-  addBox(g, color, 0.64, 0.22, 0.62, 0, 0.48, -0.08, { roughness: 0.3, metalness: 0.22 });
-  addBox(g, 0x9fd0e8, 0.58, 0.16, 0.04, 0, 0.5, 0.24, { roughness: 0.12, metalness: 0.35, transparent: true, opacity: 0.75 });
-  addBox(g, 0x9fd0e8, 0.58, 0.16, 0.04, 0, 0.5, -0.38, { roughness: 0.12, metalness: 0.35, transparent: true, opacity: 0.75 });
-  const wheel = mat(0x1a1c20, { roughness: 0.45 });
-  for (const [x, z] of [[-0.34, 0.4], [0.34, 0.4], [-0.34, -0.4], [0.34, -0.4]]) {
-    const w = mesh(geo.cyl, wheel, 0.12, 0.08, 0.12, x, 0.14, z);
-    w.rotation.z = Math.PI / 2;
-    g.add(w);
+  const g = artVehicle("card-car.png", 1.05);
+  if (!g.children.some((c) => c.isSprite)) {
+    addBox(g, color, 0.72, 0.22, 1.25, 0, 0.28, 0, { roughness: 0.32, metalness: 0.28 });
   }
-  addBox(g, 0xfff2b0, 0.1, 0.06, 0.04, -0.22, 0.3, 0.64, { emissive: 0xffe08a, emissiveIntensity: 0.7 });
-  addBox(g, 0xfff2b0, 0.1, 0.06, 0.04, 0.22, 0.3, 0.64, { emissive: 0xffe08a, emissiveIntensity: 0.7 });
-  g.scale.setScalar(1.05);
   return g;
 }
 
@@ -640,11 +673,25 @@ function landmark(kind) {
 
 function makeRoadblock() {
   const g = new THREE.Group();
-  addBox(g, 0xd8d2c8, 0.08, 0.55, 0.08, -0.38, 0.32, 0);
-  addBox(g, 0xd8d2c8, 0.08, 0.55, 0.08, 0.38, 0.32, 0);
-  addBox(g, 0xf2f0ea, 0.95, 0.16, 0.08, 0, 0.48, 0);
-  addBox(g, 0xc44536, 0.28, 0.16, 0.09, -0.28, 0.48, 0);
-  addBox(g, 0xc44536, 0.28, 0.16, 0.09, 0.28, 0.48, 0);
+  addBox(g, 0x8a3a28, 0.1, 0.72, 0.1, -0.42, 0.4, 0);
+  addBox(g, 0x8a3a28, 0.1, 0.72, 0.1, 0.42, 0.4, 0);
+  addBox(g, 0xc44536, 1.05, 0.12, 0.1, 0, 0.58, 0);
+  addBox(g, 0xf0d48a, 1.05, 0.12, 0.1, 0, 0.42, 0);
+  addBox(g, 0xc44536, 1.05, 0.12, 0.1, 0, 0.26, 0);
+  const sign = canvasTex(128, 64, (ctx) => {
+    ctx.fillStyle = "#f6e2b0";
+    ctx.fillRect(0, 0, 128, 64);
+    ctx.fillStyle = "#9d2430";
+    ctx.font = "800 28px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("止行", 64, 40);
+  });
+  const board = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.22), new THREE.MeshBasicMaterial({ map: sign }));
+  board.position.set(0, 0.78, 0.06);
+  g.add(board);
+  const lamp = mesh(geo.sphere, mat(0xff4a3a, { emissive: 0xff3a22, emissiveIntensity: 0.9 }), 0.07, 0.09, 0.07, 0.42, 0.82, 0);
+  g.add(lamp);
+  g.userData.drop = true;
   return g;
 }
 
@@ -781,19 +828,19 @@ export function createCityScene(canvas, hooks = {}) {
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.18;
+  renderer.toneMappingExposure = 1.32;
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x9ad4f4);
-  scene.fog = new THREE.Fog(0xe8f0d8, 58, 120);
+  scene.background = new THREE.Color(0xc5ebfb);
+  scene.fog = new THREE.Fog(0xf6edd8, 78, 150);
   scene.add(makeSky());
 
   const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 180);
   scene.add(camera);
 
-  const hemi = new THREE.HemisphereLight(0xfff4dc, 0x8ec8a0, 1.28);
+  const hemi = new THREE.HemisphereLight(0xd4eeff, 0x628470, 1.72);
   scene.add(hemi);
-  const sun = new THREE.DirectionalLight(0xffe2a8, 2.55);
+  const sun = new THREE.DirectionalLight(0xfff3d6, 3.15);
   sun.position.set(16, 28, 10);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
@@ -821,24 +868,38 @@ export function createCityScene(canvas, hooks = {}) {
   water.position.y = -0.32;
   scene.add(water);
   let pond = makeLotusPond();
+  pond.position.set(0.2, 0, 8.15);
   scene.add(pond);
   const island = mesh(geo.cyl, mats.stone, 7.4, 0.18, 7.4, 0, -0.02, 0);
   scene.add(island);
   const decks = [];
   for (const tile of TILES) {
     const pose = tilePose(tile.index);
-    const deck = mesh(geo.box, mats.stone, 2.12, 0.12, 2.12, pose.x, -0.02, pose.z);
+    const deck = mesh(geo.box, mats.stone, 2.22, 0.7, 2.22, pose.x, -0.28, pose.z);
     scene.add(deck);
     decks.push(deck);
+    const nextPose = tilePose(tile.index === 43 ? 0 : tile.index === 59 ? 44 : tile.index + 1);
+    const mx = (pose.x + nextPose.x) / 2;
+    const mz = (pose.z + nextPose.z) / 2;
+    const span = Math.hypot(nextPose.x - pose.x, nextPose.z - pose.z);
+    const link = mesh(geo.box, mats.stone, 1.55, 0.62, Math.max(1.2, span), mx, -0.3, mz);
+    link.rotation.y = Math.atan2(nextPose.x - pose.x, nextPose.z - pose.z);
+    scene.add(link);
   }
   const willowLayer = new THREE.Group();
   scene.add(willowLayer);
   function plantWillows() {
     while (willowLayer.children.length) willowLayer.remove(willowLayer.children[0]);
-    for (const [x, z, s] of [[-16, 8, 1.15], [-15, -6, 1.05], [-8, -15, 1.1], [8, -15, 1], [16, -6, 1.1], [15, 8, 1.05], [-9, 15, 0.95], [9, 15, 1], [-4, 8.6, 0.8], [4.2, -8.4, 0.85]]) {
+    for (const [x, z, s] of [[-17.2, 9.4, 1.2], [-16.4, -5.2, 1.08], [-9.2, -16.4, 1.12], [8.6, -16.6, 1.05], [17.1, -6.4, 1.12], [16.6, 8.8, 1.08], [-10.4, 16.6, 1], [10.2, 16.4, 1.05], [-6.8, 10.8, 0.92], [6.4, 11.2, 0.9]]) {
       const willow = makeWillow(s);
       willow.position.set(x, 0, z);
       willowLayer.add(willow);
+    }
+    for (const [x, z, s] of [[-18.5, 2, 0.85], [18.8, 1.2, 0.9], [-3.5, -18.2, 0.8], [4.2, 18.4, 0.82]]) {
+      const pav = makePavilionSilhouette();
+      pav.position.set(x, 0, z);
+      pav.scale.setScalar(s);
+      willowLayer.add(pav);
     }
   }
   plantWillows();
@@ -847,7 +908,7 @@ export function createCityScene(canvas, hooks = {}) {
     lamp.position.set(x, 0.2, z);
     scene.add(lamp);
   }
-  for (const [x, z, rot] of [[0, 9.3, 0], [-9.2, 0, Math.PI / 2], [0, -9.3, 0], [9.3, 0, Math.PI / 2]]) {
+  for (const [x, z, rot] of [[0, 10.7, 0], [-9.4, 0.2, Math.PI / 2], [0, -9.5, 0], [9.5, 0.2, Math.PI / 2]]) {
     const bridge = makeArchBridge();
     bridge.position.set(x, 0.02, z);
     bridge.rotation.y = rot;
@@ -863,10 +924,10 @@ export function createCityScene(canvas, hooks = {}) {
     root.position.set(pose.x, 0, pose.z);
     const face = ROAD_FACE[tile.kind] || ROAD_FACE.property;
     const cushion = makeRoadTile();
-    cushion.group.rotation.y = pose.yaw;
     cushion.body.userData.index = tile.index;
     const tileTex = tileTexture(tile);
-    cushion.body.material = new THREE.MeshStandardMaterial({ map: tileTex, roughness: 0.42, metalness: 0.02 });
+    cushion.body.material = new THREE.MeshBasicMaterial({ map: tileTex, transparent: true, depthWrite: false });
+    cushion.body.renderOrder = 2;
     root.add(cushion.group);
     pads.push(cushion.body);
     const decal = cushion.body;
@@ -883,7 +944,7 @@ export function createCityScene(canvas, hooks = {}) {
       lotBorder = lot.border;
       root.add(lot.group);
       root.userData.lotCurb = lot.curb;
-      content.position.set(ox, 0.12, oz);
+      content.position.set(ox, 0.34, oz);
       mark.position.set(ox, 0, oz);
     } else {
       content.position.y = 0.18;
@@ -916,7 +977,7 @@ export function createCityScene(canvas, hooks = {}) {
     dice.push(die);
   }
 
-  const cam = { yaw: 0.82, pitch: 0.78, dist: 18.5, follow: true, tx: 0, ty: 0.55, tz: 0 };
+  const cam = { yaw: 0.72, pitch: 0.74, dist: 17.2, follow: true, tx: 0, ty: 0.55, tz: 0 };
   const pointers = new Map();
   let pinch = null;
   const raycaster = new THREE.Raycaster();
@@ -962,26 +1023,17 @@ export function createCityScene(canvas, hooks = {}) {
 
   function paintLot(slot, ownerHex, owned) {
     if (!slot.lotBase) return;
-    slot.lotBase.material = mats.slate;
-    const curbColor = owned ? ownerHex : 0xffffff;
-    slot.lotBorder.material = new THREE.MeshStandardMaterial({
+    slot.lotBase.material = owned ? mats.moss : mats.slate;
+    const curbMat = new THREE.MeshStandardMaterial({
       map: mats.stone.map,
-      color: curbColor,
-      roughness: 0.38,
-      metalness: owned ? 0.18 : 0.04,
-      emissive: owned ? ownerHex : 0x000000,
-      emissiveIntensity: owned ? 0.55 : 0,
+      color: owned ? ownerHex : 0xfff8ee,
+      roughness: owned ? 0.22 : 0.48,
+      metalness: owned ? 0.28 : 0.04,
+      emissive: owned ? ownerHex : 0x2a2014,
+      emissiveIntensity: owned ? 0.38 : 0.08,
     });
-    if (slot.lotCurb) {
-      slot.lotCurb.material = new THREE.MeshStandardMaterial({
-        map: mats.stone.map,
-        color: owned ? ownerHex : 0xffffff,
-        roughness: 0.55,
-        metalness: owned ? 0.12 : 0.04,
-        emissive: owned ? ownerHex : 0x000000,
-        emissiveIntensity: owned ? 0.32 : 0,
-      });
-    }
+    if (slot.lotCurb) slot.lotCurb.material = curbMat;
+    if (slot.lotBorder) slot.lotBorder.visible = false;
   }
 
   function setPick(indices) {
@@ -990,7 +1042,7 @@ export function createCityScene(canvas, hooks = {}) {
       const on = pick && pick.has(t.pad.userData.index);
       t.pad.material = on
         ? mat(0xb7e0c2, { roughness: 0.35, emissive: 0x1d6b45, emissiveIntensity: 0.28 })
-        : new THREE.MeshStandardMaterial({ map: t.tileTex, roughness: 0.42, metalness: 0.02 });
+        : new THREE.MeshBasicMaterial({ map: t.tileTex, transparent: true });
     }
     if (!pick && lastState) {
       for (const tile of TILES) {
@@ -1239,7 +1291,8 @@ export function createCityScene(canvas, hooks = {}) {
     for (const it of state.items || []) {
       const prop = it.kind === "roadblock" ? makeRoadblock() : makeMine(it.kind === "bomb");
       const p = worldOf(it.tile);
-      prop.position.set(p.x + 0.55, 0.16, p.z + 0.55);
+      prop.position.set(p.x + 0.55, it.kind === "roadblock" ? 1.3 : 0.16, p.z + 0.55);
+      if (it.kind === "roadblock") prop.userData.dropIn = true;
       items.add(prop);
     }
     if (state.monster) {
@@ -1275,8 +1328,15 @@ export function createCityScene(canvas, hooks = {}) {
 
   function burst(index, color) {
     const p = worldOf(index);
-    for (let i = 0; i < 14; i++) {
-      const m = mesh(geo.sphere, mat(color, { emissive: color, emissiveIntensity: 0.6, roughness: 0.4 }), 0.08, 0.08, 0.08, p.x, 0.4, p.z);
+    for (let i = 0; i < 6; i++) {
+      const spark = new THREE.Mesh(
+        geo.sphere,
+        new THREE.MeshBasicMaterial({ color: 0xffe7a0, transparent: true, opacity: 0.38, depthWrite: false }),
+      );
+      spark.scale.setScalar(0.035);
+      spark.position.set(p.x, 0.55, p.z);
+      const m = spark;
+      void color;
       fx.add(m);
       bursts.push({
         m,
@@ -1522,14 +1582,24 @@ export function createCityScene(canvas, hooks = {}) {
     }
     scene.traverse((obj) => {
       if (obj.userData?.blink && obj.material) obj.material.emissiveIntensity = 0.6 + Math.sin(t * 8) * 0.7;
+      if (obj.userData?.dropIn) obj.position.y += (0.16 - obj.position.y) * 0.2;
+      if (obj.userData?.exhaust) {
+        obj.position.y = 0.18 + Math.sin(t * 8) * 0.04;
+        obj.material.opacity = 0.18 + Math.abs(Math.sin(t * 6)) * 0.22;
+      }
     });
     for (let i = bursts.length - 1; i >= 0; i--) {
       const b = bursts[i];
-      b.life -= 0.03;
-      b.m.position.x += b.vx;
-      b.m.position.y += b.vy;
-      b.m.position.z += b.vz;
-      b.vy -= 0.006;
+      b.life -= b.fx ? 0.018 : 0.03;
+      if (b.fx) {
+        if (b.m.userData.spin) b.m.userData.spin.rotation.y += 0.14;
+        if (b.m.userData.drop) b.m.position.y += (0.2 - b.m.position.y) * 0.18;
+      } else {
+        b.m.position.x += b.vx;
+        b.m.position.y += b.vy;
+        b.m.position.z += b.vz;
+        b.vy -= 0.006;
+      }
       if (b.life <= 0) {
         fx.remove(b.m);
         bursts.splice(i, 1);
@@ -1544,6 +1614,7 @@ export function createCityScene(canvas, hooks = {}) {
     waterMaterial.needsUpdate = true;
     scene.remove(pond);
     pond = makeLotusPond();
+    pond.position.set(0.2, 0, 8.15);
     scene.add(pond);
     plantWillows();
     for (const slot of tileRoots) slot.key = "";
@@ -1584,11 +1655,72 @@ export function createCityScene(canvas, hooks = {}) {
     playBanishFx(playerId) {
       const player = lastState?.players?.[playerId];
       if (player) burst(player.pos, 0xfff1b0);
+      this.playCardFx({ id: "banish", playerId });
+    },
+    playCardFx(info) {
+      const player = lastState?.players?.[info.playerId ?? lastState.current];
+      if (!player) return;
+      const p = worldOf(info.tile ?? player.pos);
+      const prop = new THREE.Group();
+      prop.position.set(p.x, 0.2, p.z);
+      if (info.id === "remote") {
+        const die = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.42), new THREE.MeshStandardMaterial({ map: pipTexture(info.face || 6), roughness: 0.28, metalness: 0.2, emissive: 0xc4922a, emissiveIntensity: 0.35 }));
+        die.position.y = 1.6;
+        prop.add(die);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.04, 8, 24), new THREE.MeshBasicMaterial({ color: 0xffe08a }));
+        ring.rotation.x = Math.PI / 2;
+        ring.position.y = 1.2;
+        prop.add(ring);
+        prop.userData.spin = die;
+      } else if (info.id === "turtle") {
+        prop.add(mesh(geo.sphere, mat(0x3d9a4c, { roughness: 0.45 }), 0.38, 0.22, 0.32, 0, 0.28, 0));
+        prop.add(mesh(geo.sphere, mat(0x6fbf62, { roughness: 0.4 }), 0.16, 0.12, 0.16, 0.28, 0.28, 0.1));
+      } else if (info.id === "reverse") {
+        addBox(prop, 0x8a3a28, 0.08, 0.9, 0.08, 0, 0.5, 0);
+        addBox(prop, 0xf0d48a, 0.55, 0.28, 0.06, 0.22, 0.82, 0);
+      } else if (info.id === "buy") {
+        addBox(prop, 0xe0b84a, 0.55, 0.04, 0.38, 0, 0.7, 0, { metalness: 0.4, roughness: 0.3 });
+        prop.userData.drop = true;
+      } else if (info.id === "bomb" || info.id === "mine") {
+        prop.add(makeMine(info.id === "bomb"));
+      } else if (info.id === "block") {
+        const block = makeRoadblock();
+        block.position.y = 1.4;
+        prop.add(block);
+        prop.userData.drop = true;
+      } else if (info.id === "banish") {
+        const beam = mesh(geo.cyl, mat(0xffe08a, { emissive: 0xffd76a, emissiveIntensity: 0.8, transparent: true, opacity: 0.55 }), 0.12, 2.2, 0.12, 0, 1.4, 0);
+        prop.add(beam);
+        const charm = spriteFrom("spirit-caishen.png", 0.9, { centerY: 0.1 });
+        if (charm) {
+          charm.position.y = 1.8;
+          prop.add(charm);
+        }
+      } else if (info.id === "moto" || info.id === "car") {
+        prop.add(info.id === "moto" ? makeMotorcycle(0xc42828) : makeCar(0xc42828));
+      } else if (info.id === "free") {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.05, 8, 24), new THREE.MeshBasicMaterial({ color: 0x7ec8ff }));
+        ring.rotation.x = Math.PI / 2;
+        ring.position.y = 0.2;
+        prop.add(ring);
+      } else if (info.id === "equal" || info.id === "audit") {
+        addBox(prop, 0xe0b84a, 0.5, 0.08, 0.32, 0, 0.9, 0, { metalness: 0.35 });
+      } else if (info.id === "wreck") {
+        addBox(prop, 0x8a5a32, 0.12, 0.7, 0.12, 0, 0.5, 0);
+        addBox(prop, 0xc0c4c8, 0.42, 0.16, 0.16, 0.12, 0.82, 0, { metalness: 0.4 });
+      } else if (info.id === "monster") {
+        prop.add(makeMonster());
+      } else {
+        addBox(prop, 0xe0b84a, 0.36, 0.08, 0.24, 0, 0.8, 0);
+      }
+      fx.add(prop);
+      bursts.push({ m: prop, vx: 0, vy: 0, vz: 0, life: 1.6, fx: true });
+      burst(info.tile ?? player.pos, 0xffe7a0);
     },
     recenter(index) {
-      cam.dist = 18.5;
-      cam.pitch = 0.78;
-      cam.yaw = 0.82;
+      cam.dist = 17.2;
+      cam.pitch = 0.74;
+      cam.yaw = 0.72;
       focus(index ?? 0, true);
     },
     overview() {
