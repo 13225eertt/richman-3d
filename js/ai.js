@@ -1,7 +1,6 @@
 /** Heuristic opponents. Decisions are deterministic so a saved game stays stable. */
 
-import { BOARD_LEN, CARDS, GROUPS, TILES, VEHICLES } from "./data.js";
-import { mod } from "./util.js";
+import { BOARD_LEN, CARDS, GROUPS, LARGE_BUILDINGS, TILES, VEHICLES, landCost, maxLevelOf, neighborsOf, upgradeCost } from "./data.js";
 import {
   allowedDice,
   canPlayCards,
@@ -24,6 +23,24 @@ import {
   totalAssets,
   useCard,
 } from "./engine.js";
+
+function walkDefault(pos, from, dir, steps) {
+  let p = pos;
+  let f = from;
+  for (let i = 0; i < steps; i++) {
+    const nbs = neighborsOf(p);
+    let next;
+    if (dir < 0 && f != null && nbs.includes(f)) next = f;
+    else {
+      const forward = nbs.filter((n) => n !== f);
+      const opts = forward.length ? forward : nbs;
+      next = opts.find((n) => (p < 44 ? n < 44 : n >= 44)) ?? opts[0] ?? p;
+    }
+    f = p;
+    p = next;
+  }
+  return p;
+}
 
 function reserveOf(persona) {
   if (persona === "aggressive") return 1200;
@@ -69,12 +86,16 @@ function scoreStop(state, player, index) {
   if (tile.kind === "property") {
     const prop = state.props[index];
     if (prop.owner == null) {
-      return wantBuy(state, player, index, GROUPS[tile.group].land) ? 16 + GROUPS[tile.group].land / 350 : -4;
+      return wantBuy(state, player, index, landCost(tile)) ? 16 + landCost(tile) / 350 : -4;
     }
     if (prop.owner === player.id) {
       if (prop.mortgaged) return 4;
-      if (prop.level < 3) return 14 + prop.level * 6;
+      if (prop.level < maxLevelOf(tile)) return 14 + prop.level * 6;
       return 6;
+    }
+    if (tile.large) {
+      if (prop.building === "hotel") return -18;
+      return 4;
     }
     if (prop.mortgaged) return 5;
     return -tollOf(state, index) / 90;
@@ -119,10 +140,14 @@ function bestRemote(state, player) {
 
 function pathLoss(state, player, sign) {
   let pos = player.pos;
+  let from = player.from;
   let loss = 0;
   let hits = 0;
+  const dir = player.dir * sign;
   for (let i = 0; i < 7; i++) {
-    pos = mod(pos + player.dir * sign, BOARD_LEN);
+    const next = walkDefault(pos, from, dir, 1);
+    from = pos;
+    pos = next;
     const prop = state.props[pos];
     if (prop && prop.owner != null && prop.owner !== player.id && !prop.mortgaged) {
       loss += tollOf(state, pos);
@@ -159,9 +184,12 @@ function placeAhead(state, player, cardId, minStep, maxStep) {
   if (!foe) return null;
   for (let step = minStep; step <= maxStep; step++) {
     let pos = foe.pos;
+    let from = foe.from;
     let blocked = false;
     for (let i = 0; i < step; i++) {
-      pos = mod(pos + foe.dir, BOARD_LEN);
+      const next = walkDefault(pos, from, foe.dir, 1);
+      from = pos;
+      pos = next;
       if (state.items.some((it) => it.tile === pos && it.kind === "roadblock")) {
         blocked = true;
         break;
@@ -203,7 +231,7 @@ function bestLot(state, player) {
     if (tile.kind !== "property" || !prop || prop.mortgaged) continue;
     if (prop.owner === player.id) continue;
     if (prop.owner != null && prop.level > 0) continue;
-    const raw = prop.owner == null ? GROUPS[tile.group].land : Math.floor(GROUPS[tile.group].land * 1.5);
+    const raw = prop.owner == null ? landCost(tile) : Math.floor(landCost(tile) * 1.5);
     const price = landPrice(player, raw);
     if (!wantBuy(state, player, i, price)) continue;
     const set = setProgress(state, i, player.id);
@@ -370,7 +398,12 @@ export function decide(state) {
       if (funds(player) >= pnd.bail + Math.min(4000, reserveOf(player.persona))) return { act: "bail" };
       return { act: "serve" };
     case "buy":
-      return { act: wantBuy(state, player, pnd.tile, pnd.price) ? "yes" : "no" };
+    case "buyLarge":
+      return { act: wantBuy(state, player, pnd.tile, pnd.price) ? "yes" : "no", building: pickLarge(state, player) };
+    case "chooseLarge":
+      return { act: "build", building: pickLarge(state, player) };
+    case "fork":
+      return { act: "fork", next: pickFork(state, pnd) };
     case "upgrade":
       return { act: wantUpgrade(state, player, pnd.tile, pnd.cost, pnd.level) ? "yes" : "no" };
     case "redeem": {
@@ -468,6 +501,29 @@ export function aiFullTurn(state) {
   if (state.beganTurn && !state.over) endTurn(state);
 }
 
+function pickLarge(state, player) {
+  const ownedLabs = state.props.filter((p) => p && p.owner === player.id && p.building === "lab").length;
+  if (player.persona === "careful") return "park";
+  if (player.persona === "aggressive") return ownedLabs ? "hotel" : "lab";
+  if (player.persona === "gambler") return "oil";
+  return ownedLabs ? "oil" : "lab";
+}
+
+function pickFork(state, pnd) {
+  const player = current(state);
+  let best = pnd.options[0];
+  let bestScore = -Infinity;
+  for (const next of pnd.options) {
+    const dest = previewPosition(state, player, pnd.remain, next);
+    const s = scoreStop(state, player, dest);
+    if (s > bestScore) {
+      bestScore = s;
+      best = next;
+    }
+  }
+  return best;
+}
+
 export function chooseDice(state) {
   const player = current(state);
   const max = allowedDice(player);
@@ -500,9 +556,9 @@ export function aiDevelop(state) {
   for (let i = 0; i < TILES.length; i++) {
     const prop = state.props[i];
     if (!prop || prop.owner !== player.id || prop.mortgaged || prop.level >= 3) continue;
-    const cost = landPrice(player, GROUPS[TILES[i].group].up[prop.level]);
+    const cost = landPrice(player, upgradeCost(TILES[i], prop.level));
     if (!wantUpgrade(state, player, i, cost, prop.level)) continue;
-    const score = computeToll(state, i, prop.level + 1, player.id);
+    const score = TILES[i].large ? 800 + prop.level * 200 : computeToll(state, i, prop.level + 1, player.id);
     if (!best || score > best.score) best = { i, score };
   }
   if (best) upgradeOwned(state, best.i);

@@ -309,6 +309,22 @@ export function play(name) {
       tone(880, 0.08, "sine", 0.07, sfxGain, 440);
       chord([523, 659, 784], 0.22, "triangle", 0.08);
       break;
+    case "gong":
+      tone(180, 0.4, "sine", 0.12);
+      tone(90, 0.5, "triangle", 0.08);
+      noise(0.2, 0.08, 200);
+      break;
+    case "bell":
+      tone(880, 0.18, "sine", 0.08);
+      tone(1320, 0.22, "triangle", 0.06);
+      break;
+    case "upgrade":
+      chord([523.25, 659.25, 783.99, 1046.5], 0.36, "triangle", 0.12);
+      noise(0.1, 0.05, 700);
+      break;
+    case "research":
+      chord([659.25, 880, 1174], 0.28, "sine", 0.09);
+      break;
     case "win":
       chord([523.25, 659.25, 783.99], 0.22, "triangle", 0.1);
       setTimeout(() => chord([659.25, 783.99, 1046.5], 0.4, "triangle", 0.12), 180);

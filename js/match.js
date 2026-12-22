@@ -96,9 +96,12 @@ export function createRoomLoop(room, api) {
         const move = state.lastMove;
         state.lastMove = null;
         await push({ move, dice: state.diceFaces });
-        await pause(280 + (move.path?.length || 1) * 150);
+        await pause(420 + (move.path?.length || 1) * 450);
       }
-      if (state.needLanding && !state.pending) settleLanding(state);
+      if (state.needLanding && !state.pending) {
+        await pause(350);
+        settleLanding(state);
+      }
       if (!state.pending) break;
       const who = actorIndex(state);
       let decision;
@@ -154,7 +157,7 @@ export function createRoomLoop(room, api) {
               const move = rollAndMove(state, state.forcedRoll);
               state.lastMove = null;
               await push({ dice: state.diceFaces, move });
-              await pause(500 + (move.path?.length || 1) * 150);
+              await pause(1800 + (move.path?.length || 1) * 450);
             }
           } else {
             await push(null);
@@ -171,7 +174,7 @@ export function createRoomLoop(room, api) {
                   const move = rollAndMove(state, state.forcedRoll);
                   state.lastMove = null;
                   await push({ dice: state.diceFaces, move });
-                  await pause(400);
+                  await pause(1800 + (move.path?.length || 1) * 450);
                 }
                 break;
               }

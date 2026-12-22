@@ -4,6 +4,7 @@ import { CHARACTERS, CARDS, TILES } from "./data.js";
 import { cutoutFile } from "./chroma.js";
 import { aiDevelop, chooseDice, decide, pickCard } from "./ai.js";
 import * as audio from "./audio.js";
+import { bindVoiceBubble, speak, speakSpirit, unlockVoice } from "./voice.js";
 import {
   applyDecision,
   canEnd,
@@ -151,7 +152,7 @@ function loadGame() {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return null;
     const data = JSON.parse(raw);
-    if (!data || data.v !== 1 || !Array.isArray(data.players)) return null;
+    if (!data || data.v !== 2 || !Array.isArray(data.players)) return null;
     data.ending = false;
     data.toast = "";
     data.lastMove = null;
@@ -237,11 +238,53 @@ function decisionIsHuman() {
   if (pnd.type === "raise") return !!state.players[pnd.playerId]?.human;
   return !!current(state).human;
 }
+let lastCueKey = "";
+function playCues() {
+  if (!state) return;
+  const cue = state.voiceCue;
+  const spirit = state.spiritFx;
+  const cut = state.cutin;
+  const up = state.upgradeFx;
+  const key = JSON.stringify({ cue, spirit: spirit?.at, cut: cut?.at, up: up?.at });
+  if (key === lastCueKey) return;
+  lastCueKey = key;
+  if (spirit?.line) {
+    ui.showSpiritBanner(spirit.line);
+    speakSpirit(spirit.line);
+    ensureScene().playSpiritFx?.(spirit);
+  }
+  if (spirit?.banish) {
+    audio.play("banish");
+    ensureScene().playBanishFx?.(spirit.playerId);
+  }
+  if (cut) {
+    const title = cut.kind === "jail" ? "官府大牢" : cut.kind === "hotel" ? "大型旅馆" : "回春医馆";
+    const text = cut.kind === "jail" ? "铁栏落下，先在牢里歇着。" : cut.kind === "hotel" ? "对手的旅馆留你休息。" : "药香升起，先去医馆歇一歇。";
+    ui.showCutin(cut.kind, title, text);
+    audio.play(cut.kind === "jail" ? "gong" : "bell");
+    const who = state.players[cut.playerId];
+    if (who) speak(who, cut.kind === "jail" ? "jail" : "hospital");
+  }
+  if (up) {
+    audio.play("upgrade");
+    ensureScene().playUpgradeFx?.(up);
+    const who = state.players[state.current];
+    if (who) speak(who, "upgrade", { level: up.level, large: TILES[up.tile]?.large });
+    ui.toast(`Lv.${up.level} 升级成功! ${up.name || ""}`);
+  }
+  if (cue && !cut && !up && !spirit?.line) {
+    const who = state.players[cue.playerId];
+    if (who) speak(who, cue.kind, cue);
+  }
+  state.voiceCue = null;
+}
+
 function paint() {
   if (!state) return;
   ensureScene().sync(state);
   ui.render(state, session);
   sfxForPending(state);
+  playCues();
 }
 function resolveAmounts(decision) {
   if (!state?.pending) return;
@@ -271,6 +314,8 @@ async function drain(gen) {
       paint();
     }
     if (state.needLanding && !state.pending) {
+      await wait(session.fast ? 40 : 350);
+      if (!alive(gen)) return;
       settleLanding(state);
       paint();
     }
@@ -530,6 +575,7 @@ function onNet(msg) {
       if (msg.anim?.dice) await scene.animateDice(msg.anim.dice, session.fast);
       if (msg.anim?.monster) await scene.animateMonster(msg.anim.monster, session.fast);
       if (msg.anim?.move) await scene.animateMove(msg.anim.move, session.fast);
+      if (msg.anim?.move) await wait(session.fast ? 40 : 350);
       paint();
     }).catch((err) => ui.toast(err.message || "同步失败"));
   }
@@ -707,6 +753,18 @@ function handleDrawer(data) {
     ui.openDrawer(ui.menuHTML(session.sound));
     return;
   }
+  if (data.d === "speed") {
+    session.fast = !session.fast;
+    savePrefs();
+    paint();
+    ui.closeDrawer();
+    return;
+  }
+  if (data.d === "auto") {
+    $("btn-auto").click();
+    ui.closeDrawer();
+    return;
+  }
   if (data.d === "rules") { ui.openDrawer(ui.rulesHTML()); return; }
   if (data.d === "save") {
     if (!session.online) saveGame();
@@ -803,6 +861,7 @@ function bind() {
   });
   $("btn-audio").onclick = () => {
     audio.unlock();
+    unlockVoice();
     toggleSound();
     audio.play("ui");
   };
@@ -850,6 +909,8 @@ ui.bindUI({
 });
 
 audio.bindUnlock();
+bindVoiceBubble((player, text) => ui.showBubble(text));
+document.addEventListener("pointerdown", () => unlockVoice(), { passive: true });
 loadPrefs();
 paintChars();
 rivalsText();
