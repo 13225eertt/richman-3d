@@ -52,7 +52,7 @@ export const GROUPS = [
 
 export const LARGE_BUILDINGS = {
   mall: { id: "mall", name: "商业中心", emoji: "🏬", desc: "对手踩中要转动倍数轮盘，按等级支付高额租金。", rent: [600, 900, 1300, 1800, 2400] },
-  lab: { id: "lab", name: "研究所", emoji: "🔬", desc: "选择已解锁卡片进行研究，完成后自动送到手上。多名研究所只生效最高级。", interval: [6, 6, 6, 14, 15] },
+  lab: { id: "lab", name: "研究所", emoji: "🔬", desc: "选择已解锁卡片进行研究，完成后自动送到手上。多座研究所只生效最高级。", interval: [6, 6, 6, 14, 15] },
   oil: { id: "oil", name: "石油公司", emoji: "🛢️", desc: "对手付钱时加收能源附加费；地主踩中可领取油田分红。", surcharge: [0.08, 0.12, 0.16, 0.2, 0.25], payout: [800, 1200, 1700, 2300, 3000] },
   hotel: { id: "hotel", name: "大饭店", emoji: "🏨", desc: "对手踩中要付住宿费，并留下休息跳过回合。", fee: [300, 450, 650, 900, 1200], skip: [1, 1, 2, 2, 3] },
   temple: { id: "temple", name: "土地庙", emoji: "🛕", desc: "提升地主名下全部小地过路费，等级越高加得越多。路过可驱散恶神。", boost: [0.12, 0.2, 0.28, 0.36, 0.45] },

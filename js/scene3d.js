@@ -176,43 +176,51 @@ const KIND_FACE = {
   stock: { fg: "#c47a28", icon: "券", title: "证券" },
 };
 
+function tileFaceMaterial(tex) {
+  return new THREE.MeshBasicMaterial({
+    map: tex,
+    color: 0xffffff,
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
+  });
+}
+
+function paintMark(g, text, x, y, size, fill) {
+  g.font = `800 ${size}px "Noto Sans SC", sans-serif`;
+  g.lineWidth = Math.max(10, size * 0.16);
+  g.strokeStyle = "rgba(255,255,255,0.96)";
+  g.strokeText(text, x, y);
+  g.fillStyle = fill;
+  g.fillText(text, x, y);
+}
+
 function tileTexture(tile) {
   const tex = canvasTex(512, 512, (g) => {
     g.clearRect(0, 0, 512, 512);
     g.textAlign = "center";
     g.textBaseline = "middle";
     g.lineJoin = "round";
-    const ink = "#2a1840";
-    if (tile.kind === "property") {
-      g.fillStyle = ink;
-      g.font = "800 78px sans-serif";
-      g.fillText(tile.name, 256, 256);
-    } else if (tile.kind === "start") {
-      g.fillStyle = "#7a1830";
-      g.font = "800 96px sans-serif";
-      g.fillText("起点", 256, 256);
-    } else if (tile.kind === "shop") {
-      g.fillStyle = "#146338";
-      g.font = "800 88px sans-serif";
-      g.fillText("商店", 256, 256);
-    } else if (tile.kind === "lottery" || tile.kind === "bank") {
-      g.fillStyle = "#6a3a08";
-      g.font = "800 92px sans-serif";
-      g.fillText(tile.kind === "bank" ? "钱庄" : tile.name, 256, 256);
-    } else if (tile.kind === "fate" || tile.kind === "news") {
-      g.fillStyle = "#4a2878";
-      g.font = "800 88px sans-serif";
-      g.fillText(tile.kind === "fate" ? "命运" : "机会", 256, 256);
-    } else if (tile.kind === "hospital" || tile.kind === "jail") {
-      g.fillStyle = "#6a3a08";
-      g.font = "800 88px sans-serif";
-      g.fillText(tile.kind === "hospital" ? "医馆" : "大牢", 256, 256);
-    } else {
-      const face = KIND_FACE[tile.kind] || KIND_FACE.park;
-      g.fillStyle = ink;
-      g.font = "800 80px sans-serif";
-      g.fillText(face.title, 256, 256);
-    }
+    const ink = "#241433";
+    const marks = {
+      start: { icon: "GO", label: "起点 GO", color: "#8a1830" },
+      bank: { icon: "$", label: "银行", color: "#6a3a08" },
+      lottery: { icon: "$", label: "彩票", color: "#6a3a08" },
+      shop: { icon: "商店", label: "商店", color: "#146338" },
+      fate: { icon: "♡", label: "命运", color: "#8a2458" },
+      news: { icon: "☆", label: "机会", color: "#4a2878" },
+      hospital: { icon: "+", label: "医院", color: "#b42332" },
+      jail: { icon: "STOP", label: "大牢", color: "#2c3340" },
+      park: { icon: "柳", label: tile.name, color: "#1f6a38" },
+      tax: { icon: "税", label: "税务", color: "#6a3a08" },
+      stock: { icon: "券", label: "证券", color: "#6a3a08" },
+      property: { icon: tile.large ? "◆" : "●", label: tile.name, color: ink },
+    };
+    const mark = marks[tile.kind] || { icon: "?", label: tile.name, color: ink };
+    paintMark(g, mark.icon, 256, 188, mark.icon.length > 2 ? 92 : 128, mark.color);
+    paintMark(g, mark.label, 256, 348, mark.label.length > 3 ? 58 : 68, mark.color);
   });
   tex.flipY = true;
   tex.needsUpdate = true;
@@ -932,7 +940,7 @@ export function createCityScene(canvas, hooks = {}) {
     void ROAD_COLORS;
     cushion.body.userData.index = tile.index;
     const tileTex = tileTexture(tile);
-    cushion.body.material = new THREE.MeshBasicMaterial({ map: tileTex, color: 0xffffff, transparent: true, depthWrite: false });
+    cushion.body.material = tileFaceMaterial(tileTex);
     cushion.body.renderOrder = 2;
     root.add(cushion.group);
     pads.push(cushion.body);
@@ -953,20 +961,21 @@ export function createCityScene(canvas, hooks = {}) {
       root.add(lot.group);
       root.userData.lotCurb = lot.curb;
       root.userData.lotWalls = lot.walls || [];
-      content.position.set(ox, 0.46, oz);
-      mark.position.set(ox, 0.28, oz);
+      root.userData.lotSkirt = lot.skirt || null;
+      content.position.set(ox, 0.34, oz);
+      mark.position.set(ox, 0.22, oz);
     } else {
       content.position.y = 0.22;
     }
     const glow = new THREE.Mesh(
-      new THREE.CircleGeometry(1.05, 24),
+      new THREE.CircleGeometry(0.78, 24),
       new THREE.MeshBasicMaterial({ color: 0xf5a623, transparent: true, opacity: 0.0, depthWrite: false }),
     );
     glow.rotation.x = -Math.PI / 2;
-    glow.position.y = 0.6;
+    glow.position.y = 0.62;
     glow.visible = false;
     const pickRing = new THREE.Mesh(
-      new THREE.TorusGeometry(0.98, 0.11, 10, 28),
+      new THREE.TorusGeometry(0.78, 0.08, 10, 28),
       new THREE.MeshBasicMaterial({ color: 0x3dff9a, transparent: true, opacity: 0, depthWrite: false }),
     );
     pickRing.rotation.x = Math.PI / 2;
@@ -986,6 +995,8 @@ export function createCityScene(canvas, hooks = {}) {
       lotRim,
       lotCurb: root.userData.lotCurb || null,
       lotWalls: root.userData.lotWalls || [],
+      lotSkirt: root.userData.lotSkirt || null,
+      lotPadY: lotBase ? lotBase.position.y : 0,
       glow,
       pickRing,
       decal,
@@ -1232,7 +1243,7 @@ export function createCityScene(canvas, hooks = {}) {
         polygonOffsetFactor: -2,
         polygonOffsetUnits: -2,
       });
-      slot.lotBase.position.y = 0.42;
+      slot.lotBase.position.y = slot.lotPadY || slot.lotBase.position.y;
       const curbMat = new THREE.MeshStandardMaterial({
         color: ownerHex,
         emissive: ownerHex,
@@ -1242,6 +1253,7 @@ export function createCityScene(canvas, hooks = {}) {
       });
       if (slot.lotCurb) slot.lotCurb.material = curbMat;
       for (const wall of slot.lotWalls || []) wall.material = curbMat;
+      if (slot.lotSkirt) slot.lotSkirt.material = curbMat;
       if (slot.lotRim) {
         slot.lotRim.visible = true;
         slot.lotRim.material = new THREE.MeshStandardMaterial({
@@ -1257,21 +1269,28 @@ export function createCityScene(canvas, hooks = {}) {
       }
     } else {
       slot.lotBase.material = new THREE.MeshStandardMaterial({
-        color: 0x9e9890,
+        color: 0x9e958b,
         roughness: 0.5,
         metalness: 0.04,
         polygonOffset: true,
         polygonOffsetFactor: -2,
         polygonOffsetUnits: -2,
       });
-      slot.lotBase.position.y = 0.42;
+      slot.lotBase.position.y = slot.lotPadY || slot.lotBase.position.y;
       const curbMat = new THREE.MeshStandardMaterial({
-        color: 0xf7f4ff,
-        roughness: 0.24,
+        color: 0xf7f8fc,
+        roughness: 0.22,
         metalness: 0.04,
       });
       if (slot.lotCurb) slot.lotCurb.material = curbMat;
       for (const wall of slot.lotWalls || []) wall.material = curbMat;
+      if (slot.lotSkirt) {
+        slot.lotSkirt.material = new THREE.MeshStandardMaterial({
+          color: 0xd5d8e2,
+          roughness: 0.38,
+          metalness: 0.04,
+        });
+      }
       if (slot.lotRim) slot.lotRim.visible = false;
     }
   }
@@ -1302,7 +1321,7 @@ export function createCityScene(canvas, hooks = {}) {
     pick = indices ? new Set(indices) : null;
     for (const t of tileRoots) {
       const on = pick && pick.has(t.pad.userData.index);
-      t.pad.material = new THREE.MeshBasicMaterial({ map: t.tileTex, color: 0xffffff, transparent: true, depthWrite: false });
+      t.pad.material = tileFaceMaterial(t.tileTex);
       if (t.pickRing) {
         t.pickRing.visible = !!on;
         t.pickRing.material.opacity = on ? 0.95 : 0;

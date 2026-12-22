@@ -18,6 +18,7 @@ import {
   tileLabel,
   upgradeCost,
   vehicleOf,
+  researchTurnsFor,
 } from "./data.js";
 import { CARD_ART, avatarUrl, cardArtUrl } from "./guofeng.js";
 import {
@@ -621,7 +622,9 @@ function modalHTML(state) {
   if (pnd.type === "researchPick") {
     const opts = (pnd.options || []).map((id) => {
       const spec = CARDS[id];
-      return `<button type="button" class="choice" data-act="research" data-card="${id}"><b>${spec.emoji} ${esc(spec.name)}</b><small>${esc(spec.desc)}</small></button>`;
+      const unlockLevel = { worker: 1, repay: 2, remote: 3, teleport: 4, nuke: 5 }[id] || 1;
+      const turns = researchTurnsFor(unlockLevel);
+      return `<button type="button" class="choice" data-act="research" data-card="${id}"><b>${spec.emoji} ${esc(spec.name)} · ${turns}回合</b><small>${esc(spec.desc)}</small></button>`;
     }).join("");
     return sheet("研究所选题", `<p>研究所 ${pnd.level} 级，请选择要研究的卡片。完成后会自动送到手上。</p>${opts}`, "");
   }
