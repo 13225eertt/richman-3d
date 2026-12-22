@@ -2,6 +2,11 @@
 
 export const SALARY = 1600;
 export const START_CASH = 18000;
+export const START_CASH_OPTIONS = [18000, 30000, 50000, 100000];
+export function normalizeStartingCash(value) {
+  const n = Number(value);
+  return START_CASH_OPTIONS.includes(n) ? n : START_CASH;
+}
 export const START_POINTS = 24;
 export const HAND_LIMIT = 8;
 export const MAX_CARDS_PER_TURN = 3;

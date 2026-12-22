@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
-import { CHARACTERS } from "./js/data.js";
+import { CHARACTERS, START_CASH, normalizeStartingCash } from "./js/data.js";
 import { createRoomLoop, makeGame } from "./js/match.js";
 import { JOIN_ERRORS, normalizeRoomCode } from "./js/net-util.js";
 
@@ -86,6 +86,9 @@ function lobbyView(room) {
     phase: room.phase,
     host: room.host,
     settings: room.settings,
+    maxPlayers: room.settings.seats,
+    dayLimit: room.settings.days,
+    startingCash: room.settings.startingCash || START_CASH,
     roomBgm: publicBgm(room),
     seats: room.seats.map((s, i) => ({
       index: i,
@@ -541,7 +544,7 @@ function handle(ws, msg) {
       code,
       host: null,
       phase: "lobby",
-      settings: { seats: 4, days: 20, dice: 2 },
+      settings: { seats: 4, days: 20, dice: 2, startingCash: normalizeStartingCash(msg.startingCash) },
       seats: [],
       state: null,
       fast,
@@ -682,11 +685,22 @@ function handle(ws, msg) {
     broadcastLobby(room);
     return;
   }
-  if (msg.type === "settings" && room.phase === "lobby" && seat.token === room.host) {
-    const seats = Math.max(2, Math.min(4, Number(msg.seats) || 4));
+  if ((msg.type === "settings" || msg.type === "set_room_settings" || msg.type === "update_room_settings") && room.phase === "lobby") {
+    if (seat.token !== room.host) {
+      send(ws, { type: "error", code: "NOT_HOST", message: "仅房主可调" });
+      return;
+    }
+    const humans = room.seats.filter((s) => !s.bot).length;
+    let seats = Math.max(2, Math.min(4, Number(msg.seats ?? msg.maxPlayers) || room.settings.seats));
+    if (seats < humans) {
+      seats = humans;
+      send(ws, { type: "notice", message: `人数不能少于当前玩家（${humans}人）` });
+    }
     room.settings.seats = seats;
-    room.settings.days = [0, 10, 20, 40].includes(Number(msg.days)) ? Number(msg.days) : room.settings.days;
+    const days = Number(msg.days ?? msg.dayLimit);
+    room.settings.days = [0, 10, 20, 40].includes(days) ? days : room.settings.days;
     room.settings.dice = Number(msg.dice) === 1 ? 1 : 2;
+    if (msg.startingCash != null) room.settings.startingCash = normalizeStartingCash(msg.startingCash);
     while (room.seats.length > seats) {
       const last = room.seats[room.seats.length - 1];
       if (!last.bot) break;

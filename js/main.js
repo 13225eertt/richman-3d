@@ -1,6 +1,6 @@
 /** Solo loop, online rooms, and 3D board wiring. */
 
-import { CHARACTERS, CARDS, TILES } from "./data.js";
+import { CHARACTERS, CARDS, TILES, START_CASH, normalizeStartingCash } from "./data.js";
 import { cutoutFile } from "./chroma.js";
 import { aiDevelop, chooseDice, decide, pickCard } from "./ai.js";
 import * as audio from "./audio.js";
@@ -33,7 +33,7 @@ const SAVE_KEY = "dushi-dafuweng-v1";
 const PREF_KEY = "dushi-dafuweng-prefs";
 const NET_KEY = "dushi-dafuweng-net";
 
-const setup = { human: 0, opponents: 2, days: 20, dice: 1, useCustom: false, customSprite: "" };
+const setup = { human: 0, opponents: 2, days: 20, dice: 1, startingCash: START_CASH, useCustom: false, customSprite: "" };
 const session = { autoplay: false, fast: false, sound: true, online: false, you: 0 };
 let lastSfxKey = "";
 let lastTurnKey = "";
@@ -654,7 +654,8 @@ function startNew() {
     maxDays: setup.days > 0 ? setup.days : null,
     diceCount: 1,
     seed: (Date.now() ^ Math.floor(Math.random() * 1e9)) | 0 || 1,
-    setup: { human: setup.human, opponents: setup.opponents, days: setup.days, dice: setup.dice },
+    startingCash: setup.startingCash,
+    setup: { human: setup.human, opponents: setup.opponents, days: setup.days, dice: setup.dice, startingCash: setup.startingCash },
   }));
 }
 function resume() {
@@ -665,6 +666,7 @@ function resume() {
     setup.opponents = data.setup.opponents ?? setup.opponents;
     setup.days = data.setup.days ?? setup.days;
     setup.dice = data.setup.dice ?? setup.dice;
+    setup.startingCash = normalizeStartingCash(data.setup.startingCash ?? setup.startingCash);
   }
   bootSolo(data);
 }
@@ -854,12 +856,35 @@ function renderLobby() {
   $("lobby-chars").querySelectorAll("[data-look]").forEach((btn) => {
     btn.onclick = () => send({ type: "look", look: btn.dataset.look });
   });
-  const host = me?.host;
-  $("host-settings").hidden = !host;
+  const host = !!me?.host;
+  paintLobbySettings(host);
   $("btn-lobby-start").hidden = !host;
   $("btn-ready").textContent = me?.ready ? "取消准备" : "准备";
   $("btn-ready").hidden = !!host;
   if (host) $("btn-ready").hidden = true;
+}
+function paintLobbySettings(host) {
+  const settings = lobby?.settings || { seats: 4, days: 20, startingCash: START_CASH };
+  $("host-settings").hidden = false;
+  $("host-bot-row").hidden = !host;
+  $("lobby-settings-hint").textContent = host
+    ? "骰子数量跟载具走：步行 1 颗，摩托车最多 2 颗，轿车最多 3 颗。"
+    : "仅房主可调";
+  $("lobby-seats-n").querySelectorAll("button").forEach((btn) => {
+    btn.classList.toggle("on", Number(btn.dataset.value) === Number(settings.seats));
+    btn.disabled = !host;
+  });
+  $("lobby-days").querySelectorAll("button").forEach((btn) => {
+    btn.classList.toggle("on", Number(btn.dataset.value) === Number(settings.days));
+    btn.disabled = !host;
+  });
+  $("lobby-cash")?.querySelectorAll("button").forEach((btn) => {
+    btn.classList.toggle("on", Number(btn.dataset.value) === Number(settings.startingCash || START_CASH));
+    btn.disabled = !host;
+  });
+}
+function isLobbyHost() {
+  return !!lobby?.seats?.[net.you]?.host;
 }
 
 async function createRoom() {
@@ -867,7 +892,7 @@ async function createRoom() {
     netEpoch += 1;
     wantNet = true;
     await connectWithRetry();
-    send({ type: "create", nickname: $("nick-home").value, look: "shu" });
+    send({ type: "create", nickname: $("nick-home").value, look: "shu", startingCash: setup.startingCash });
   } catch (err) {
     ui.toast(err.message || "连不上服务器");
   }
@@ -1185,15 +1210,32 @@ function bind() {
     $(id).querySelectorAll("button").forEach((btn) => {
       btn.onclick = () => {
         if (!lobby) return;
-        const next = { ...lobby.settings, [key]: Number(btn.dataset.value) };
-        send({ type: "settings", seats: next.seats, days: next.days, dice: next.dice });
+        if (!isLobbyHost()) {
+          ui.toast("仅房主可调");
+          return;
+        }
+        const value = Number(btn.dataset.value);
+        lobby.settings = { ...lobby.settings, [key]: value };
+        paintLobbySettings(true);
+        send({
+          type: "settings",
+          seats: lobby.settings.seats,
+          days: lobby.settings.days,
+          dice: lobby.settings.dice,
+          startingCash: lobby.settings.startingCash,
+          maxPlayers: lobby.settings.seats,
+          dayLimit: lobby.settings.days,
+        });
       };
     });
   };
   hostSeg("lobby-seats-n", "seats");
   hostSeg("lobby-days", "days");
+  hostSeg("lobby-cash", "startingCash");
   bindSeg("seg-opponents", "opponents", Number);
   bindSeg("seg-days", "days", Number);
+  bindSeg("seg-cash", "startingCash", Number);
+  bindSeg("create-cash", "startingCash", Number);
   async function useUpload(file, online) {
     try {
       const url = await cutoutFile(file);
