@@ -860,10 +860,12 @@ export function createCityScene(canvas, hooks = {}) {
         const dz = b.z - a.z;
         const span = Math.hypot(dx, dz) || 1;
         const grand = cross.has(key);
+        const tileClear = 1.32;
+        const gap = span - tileClear * 2;
+        if (gap < 1.05) continue;
         const bridge = makeArchBridge();
-        const usable = Math.max(grand ? 2.6 : 1.35, span - (grand ? 2.15 : 1.55));
-        bridge.scale.set(usable / 3.05, grand ? 1.05 : 0.78, grand ? 1.08 : 0.82);
-        bridge.position.set((a.x + b.x) / 2, grand ? 0.06 : 0.03, (a.z + b.z) / 2);
+        bridge.scale.set(gap / 3.15, grand ? 1.02 : 0.86, grand ? 1.02 : 0.88);
+        bridge.position.set((a.x + b.x) / 2, grand ? 0.06 : 0.04, (a.z + b.z) / 2);
         bridge.rotation.y = Math.atan2(-dz, dx);
         bridge.traverse((obj) => {
           if (obj.isMesh) {
@@ -1580,39 +1582,61 @@ export function createCityScene(canvas, hooks = {}) {
     }
   }
 
+  function makeArrowGeometry(outline = 0) {
+    const hw = 0.18 + outline;
+    const head = 0.375 + outline;
+    const shaft = 0.9;
+    const tip = 0.65;
+    const shape = new THREE.Shape();
+    shape.moveTo(-hw, 0);
+    shape.lineTo(hw, 0);
+    shape.lineTo(hw, shaft);
+    shape.lineTo(head, shaft);
+    shape.lineTo(0, shaft + tip);
+    shape.lineTo(-head, shaft);
+    shape.lineTo(-hw, shaft);
+    shape.closePath();
+    const geo = new THREE.ExtrudeGeometry(shape, {
+      depth: 0.18,
+      bevelEnabled: true,
+      bevelThickness: 0.025,
+      bevelSize: 0.02,
+      bevelSegments: 2,
+    });
+    geo.rotateX(Math.PI / 2);
+    geo.translate(0, 0.09, 0);
+    return geo;
+  }
+
   function makeForkArrow(color) {
     const g = new THREE.Group();
-    const mat = new THREE.MeshBasicMaterial({ color });
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 1.28, 14), mat);
-    shaft.rotation.x = Math.PI / 2;
-    shaft.position.z = 0.28;
-    const head = new THREE.Mesh(new THREE.ConeGeometry(0.52, 0.82, 16), mat);
-    head.rotation.x = Math.PI / 2;
-    head.position.z = 1.22;
-    const halo = new THREE.Mesh(
-      new THREE.RingGeometry(0.5, 0.78, 22),
-      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }),
+    const rim = new THREE.Mesh(
+      makeArrowGeometry(0.055),
+      new THREE.MeshBasicMaterial({ color: 0xffffff }),
     );
-    halo.rotation.x = -Math.PI / 2;
-    halo.position.y = -2.35;
-    const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.2, 10), mat);
-    pin.position.y = -1.15;
+    rim.position.y = -0.01;
+    const body = new THREE.Mesh(
+      makeArrowGeometry(0),
+      new THREE.MeshStandardMaterial({
+        color,
+        emissive: color,
+        emissiveIntensity: 0.72,
+        roughness: 0.28,
+        metalness: 0.06,
+      }),
+    );
     const glow = new THREE.Mesh(
-      new THREE.SphereGeometry(0.92, 16, 12),
-      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.28, depthWrite: false }),
+      new THREE.SphereGeometry(0.42, 14, 10),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.22, depthWrite: false }),
     );
-    const outline = new THREE.Mesh(new THREE.ConeGeometry(0.62, 0.96, 16), new THREE.MeshBasicMaterial({ color: 0x1a2740 }));
-    outline.rotation.x = Math.PI / 2;
-    outline.position.z = 1.2;
-    outline.scale.setScalar(1.12);
-    glow.position.set(0, 0.1, 0.55);
+    glow.position.set(0, 0.08, 0.78);
     const hit = new THREE.Mesh(
-      new THREE.SphereGeometry(1.35, 12, 10),
+      new THREE.SphereGeometry(1.15, 12, 10),
       new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }),
     );
-    hit.position.set(0, 0.1, 0.55);
+    hit.position.set(0, 0.12, 0.78);
     hit.userData.forkHit = true;
-    g.add(outline, shaft, head, halo, glow, hit, pin);
+    g.add(rim, body, glow, hit);
     g.userData.bob = true;
     return g;
   }
@@ -1668,15 +1692,14 @@ export function createCityScene(canvas, hooks = {}) {
       const arrow = makeForkArrow(color);
       const here = worldOf(player.pos);
       const dest = worldOf(next);
-      const ahead = worldOf(path[1] ?? next);
-      const mx = here.x + (dest.x - here.x) * 0.58;
-      const mz = here.z + (dest.z - here.z) * 0.58;
-      arrow.position.set(mx, 3.35, mz);
-      const dirX = path[1] != null ? ahead.x - dest.x : dest.x - here.x;
-      const dirZ = path[1] != null ? ahead.z - dest.z : dest.z - here.z;
-      arrow.rotation.y = Math.atan2(dirX, dirZ);
-      arrow.scale.setScalar(2.55);
-      arrow.userData.baseY = 3.35;
+      const dx = dest.x - here.x;
+      const dz = dest.z - here.z;
+      const len = Math.hypot(dx, dz) || 1;
+      const lead = Math.min(1.45, Math.max(1.15, len * 0.28));
+      arrow.position.set(here.x + (dx / len) * lead, 0.85, here.z + (dz / len) * lead);
+      arrow.rotation.y = Math.atan2(dx, dz);
+      arrow.scale.setScalar(1);
+      arrow.userData.baseY = 0.85;
       arrow.userData.forkNext = next;
       arrow.traverse((obj) => {
         obj.userData.forkNext = next;
@@ -1856,9 +1879,9 @@ export function createCityScene(canvas, hooks = {}) {
       if (fig.userData.halo) fig.userData.halo.rotation.z = t * 0.8;
     });
     forkLayer.children.forEach((arrow, i) => {
-      const base = arrow.userData.baseY ?? 3.35;
-      arrow.position.y = base + Math.sin(t * 3.2 + i) * 0.16;
-      arrow.scale.setScalar(2.55 + Math.sin(t * 4.4 + i) * 0.1);
+      const base = arrow.userData.baseY ?? 0.85;
+      arrow.position.y = base + Math.sin(t * 3.2 + i) * 0.10;
+      arrow.scale.setScalar(1);
     });
     for (const slot of tileRoots) {
       if (slot.glow?.visible) slot.glow.material.opacity = 0.38 + Math.sin(t * 4) * 0.16;
@@ -1951,8 +1974,8 @@ export function createCityScene(canvas, hooks = {}) {
       cam.follow = false;
       cam.tx = cx / ids.length;
       cam.tz = cz / ids.length - 1.6;
-      cam.dist = 20;
-      cam.pitch = 0.86;
+      cam.dist = 22.5;
+      cam.pitch = 0.92;
       cam.yaw = 0.18;
       applyCamera();
     },

@@ -807,7 +807,7 @@ button { cursor: pointer; }
   pointer-events: none;
   align-items: flex-start;
   justify-content: flex-start;
-  padding: calc(88px + var(--safe-t)) 10px 0;
+  padding: calc(168px + var(--safe-t)) 10px 0;
 }
 .fork-banner {
   width: min(360px, 100%);
