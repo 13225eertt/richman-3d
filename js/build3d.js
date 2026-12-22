@@ -96,7 +96,7 @@ export const mats = {
   stone: pbr(0xfff6ea, { map: fallbackStone, roughness: 0.68 }),
   slate: pbr(0xffffff, { map: slateTex, roughness: 0.8 }),
   moss: pbr(0xffffff, { map: mossTex, roughness: 0.86 }),
-  ivory: new THREE.MeshBasicMaterial({ color: 0xfaf3e2 }),
+  ivory: new THREE.MeshBasicMaterial({ color: 0xfffaf0 }),
   wood: pbr(0x8a3a28, { roughness: 0.7 }),
   gold: pbr(0xe0b84a, { roughness: 0.28, metalness: 0.55 }),
   red: pbr(0xb4332a, { roughness: 0.5 }),
@@ -110,16 +110,16 @@ export function applyGuofengTextures() {
     stone.wrapS = stone.wrapT = THREE.RepeatWrapping;
     stone.repeat.set(2.2, 2.2);
     mats.stone.map = stone;
-    mats.stone.color.set(0xfff8ee);
-    mats.stone.emissive.set(0x2a2014);
-    mats.stone.emissiveIntensity = 0.08;
+    mats.stone.color.set(0xffffff);
+    mats.stone.emissive.set(0x3a2c18);
+    mats.stone.emissiveIntensity = 0.12;
     mats.stone.needsUpdate = true;
   }
   if (water) {
     water.wrapS = water.wrapT = THREE.RepeatWrapping;
     water.repeat.set(14, 14);
     waterMaterial.map = water;
-    waterMaterial.color.set(0xd8fff8);
+    waterMaterial.color.set(0xf2fffc);
     waterMaterial.needsUpdate = true;
   }
 }
@@ -157,8 +157,8 @@ export function makeLotPad(large = false) {
   put(group, roundedGeom(s + 0.72, s + 0.72, 0.12, 0.28), mats.wet, 0, -0.62, 0);
   const plinth = put(group, roundedGeom(s + 0.58, s + 0.58, 0.78, 0.28), mats.stone, 0, -0.52, 0);
   const curb = put(group, roundedGeom(s + 0.42, s + 0.42, 0.14, 0.24), mats.stone, 0, 0.16, 0);
-  const pad = put(group, roundedGeom(s - 0.28, s - 0.28, 0.06, 0.12), mats.slate, 0, 0.28, 0);
-  const rim = put(group, roundedGeom(s - 0.08, s - 0.08, 0.04, 0.14), mats.gold, 0, 0.33, 0);
+  const pad = put(group, roundedGeom(s + 0.12, s + 0.12, 0.08, 0.16), mats.slate, 0, 0.30, 0);
+  const rim = put(group, roundedGeom(s + 0.28, s + 0.28, 0.05, 0.18), mats.gold, 0, 0.36, 0);
   rim.visible = false;
   return { group, curb, pad, border: rim, plinth, rim, size: s };
 }
@@ -204,8 +204,11 @@ function buildingFile(level, large, building) {
 }
 
 export function buildProperty(parent, level, accent, owned, large, building) {
-  if (!owned || level <= 0 || (large && !building)) {
+  if (!owned) {
     parent.add(salePlaque(!!large));
+    return;
+  }
+  if (level <= 0 || (large && !building)) {
     return;
   }
   const file = buildingFile(level, large, building);
@@ -292,17 +295,17 @@ export function makePavilionSilhouette() {
 
 export const brickMaterial = mats.stone;
 export const waterMaterial = new THREE.MeshStandardMaterial({
-  color: 0xd8fff8,
+  color: 0xf2fffc,
   map: canvasTex(128, 64, (g) => {
     const grd = g.createLinearGradient(0, 0, 128, 0);
-    grd.addColorStop(0, "#1fb8b4");
-    grd.addColorStop(0.5, "#7eefe4");
-    grd.addColorStop(1, "#1fb8b4");
+    grd.addColorStop(0, "#2ad4cc");
+    grd.addColorStop(0.5, "#9af8ee");
+    grd.addColorStop(1, "#2ad4cc");
     g.fillStyle = grd;
     g.fillRect(0, 0, 128, 64);
   }),
   roughness: 0.08,
-  metalness: 0.38,
-  emissive: 0x1a8a88,
-  emissiveIntensity: 0.16,
+  metalness: 0.28,
+  emissive: 0x2ec8c0,
+  emissiveIntensity: 0.28,
 });

@@ -57,6 +57,10 @@ let suppressModal = false;
 let animLock = false;
 let pickSet = null;
 let scenePick = null;
+let forkMeta = null;
+export function setForkMeta(meta) {
+  forkMeta = meta;
+}
 export function setScenePick(fn) {
   scenePick = fn;
 }
@@ -505,6 +509,17 @@ export async function animateMonster(info, fast) {
   animLock = false;
 }
 
+export function showDiceBadge(text, on = true) {
+  let el = $("dice-result");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "dice-result";
+    document.body.appendChild(el);
+  }
+  el.hidden = !on || !text;
+  el.textContent = text || "";
+}
+
 function floater(index, text, kind) {
   const board = $("board");
   const { x, y } = tileXY(index);
@@ -536,7 +551,7 @@ function renderOverlay(state, watch = false) {
   const pnd = state.pending;
   const center = ["info", "fate", "news", "lotteryResult"].includes(pnd.type);
   overlay.hidden = false;
-  overlay.className = center ? "center" : "";
+  overlay.className = center ? "center" : pnd.type === "fork" ? "fork-pass" : "";
   overlay.innerHTML = modalHTML(state);
   overlay.querySelectorAll("[data-act]").forEach((btn) => {
     if (watch) btn.disabled = true;
@@ -580,11 +595,16 @@ function modalHTML(state) {
     return card("城市新闻", `<h3>${esc(news.title)}</h3><p>${esc(news.text)}</p>`, `<button type="button" class="btn primary" data-act="ack">知道了</button>`);
   }
   if (pnd.type === "fork") {
-    const opts = (pnd.options || []).map((idx) => {
+    const opts = (pnd.options || []).map((idx, i) => {
       const tile = TILES[idx];
-      return `<button type="button" class="choice" data-act="fork" data-tile="${idx}">前往 ${esc(tileLabel(tile))}${tile.fork ? " · 岔路" : ""}</button>`;
+      const meta = forkMeta?.[idx];
+      const arrow = meta?.arrow || (i === 0 ? "←" : "→");
+      const word = meta?.word || (i === 0 ? "往左" : "往右");
+      const dest = meta?.dest || tile.city || tileLabel(tile);
+      const color = meta?.color || (i === 0 ? "#f5a623" : "#22d3ee");
+      return `<button type="button" class="choice fork-choice" data-act="fork" data-tile="${idx}" style="--fork:${color}">${esc(arrow)} ${esc(word)}：${esc(dest)}</button>`;
     }).join("");
-    return sheet("岔路口", `<p>前面有分叉，还剩 ${pnd.remain} 步。选一条路继续走。</p>${opts}`, "");
+    return sheet("岔路口", `<p>前面有分叉，还剩 ${pnd.remain} 步。点箭头或下面的按钮选路。</p>${opts}`, "");
   }
   if (pnd.type === "buyLarge" || pnd.type === "chooseLarge") {
     const tile = TILES[pnd.tile];
