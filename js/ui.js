@@ -970,20 +970,56 @@ export function showSpiritBanner(text) {
   if (text) setTimeout(() => { el.hidden = true; }, 2200);
 }
 
+let cutinTimer = 0;
+let cutinDeadline = 0;
+let cutinWatch = 0;
+
+export function hideCutin() {
+  const el = $("cutin");
+  if (!el) return;
+  clearTimeout(cutinTimer);
+  cutinTimer = 0;
+  cutinDeadline = 0;
+  if (cutinWatch) {
+    clearInterval(cutinWatch);
+    cutinWatch = 0;
+  }
+  el.hidden = true;
+  el.classList.remove("on", "jail", "hospital", "hotel");
+  el.className = "cutin";
+  el.innerHTML = "";
+  el.style.display = "none";
+  el.style.pointerEvents = "none";
+}
+
+export function cutinVisible() {
+  const el = $("cutin");
+  if (!el) return false;
+  const style = getComputedStyle(el);
+  return !el.hidden && el.classList.contains("on") && style.display !== "none" && style.visibility !== "hidden" && !!el.textContent.trim();
+}
+
 export function showCutin(kind, title, text) {
   const el = $("cutin");
   if (!el) return;
-  if (!kind) {
-    el.hidden = true;
-    el.innerHTML = "";
-    return;
-  }
+  hideCutin();
+  if (!kind) return;
   el.hidden = false;
-  el.className = `cutin ${kind}`;
+  el.style.display = "";
+  el.style.pointerEvents = "auto";
+  el.className = `cutin on ${kind}`;
   el.innerHTML = `<div class="panel"><div>${esc(title)}</div><p>${esc(text)}</p></div>`;
-  setTimeout(() => {
-    el.hidden = true;
-  }, 1600);
+  el.onclick = () => hideCutin();
+  cutinDeadline = Date.now() + 2000;
+  cutinTimer = setTimeout(() => hideCutin(), 2000);
+  if (cutinWatch) clearInterval(cutinWatch);
+  cutinWatch = setInterval(() => {
+    if (cutinDeadline && Date.now() >= cutinDeadline) hideCutin();
+  }, 120);
+}
+
+export function tickCutin() {
+  if (cutinDeadline && Date.now() >= cutinDeadline) hideCutin();
 }
 
 export function liqOption(state, index) {

@@ -84,14 +84,8 @@ export const SPIRIT_HALO = {
 };
 
 const FILES = [
-  "bld-small-1.png", "bld-small-2.png", "bld-small-3.png", "bld-small-4.png",
-  "bld-large-research.png", "bld-large-oil.png", "bld-large-hotel.png", "bld-large-park.png",
-  "char-aning.png", "char-qingyan.png", "char-jinbao.png", "char-cuizhu.png",
   "avatar-aning.png", "avatar-qingyan.png", "avatar-jinbao.png", "avatar-cuizhu.png",
-  "spirit-caishen.png", "spirit-bad.png",
   "card-moto.png", "card-car.png",
-  "prop-willow.png", "prop-lotus-pond.png",
-  "tex-water.jpg", "tex-stone.jpg",
 ];
 
 const cache = new Map();

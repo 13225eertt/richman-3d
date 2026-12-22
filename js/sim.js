@@ -158,6 +158,13 @@ function scripted() {
   jail.needLanding = true;
   settleLanding(jail);
   assert(jail.players[0].detainWhere === "jail" && jail.players[0].detained > 0, "踩大牢应被关押");
+  assert(jail.cutin?.kind === "jail", "踩大牢应触发一次关押切入");
+  const jailCutAt = jail.cutin.at;
+  jail.beganTurn = false;
+  jail.pending = null;
+  startTurn(jail);
+  assert(jail.pending?.type === "detain", "关押回合应进入休息决策");
+  assert(jail.cutin?.at === jailCutAt, "关在牢里休息时不应反复刷新切入");
 
   const hosp = make(8, 6, 2);
   hosp.players[0].pos = 22;
@@ -165,6 +172,12 @@ function scripted() {
   hosp.needLanding = true;
   settleLanding(hosp);
   assert(hosp.players[0].detainWhere === "hospital" && hosp.players[0].detained > 0, "踩医馆应休息");
+  assert(hosp.cutin?.kind === "hospital", "踩医馆应触发一次休息切入");
+  const hospCutAt = hosp.cutin.at;
+  hosp.beganTurn = false;
+  hosp.pending = null;
+  startTurn(hosp);
+  assert(hosp.cutin?.at === hospCutAt, "在医馆休息时不应反复刷新切入");
 
   const state4 = make(11, 6, 2);
   state4.players[0].cards.push({ uid: "t1", id: "equal" });

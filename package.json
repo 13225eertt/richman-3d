@@ -5,7 +5,7 @@
   "scripts": {
     "start": "node server.js",
     "sim": "node js/sim.js",
-    "test": "node js/sim.js && node test/dice.mjs && node test/multiplayer.mjs"
+    "test": "node js/sim.js && node test/dice.mjs && node test/multiplayer.mjs && node test/cutin.mjs"
   },
   "dependencies": {
     "three": "^0.188.0",
