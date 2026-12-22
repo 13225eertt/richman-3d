@@ -245,6 +245,7 @@ function decisionIsHuman() {
   return !!current(state).human;
 }
 let lastCueKey = "";
+let lastCutinAt = 0;
 function playCues() {
   if (!state) return;
   const cue = state.voiceCue;
@@ -263,7 +264,8 @@ function playCues() {
     audio.play("banish");
     ensureScene().playBanishFx?.(spirit.playerId);
   }
-  if (cut) {
+  if (cut && cut.at && cut.at !== lastCutinAt) {
+    lastCutinAt = cut.at;
     const title = cut.kind === "jail" ? "官府大牢" : cut.kind === "hotel" ? "大型旅馆" : "回春医馆";
     const text = cut.kind === "jail" ? "铁栏落下，先在牢里歇着。" : cut.kind === "hotel" ? "对手的旅馆留你休息。" : "药香升起，先去医馆歇一歇。";
     ui.showCutin(cut.kind, title, text);
@@ -319,6 +321,7 @@ function paint() {
     city.clearForkGuides();
     ui.setForkMeta(null);
   }
+  ui.tickCutin();
   ui.render(state, session);
   sfxForPending(state);
   playCues();
@@ -481,6 +484,7 @@ async function playOneTurn(gen) {
   } else if (state.beganTurn && state.hasRolled && !state.pending && !state.needLanding && !state.over) {
     endTurn(state);
   }
+  ui.hideCutin();
   paint();
 }
 async function run(gen) {
@@ -507,7 +511,22 @@ function bootSolo(next) {
   session.you = next.players.findIndex((p) => p.human);
   abortWaits();
   state = next;
-  window.__DFW = { get state() { return state; }, session, scene: () => scene, paint };
+  lastCutinAt = 0;
+  lastCueKey = "";
+  ui.hideCutin();
+  window.__DFW = {
+    get state() { return state; },
+    session,
+    scene: () => scene,
+    paint,
+    showCutin: (kind) => {
+      const title = kind === "jail" ? "官府大牢" : kind === "hotel" ? "大型旅馆" : "回春医馆";
+      const text = kind === "jail" ? "铁栏落下，先在牢里歇着。" : kind === "hotel" ? "对手的旅馆留你休息。" : "药香升起，先去医馆歇一歇。";
+      ui.showCutin(kind, title, text);
+    },
+    hideCutin: () => ui.hideCutin(),
+    cutinVisible: () => ui.cutinVisible(),
+  };
   ui.showGame();
   ensureScene();
   saveGame();
@@ -814,6 +833,7 @@ function handleDrawer(data) {
     generation += 1;
     abortWaits();
     session.online = false;
+    ui.hideCutin();
     ui.showStart();
     refreshContinue();
   }
@@ -830,6 +850,7 @@ function leaveOver(action) {
   generation += 1;
   abortWaits();
   session.online = false;
+  ui.hideCutin();
   ui.showStart();
   refreshContinue();
 }

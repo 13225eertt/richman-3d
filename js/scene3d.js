@@ -1,12 +1,27 @@
-/** Guofeng canal-town board using the Concept C HD art pack. */
+/** Pure 3D stylized cartoon board in the Richman 10 sample-A look. */
 
 import * as THREE from "three";
 import { GROUPS, SPIRITS, TILES } from "./data.js";
 import { forkBranchPath } from "./engine.js";
 import { tilePose, wait } from "./util.js";
 import { applyGuofengTextures, buildProperty, makeArchBridge, makeLantern, makeLotPad, makeLotusPond, makePavilionSilhouette, makeRoadTile, makeWillow, mats, waterMaterial } from "./build3d.js";
-import { LOOK_ART, SPIRIT_HALO, charUrl, contactShadow, loadGuofeng, spriteFrom } from "./guofeng.js";
+import { LOOK_ART, SPIRIT_HALO, charUrl, contactShadow, loadGuofeng } from "./guofeng.js";
 import { DIE_FACE_ORDER, dieFaceQuaternion, diceBadgeText } from "./dice.js";
+import {
+  ROAD_COLORS,
+  applyPhotoFace,
+  makeBanishBeam,
+  makeCartoonArrowSign,
+  makeCartoonDie,
+  makeCartoonMine,
+  makeCartoonRoadblock,
+  makeCartoonSpirit,
+  makeCartoonTurtle,
+  makeCartoonVehicle,
+  makeChibi,
+  makeIslandPad,
+  makeWaterSparkles,
+} from "./cartoon3d.js";
 
 const SPAN = 2.55;
 const LOOKS = {
@@ -165,81 +180,49 @@ function tileTexture(tile) {
     g.clearRect(0, 0, 512, 512);
     g.textAlign = "center";
     g.textBaseline = "middle";
+    g.lineJoin = "round";
+    const ink = "#2a1840";
     if (tile.kind === "property") {
       const group = GROUPS[tile.group];
       g.fillStyle = group.color;
-      g.font = "800 48px serif";
-      g.fillText(tile.large ? "大地" : group.name, 256, 120);
-      g.fillStyle = "#2c1c10";
-      g.font = "800 78px serif";
+      g.font = "800 46px sans-serif";
+      g.fillText(tile.large ? "大地" : group.name, 256, 118);
+      g.fillStyle = ink;
+      g.font = "800 72px sans-serif";
       g.fillText(tile.name, 256, 256);
-      g.fillStyle = "#8a6a48";
-      g.font = "700 36px sans-serif";
+      g.fillStyle = "#5a3a78";
+      g.font = "700 34px sans-serif";
       g.fillText(tile.large ? "2×2" : "小地", 256, 372);
     } else if (tile.kind === "start") {
+      g.fillStyle = "#fff8f4";
+      g.font = "800 92px sans-serif";
+      g.fillText("起点", 256, 210);
       g.fillStyle = "#c73842";
-      g.beginPath();
-      g.moveTo(168, 118);
-      g.lineTo(168, 250);
-      g.lineTo(188, 250);
-      g.lineTo(188, 118);
-      g.fill();
-      g.beginPath();
-      g.moveTo(188, 118);
-      g.lineTo(332, 168);
-      g.lineTo(188, 218);
-      g.fill();
-      g.fillStyle = "#9d2430";
-      g.font = "800 72px serif";
-      g.fillText("起点", 256, 360);
+      g.font = "800 48px sans-serif";
+      g.fillText("GO", 256, 320);
     } else if (tile.kind === "shop") {
-      g.fillStyle = "#1f8a45";
-      g.fillRect(176, 128, 160, 88);
-      g.fillStyle = "#2e7a4a";
-      g.beginPath();
-      g.moveTo(156, 128);
-      g.lineTo(256, 78);
-      g.lineTo(356, 128);
-      g.fill();
       g.fillStyle = "#146338";
-      g.font = "800 72px serif";
-      g.fillText("商店", 256, 360);
-    } else if (tile.kind === "lottery") {
-      g.fillStyle = "#8a5a12";
-      roundRect(g, 118, 292, 276, 92, 28);
-      g.fill();
-      g.fillStyle = "#f0d48a";
-      g.font = "800 58px sans-serif";
-      g.fillText(tile.name === "元宝" ? "$1000" : "元宝", 256, 340);
-      g.fillStyle = "#e0b84a";
-      g.beginPath();
-      g.ellipse(256, 188, 86, 54, 0, 0, Math.PI * 2);
-      g.fill();
-      g.fillStyle = "#ffe7a0";
-      g.beginPath();
-      g.ellipse(256, 172, 62, 34, 0, 0, Math.PI * 2);
-      g.fill();
-    } else if (tile.kind === "fate") {
-      g.strokeStyle = "#1d6dcc";
-      g.lineWidth = 26;
-      g.beginPath();
-      g.arc(256, 196, 82, 0.15, Math.PI * 1.75);
-      g.stroke();
-      g.fillStyle = "#1d6dcc";
-      g.beginPath();
-      g.moveTo(318, 128);
-      g.lineTo(352, 168);
-      g.lineTo(300, 176);
-      g.fill();
-      g.font = "800 72px serif";
-      g.fillText("命运", 256, 360);
+      g.font = "800 88px sans-serif";
+      g.fillText("商店", 256, 256);
+    } else if (tile.kind === "lottery" || tile.kind === "bank") {
+      g.fillStyle = "#6a3a08";
+      g.font = "800 120px sans-serif";
+      g.fillText("$", 256, 210);
+      g.font = "800 48px sans-serif";
+      g.fillText(tile.kind === "bank" ? "钱庄" : tile.name, 256, 340);
+    } else if (tile.kind === "fate" || tile.kind === "news") {
+      g.fillStyle = "#4a2878";
+      g.font = "800 88px sans-serif";
+      g.fillText(tile.kind === "fate" ? "命运" : "机会", 256, 256);
+    } else if (tile.kind === "hospital" || tile.kind === "jail") {
+      g.fillStyle = "#6a3a08";
+      g.font = "800 88px sans-serif";
+      g.fillText(tile.kind === "hospital" ? "医馆" : "大牢", 256, 256);
     } else {
       const face = KIND_FACE[tile.kind] || KIND_FACE.park;
-      g.font = "128px sans-serif";
-      g.fillStyle = face.fg;
-      g.fillText(face.icon, 256, 196);
-      g.font = "800 68px serif";
-      g.fillText(face.title, 256, 360);
+      g.fillStyle = ink;
+      g.font = "800 72px sans-serif";
+      g.fillText(face.title, 256, 256);
     }
   });
   tex.flipY = true;
@@ -409,39 +392,12 @@ function limb(material, sx, sy, sz) {
   return pivot;
 }
 
-function artVehicle(file, height) {
-  const g = new THREE.Group();
-  const sprite = spriteFrom(file, height, { centerY: 0.08 });
-  if (sprite) {
-    sprite.position.set(0.42, 0.02, 0.18);
-    g.add(sprite);
-  }
-  g.add(contactShadow(0.46));
-  const puff = new THREE.Mesh(
-    geo.sphere,
-    new THREE.MeshBasicMaterial({ color: 0xf4efe4, transparent: true, opacity: 0.35, depthWrite: false }),
-  );
-  puff.scale.setScalar(0.08);
-  puff.position.set(-0.28, 0.18, -0.22);
-  puff.userData.exhaust = true;
-  g.add(puff);
-  return g;
-}
-
 function makeMotorcycle(color) {
-  const g = artVehicle("card-moto.png", 1.15);
-  if (!g.children.some((c) => c.isSprite)) {
-    addBox(g, color, 0.22, 0.16, 0.7, 0, 0.38, 0, { roughness: 0.35, metalness: 0.25 });
-  }
-  return g;
+  return makeCartoonVehicle("moto", color);
 }
 
 function makeCar(color) {
-  const g = artVehicle("card-car.png", 1.05);
-  if (!g.children.some((c) => c.isSprite)) {
-    addBox(g, color, 0.72, 0.22, 1.25, 0, 0.28, 0, { roughness: 0.32, metalness: 0.28 });
-  }
-  return g;
+  return makeCartoonVehicle("car", color);
 }
 
 function makeCharacter(lookId, color) {
@@ -532,23 +488,48 @@ function setActorVehicle(actor, vehicle) {
   if (actor.userData.vehicle === kind) return;
   if (actor.userData.vehicle && kind !== "foot") actor.userData.summonPop = true;
   actor.userData.vehicle = kind;
-  actor.userData.moto.visible = kind === "moto";
-  actor.userData.car.visible = kind === "car";
-  const seated = kind !== "foot";
-  if (actor.userData.body) {
-    actor.userData.body.position.y = seated ? 0.28 : 0;
-    actor.userData.body.scale.setScalar(seated ? 0.82 : 1);
-    actor.userData.legL.rotation.x = seated ? -1.05 : 0;
-    actor.userData.legR.rotation.x = seated ? -1.05 : 0;
+  if (actor.userData.moto) actor.userData.moto.visible = kind === "moto";
+  if (actor.userData.car) actor.userData.car.visible = kind === "car";
+  const body = actor.userData.body;
+  if (!body) return;
+  if (kind === "moto") {
+    body.position.set(0, 0.42, -0.04);
+    body.scale.setScalar(0.92);
+    actor.userData.legL.rotation.set(-0.95, 0, 0.42);
+    actor.userData.legR.rotation.set(-0.95, 0, -0.42);
+    actor.userData.armL.rotation.set(-1.2, 0, 0.18);
+    actor.userData.armR.rotation.set(-1.2, 0, -0.18);
+  } else if (kind === "car") {
+    body.position.set(0, 0.34, -0.08);
+    body.scale.setScalar(0.88);
+    actor.userData.legL.rotation.set(-1.25, 0, 0.12);
+    actor.userData.legR.rotation.set(-1.25, 0, -0.12);
+    actor.userData.armL.rotation.set(-1.05, 0, 0.22);
+    actor.userData.armR.rotation.set(-1.05, 0, -0.22);
+  } else {
+    body.position.set(0, 0, 0);
+    body.scale.setScalar(1);
+    actor.userData.legL.rotation.set(0, 0, 0);
+    actor.userData.legR.rotation.set(0, 0, 0);
+    actor.userData.armL.rotation.set(0, 0, 0);
+    actor.userData.armR.rotation.set(0, 0, 0);
   }
 }
 
 function poseWalk(actor, t, moving) {
   if (actor.userData.standee) return;
-  const seated = actor.userData.vehicle !== "foot";
-  if (seated) {
-    actor.userData.armL.rotation.x = -0.7;
-    actor.userData.armR.rotation.x = -0.7;
+  const kind = actor.userData.vehicle;
+  if (kind === "moto" || kind === "car") {
+    const ride = kind === "moto" ? actor.userData.moto : actor.userData.car;
+    if (ride) {
+      ride.position.y = moving ? Math.abs(Math.sin(t * 16)) * 0.035 : Math.sin(t * 3) * 0.01;
+      if (moving && ride.userData.wheels) {
+        for (const wheel of ride.userData.wheels) wheel.rotation.x += kind === "car" ? 0.42 : 0.5;
+      }
+    }
+    if (actor.userData.body) {
+      actor.userData.body.position.y = (kind === "moto" ? 0.42 : 0.34) + (moving ? Math.abs(Math.sin(t * 16)) * 0.03 : 0);
+    }
     return;
   }
   const swing = moving ? Math.sin(t * 14) * 0.7 : Math.sin(t * 2.2) * 0.08;
@@ -556,7 +537,7 @@ function poseWalk(actor, t, moving) {
   actor.userData.legR.rotation.x = -swing;
   actor.userData.armL.rotation.x = -swing * 0.8;
   actor.userData.armR.rotation.x = swing * 0.8;
-  actor.userData.body.position.y = moving ? 0 : Math.sin(t * 2.4) * 0.03;
+  actor.userData.body.position.y = moving ? Math.abs(Math.sin(t * 12)) * 0.08 : Math.sin(t * 2.4) * 0.03;
 }
 
 function fencePlot(parent, color) {
@@ -674,43 +655,11 @@ function landmark(kind) {
 }
 
 function makeRoadblock() {
-  const g = new THREE.Group();
-  addBox(g, 0x8a3a28, 0.1, 0.72, 0.1, -0.42, 0.4, 0);
-  addBox(g, 0x8a3a28, 0.1, 0.72, 0.1, 0.42, 0.4, 0);
-  addBox(g, 0xc44536, 1.05, 0.12, 0.1, 0, 0.58, 0);
-  addBox(g, 0xf0d48a, 1.05, 0.12, 0.1, 0, 0.42, 0);
-  addBox(g, 0xc44536, 1.05, 0.12, 0.1, 0, 0.26, 0);
-  const sign = canvasTex(128, 64, (ctx) => {
-    ctx.fillStyle = "#f6e2b0";
-    ctx.fillRect(0, 0, 128, 64);
-    ctx.fillStyle = "#9d2430";
-    ctx.font = "800 28px sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText("止行", 64, 40);
-  });
-  const board = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.22), new THREE.MeshBasicMaterial({ map: sign }));
-  board.position.set(0, 0.78, 0.06);
-  g.add(board);
-  const lamp = mesh(geo.sphere, mat(0xff4a3a, { emissive: 0xff3a22, emissiveIntensity: 0.9 }), 0.07, 0.09, 0.07, 0.42, 0.82, 0);
-  g.add(lamp);
-  g.userData.drop = true;
-  return g;
+  return makeCartoonRoadblock();
 }
 
 function makeMine(bomb) {
-  const g = new THREE.Group();
-  if (bomb) {
-    g.add(mesh(geo.sphere, mat(0x2a2e33, { metalness: 0.65, roughness: 0.28 }), 0.22, 0.22, 0.22, 0, 0.24, 0));
-    const light = mesh(geo.sphere, mat(0xff3b30, { emissive: 0xff2a22, emissiveIntensity: 1.4, roughness: 0.3 }), 0.05, 0.05, 0.05, 0, 0.46, 0);
-    light.userData.blink = true;
-    g.add(light);
-  } else {
-    g.add(mesh(geo.cyl, mat(0x3e4650, { metalness: 0.7, roughness: 0.3 }), 0.2, 0.08, 0.2, 0, 0.08, 0));
-    const light = mesh(geo.sphere, mat(0xffcc4d, { emissive: 0xffb020, emissiveIntensity: 1.2 }), 0.045, 0.045, 0.045, 0, 0.16, 0);
-    light.userData.blink = true;
-    g.add(light);
-  }
-  return g;
+  return makeCartoonMine(bomb);
 }
 
 function makeMonster() {
@@ -780,28 +729,8 @@ function makeCushion(color) {
 }
 
 function makeSpirit(id) {
-  const g = new THREE.Group();
+  const g = makeCartoonSpirit(id);
   const good = !["poverty", "badluck", "confusion"].includes(id);
-  const auraColor = SPIRIT_HALO[id] || (good ? 0xffe08a : 0xb388ff);
-  const aura = new THREE.Mesh(
-    new THREE.RingGeometry(0.28, 0.46, 28),
-    new THREE.MeshBasicMaterial({ color: auraColor, transparent: true, opacity: 0.9, side: THREE.DoubleSide }),
-  );
-  aura.rotation.x = -Math.PI / 2;
-  aura.position.y = 0.04;
-  g.add(aura);
-  const halo = new THREE.Mesh(
-    new THREE.TorusGeometry(0.34, 0.035, 8, 28),
-    new THREE.MeshBasicMaterial({ color: auraColor, transparent: true, opacity: 0.95 }),
-  );
-  halo.rotation.x = Math.PI / 2.3;
-  halo.position.y = 1.18;
-  g.add(halo);
-  const sprite = spriteFrom(good ? "spirit-caishen.png" : "spirit-bad.png", 1.35, { centerY: 0.06 });
-  if (sprite) {
-    sprite.position.y = 0.08;
-    g.add(sprite);
-  }
   const name = SPIRITS[id]?.name || (good ? "财神" : "穷神");
   const badgeTex = canvasTex(256, 72, (ctx) => {
     ctx.clearRect(0, 0, 256, 72);
@@ -816,10 +745,9 @@ function makeSpirit(id) {
   });
   const badge = new THREE.Sprite(new THREE.SpriteMaterial({ map: badgeTex, transparent: true, depthWrite: false }));
   badge.scale.set(0.92, 0.26, 1);
-  badge.position.set(0, 1.48, 0);
+  badge.position.set(0, 1.42, 0);
   g.add(badge);
-  g.userData.spirit = id;
-  g.userData.halo = halo;
+  void SPIRIT_HALO;
   return g;
 }
 
@@ -830,7 +758,7 @@ export function createCityScene(canvas, hooks = {}) {
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.5;
+  renderer.toneMappingExposure = 1.28;
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0xd7f3ff);
@@ -840,7 +768,7 @@ export function createCityScene(canvas, hooks = {}) {
   const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 180);
   scene.add(camera);
 
-  const hemi = new THREE.HemisphereLight(0xe8f6ff, 0x8fa892, 1.42);
+  const hemi = new THREE.HemisphereLight(0xf2fbff, 0xb8e0c8, 1.62);
   scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xfff7e6, 2.35);
   sun.position.set(16, 28, 10);
@@ -871,22 +799,27 @@ export function createCityScene(canvas, hooks = {}) {
   water.rotation.x = -Math.PI / 2;
   water.position.y = -0.32;
   scene.add(water);
+  const sparkles = makeWaterSparkles();
+  scene.add(sparkles);
   let pond = makeLotusPond();
   pond.position.set(0.2, 0, 8.15);
   scene.add(pond);
-  const island = mesh(geo.cyl, mats.stone, 7.4, 0.18, 7.4, 0, -0.02, 0);
+  const island = makeIslandPad(12.4, 12.4, 0xf4ecff);
+  island.position.set(0, -0.08, 0);
   scene.add(island);
   const decks = [];
   for (const tile of TILES) {
     const pose = tilePose(tile.index);
-    const deck = mesh(geo.box, mats.stone, 2.22, 0.7, 2.22, pose.x, -0.28, pose.z);
+    const deck = makeIslandPad(2.42, 2.42, tile.index >= 44 ? 0xfff6ea : 0xf3e9ff);
+    deck.position.set(pose.x, -0.04, pose.z);
     scene.add(deck);
     decks.push(deck);
     const nextPose = tilePose(tile.index === 43 ? 0 : tile.index === 59 ? 44 : tile.index + 1);
     const mx = (pose.x + nextPose.x) / 2;
     const mz = (pose.z + nextPose.z) / 2;
     const span = Math.hypot(nextPose.x - pose.x, nextPose.z - pose.z);
-    const link = mesh(geo.box, mats.stone, 1.55, 0.62, Math.max(1.2, span), mx, -0.3, mz);
+    const link = makeIslandPad(1.55, Math.max(1.15, span * 0.92), 0xfff6ea);
+    link.position.set(mx, -0.06, mz);
     link.rotation.y = Math.atan2(nextPose.x - pose.x, nextPose.z - pose.z);
     scene.add(link);
   }
@@ -927,7 +860,8 @@ export function createCityScene(canvas, hooks = {}) {
     const root = new THREE.Group();
     root.position.set(pose.x, 0, pose.z);
     const face = ROAD_FACE[tile.kind] || ROAD_FACE.property;
-    const cushion = makeRoadTile();
+    const cushion = makeRoadTile(ROAD_COLORS[tile.kind] || ROAD_COLORS.property);
+    void face;
     cushion.body.userData.index = tile.index;
     const tileTex = tileTexture(tile);
     cushion.body.material = new THREE.MeshBasicMaterial({ map: tileTex, color: 0xffffff, transparent: true, depthWrite: false });
@@ -950,7 +884,7 @@ export function createCityScene(canvas, hooks = {}) {
       lotRim = lot.rim;
       root.add(lot.group);
       root.userData.lotCurb = lot.curb;
-      content.position.set(ox, 0.34, oz);
+      content.position.set(ox, 0.46, oz);
       mark.position.set(ox, 0, oz);
     } else {
       content.position.y = 0.18;
@@ -1042,7 +976,7 @@ export function createCityScene(canvas, hooks = {}) {
     cam.follow = true;
   }
 
-  function ownerLotMaterial(ownerHex) {
+  function ownerLotMaterial(ownerHex, lift = 0) {
     return new THREE.MeshStandardMaterial({
       map: mats.stone.map || null,
       color: ownerHex,
@@ -1050,26 +984,38 @@ export function createCityScene(canvas, hooks = {}) {
       metalness: 0.06,
       emissive: ownerHex,
       emissiveIntensity: 0.42,
+      polygonOffset: lift > 0,
+      polygonOffsetFactor: lift > 0 ? -2 * lift : 0,
+      polygonOffsetUnits: lift > 0 ? -2 * lift : 0,
     });
   }
 
   function paintLot(slot, ownerHex, owned) {
     if (!slot.lotBase) return;
     if (owned) {
-      slot.lotBase.material = ownerLotMaterial(ownerHex);
-      if (slot.lotCurb) slot.lotCurb.material = ownerLotMaterial(ownerHex);
+      slot.lotBase.material = ownerLotMaterial(ownerHex, 1);
+      slot.lotBase.position.y = 0.4;
+      if (slot.lotCurb) slot.lotCurb.material = ownerLotMaterial(ownerHex, 0);
       if (slot.lotRim) {
         slot.lotRim.visible = true;
+        slot.lotRim.position.y = 0.5;
         slot.lotRim.material = new THREE.MeshStandardMaterial({
           color: ownerHex,
           emissive: ownerHex,
           emissiveIntensity: 1.05,
           roughness: 0.18,
           metalness: 0.28,
+          polygonOffset: true,
+          polygonOffsetFactor: -4,
+          polygonOffsetUnits: -4,
         });
       }
     } else {
-      slot.lotBase.material = mats.slate;
+      slot.lotBase.material = mats.slate.clone();
+      slot.lotBase.material.polygonOffset = true;
+      slot.lotBase.material.polygonOffsetFactor = -2;
+      slot.lotBase.material.polygonOffsetUnits = -2;
+      slot.lotBase.position.y = 0.4;
       if (slot.lotCurb) slot.lotCurb.material = mats.stone;
       if (slot.lotRim) slot.lotRim.visible = false;
     }
@@ -1201,55 +1147,18 @@ export function createCityScene(canvas, hooks = {}) {
     return presetSheets.ready;
   }
   function makeStandee(player) {
-    const root = new THREE.Group();
-    const color = new THREE.Color(player.color || "#ff7a18");
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.42, 0.6, 28),
-      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.92, side: THREE.DoubleSide }),
-    );
-    ring.rotation.x = -Math.PI / 2;
-    const moto = makeMotorcycle(color.getHex());
-    const car = makeCar(color.getHex());
-    moto.visible = false;
-    car.visible = false;
-    const plane = new THREE.Mesh(
-      new THREE.PlaneGeometry(1, 1),
-      new THREE.MeshBasicMaterial({ transparent: true, alphaTest: 0.08, depthWrite: false, side: THREE.DoubleSide }),
-    );
-    const shadow = contactShadow(0.42);
-    root.add(ring, moto, car, shadow, plane);
-    root.userData = { standee: true, plane, moto, car, ring, shadow, vehicle: "foot", lookId: player.look, sprite: player.sprite || "" };
-    const applyTex = (tex, aspect) => {
-      plane.material.map = tex;
-      plane.material.needsUpdate = true;
-      root.userData.aspect = aspect;
-    };
-    if (player.look === "chao") {
-      ensurePreset().then(() => {
-        if (!plane.material.map) applyTex(presetSheets.idle, presetSheets.idleAspect);
-        root.userData.sheets = presetSheets;
-      }).catch(() => {});
-    } else if (player.sprite) {
+    const root = makeChibi(player.look, player.color || "#ff7a18");
+    root.userData.standee = false;
+    root.userData.chibi = true;
+    const src = player.sprite || (player.look === "chao" ? "/assets/preset-char/custom-char-preset.png" : "");
+    if (src) {
       const img = new Image();
-      img.onload = () => {
-        const tex = new THREE.Texture(img);
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-        tex.needsUpdate = true;
-        applyTex(tex, img.width / img.height);
-      };
-      img.src = player.sprite;
-    } else if (charUrl(player.look)) {
-      const img = new Image();
-      img.onload = () => {
-        const tex = new THREE.Texture(img);
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-        tex.needsUpdate = true;
-        applyTex(tex, img.width / img.height);
-      };
-      img.src = charUrl(player.look);
+      img.onload = () => applyPhotoFace(root, img);
+      img.src = src;
     }
+    void ensurePreset;
+    void charUrl;
+    void contactShadow;
     return root;
   }
   function updateStandee(actor, t) {
@@ -1301,8 +1210,7 @@ export function createCityScene(canvas, hooks = {}) {
 
   function placeToken(player, index, hop) {
     const sprite = player.sprite || "";
-    const standee = true;
-    const key = `s:${player.look}:${sprite.length}:${sprite.slice(-18)}:${LOOK_ART[player.look] || ""}`;
+    const key = `c:${player.look}:${sprite.length}:${sprite.slice(-18)}:${LOOK_ART[player.look] || ""}`;
     let g = tokenMap.get(player.id);
     if (!g || g.userData.key !== key) {
       if (g) actors.remove(g);
@@ -1427,7 +1335,7 @@ export function createCityScene(canvas, hooks = {}) {
       const index = move.path[i];
       const g = player ? placeToken(player, index, 0) : null;
       const next = move.path[Math.min(i + 1, move.path.length - 1)];
-      if (g?.userData.standee) {
+      if (g) {
         g.userData.moving = i < move.path.length - 1;
         g.userData.movedAt = performance.now();
         g.userData.fast = !!(fast || (move.faces && move.faces.length >= 2) || vehicle === "car");
@@ -1435,29 +1343,23 @@ export function createCityScene(canvas, hooks = {}) {
           const a = worldOf(index);
           const b = worldOf(next);
           g.userData.moveDir = new THREE.Vector3(b.x - a.x, 0, b.z - a.z).normalize();
-          const yaw = Math.atan2(b.x - a.x, b.z - a.z);
-          g.userData.moto.rotation.y = yaw;
-          g.userData.car.rotation.y = yaw;
+          g.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
         }
-      } else if (g && i < move.path.length - 1) {
-        const a = worldOf(index);
-        const b = worldOf(next);
-        g.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
       }
       if (i > 0) sfx(vehicle === "moto" ? "moto" : vehicle === "car" ? "car" : "step");
       const t0 = performance.now();
       while (performance.now() - t0 < step) {
         const u = (performance.now() - t0) / step;
-        if (g && !g.userData.standee) {
-          g.position.y = Math.sin(u * Math.PI) * (vehicle === "foot" ? 0.34 : 0.12);
+        if (g) {
+          g.position.y = Math.sin(u * Math.PI) * (vehicle === "foot" ? 0.28 : 0.08);
           poseWalk(g, performance.now() / 1000, true);
-        } else if (g?.userData.standee) updateStandee(g, performance.now() / 1000);
+        }
         focus(index, false);
         await wait(16);
       }
       if (g) {
         g.position.y = 0;
-        if (g.userData.standee && i === move.path.length - 1) g.userData.moving = false;
+        if (i === move.path.length - 1) g.userData.moving = false;
       }
       const ev = (move.events || []).find((e) => e.at === i);
       if (ev && /炸|雷|爆/.test(ev.text)) {
@@ -1486,7 +1388,7 @@ export function createCityScene(canvas, hooks = {}) {
     });
     const roller = lastState?.players?.[lastState.current];
     const rollerMesh = roller && tokenMap.get(roller.id);
-    if (rollerMesh?.userData.standee) {
+    if (rollerMesh) {
       rollerMesh.userData.toss = performance.now();
       burst(roller.pos, 0xfff1b0);
     }
@@ -1773,10 +1675,16 @@ export function createCityScene(canvas, hooks = {}) {
     }
     pond.rotation.y = Math.sin(t * 0.15) * 0.02;
     for (const actor of tokenMap.values()) {
-      if (actor.userData.standee) updateStandee(actor, t);
-      else if (!animLock) poseWalk(actor, t, false);
+      if (!animLock) poseWalk(actor, t, !!actor.userData.moving);
+      if (!actor.userData.moving) {
+        const dx = camera.position.x - actor.position.x;
+        const dz = camera.position.z - actor.position.z;
+        actor.rotation.y = Math.atan2(dx, dz);
+      }
       if (actor.userData.spiritMesh) actor.userData.spiritMesh.position.y = 1.15 + Math.sin(t * 3 + actor.position.x) * 0.1;
     }
+    if (sparkles.material) sparkles.material.opacity = 0.45 + Math.abs(Math.sin(t * 2.4)) * 0.4;
+    sparkles.rotation.y = t * 0.02;
     spiritLayer.children.forEach((fig, i) => {
       fig.position.y = 0.28 + Math.sin(t * 2.4 + i) * 0.14;
       if (fig.userData.halo) fig.userData.halo.rotation.z = t * 0.8;
@@ -1804,7 +1712,7 @@ export function createCityScene(canvas, hooks = {}) {
     scene.traverse((obj) => {
       if (obj.userData?.blink && obj.material) obj.material.emissiveIntensity = 0.6 + Math.sin(t * 8) * 0.7;
       if (obj.userData?.dropIn) obj.position.y += (0.16 - obj.position.y) * 0.2;
-      if (obj.userData?.exhaust) {
+      if (obj.userData?.exhaust === true && obj.material) {
         obj.position.y = 0.18 + Math.sin(t * 8) * 0.04;
         obj.material.opacity = 0.18 + Math.abs(Math.sin(t * 6)) * 0.22;
       }
@@ -1896,8 +1804,8 @@ export function createCityScene(canvas, hooks = {}) {
       const prop = new THREE.Group();
       prop.position.set(p.x, 0.2, p.z);
       if (info.id === "remote") {
-        const die = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.42), new THREE.MeshStandardMaterial({ map: pipTexture(info.face || 6), roughness: 0.28, metalness: 0.2, emissive: 0xc4922a, emissiveIntensity: 0.35 }));
-        die.position.y = 1.6;
+        const die = makeCartoonDie();
+        die.position.y = 1.2;
         prop.add(die);
         const ring = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.04, 8, 24), new THREE.MeshBasicMaterial({ color: 0xffe08a }));
         ring.rotation.x = Math.PI / 2;
@@ -1905,11 +1813,9 @@ export function createCityScene(canvas, hooks = {}) {
         prop.add(ring);
         prop.userData.spin = die;
       } else if (info.id === "turtle") {
-        prop.add(mesh(geo.sphere, mat(0x3d9a4c, { roughness: 0.45 }), 0.38, 0.22, 0.32, 0, 0.28, 0));
-        prop.add(mesh(geo.sphere, mat(0x6fbf62, { roughness: 0.4 }), 0.16, 0.12, 0.16, 0.28, 0.28, 0.1));
+        prop.add(makeCartoonTurtle());
       } else if (info.id === "reverse") {
-        addBox(prop, 0x8a3a28, 0.08, 0.9, 0.08, 0, 0.5, 0);
-        addBox(prop, 0xf0d48a, 0.55, 0.28, 0.06, 0.22, 0.82, 0);
+        prop.add(makeCartoonArrowSign());
       } else if (info.id === "buy") {
         addBox(prop, 0xe0b84a, 0.55, 0.04, 0.38, 0, 0.7, 0, { metalness: 0.4, roughness: 0.3 });
         prop.userData.drop = true;
@@ -1921,13 +1827,7 @@ export function createCityScene(canvas, hooks = {}) {
         prop.add(block);
         prop.userData.drop = true;
       } else if (info.id === "banish") {
-        const beam = mesh(geo.cyl, mat(0xffe08a, { emissive: 0xffd76a, emissiveIntensity: 0.8, transparent: true, opacity: 0.55 }), 0.12, 2.2, 0.12, 0, 1.4, 0);
-        prop.add(beam);
-        const charm = spriteFrom("spirit-caishen.png", 0.9, { centerY: 0.1 });
-        if (charm) {
-          charm.position.y = 1.8;
-          prop.add(charm);
-        }
+        prop.add(makeBanishBeam());
       } else if (info.id === "moto" || info.id === "car") {
         prop.add(info.id === "moto" ? makeMotorcycle(0xc42828) : makeCar(0xc42828));
       } else if (info.id === "free") {
@@ -1962,6 +1862,44 @@ export function createCityScene(canvas, hooks = {}) {
       cam.dist = 52;
       cam.pitch = 0.95;
       cam.yaw = 0.7;
+    },
+    showcaseProps() {
+      cam.follow = false;
+      const p = worldOf(0);
+      cam.tx = p.x;
+      cam.tz = p.z - 0.2;
+      cam.dist = 13.8;
+      cam.pitch = 0.86;
+      cam.yaw = 0.42;
+    },
+    placeShowcaseProps() {
+      while (items.children.length) items.remove(items.children[0]);
+      const specs = [
+        { make: () => makeMotorcycle(0xf0c14a), ox: -1.7, oz: -1.5, s: 1.7 },
+        { make: () => makeCar(0x4a8ad8), ox: 1.8, oz: -1.35, s: 1.45 },
+        { make: () => makeRoadblock(), ox: -2.1, oz: 0.4, s: 1.6 },
+        { make: () => makeMine(true), ox: -0.7, oz: 1.5, s: 1.9 },
+        { make: () => makeCartoonDie(), ox: 0.8, oz: 1.55, s: 1.35 },
+        { make: () => makeCartoonTurtle(), ox: 2.1, oz: 0.35, s: 1.45 },
+        { make: () => makeCartoonArrowSign(), ox: 0.1, oz: -2.0, s: 1.35 },
+      ];
+      const p = worldOf(0);
+      for (const spec of specs) {
+        const mesh = spec.make();
+        mesh.position.set(p.x + spec.ox, 0.5, p.z + spec.oz);
+        mesh.scale.setScalar(spec.s);
+        items.add(mesh);
+      }
+    },
+    frameOwned() {
+      cam.follow = false;
+      const a = tilePose(1);
+      const b = tilePose(4);
+      cam.tx = (a.lotX + b.x) / 2;
+      cam.tz = (a.lotZ + b.z) / 2;
+      cam.dist = 16.5;
+      cam.pitch = 0.72;
+      cam.yaw = 0.58;
     },
     pose() {
       return { dist: cam.dist, follow: cam.follow, tx: cam.tx, tz: cam.tz };

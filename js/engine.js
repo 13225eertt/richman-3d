@@ -710,7 +710,6 @@ export function startTurn(state) {
   if (player.detained > 0) {
     const whereKey = player.detainWhere === "jail" ? "jail" : player.detainWhere === "hotel" ? "hotel" : "hospital";
     const where = whereKey === "jail" ? "大牢" : whereKey === "hotel" ? "旅馆" : "医馆";
-    state.cutin = { kind: whereKey, playerId: player.id, at: Date.now() };
     state.pending = { type: "detain", where, whereKey, bail: whereKey === "hotel" ? 0 : bailOf(whereKey) };
   }
   return { monster };
