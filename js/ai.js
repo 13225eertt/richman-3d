@@ -24,15 +24,30 @@ import {
   useCard,
 } from "./engine.js";
 
+function cameFromTile(pos, from, dir) {
+  const nbs = neighborsOf(pos);
+  if (from != null && nbs.includes(from)) return from;
+  if (pos < 44) {
+    const prev = (pos + 43) % 44;
+    const next = (pos + 1) % 44;
+    return dir < 0 ? next : prev;
+  }
+  const i = pos - 44;
+  const prev = 44 + ((i + 15) % 16);
+  const next = 44 + ((i + 1) % 16);
+  return dir < 0 ? next : prev;
+}
+
 function walkDefault(pos, from, dir, steps) {
   let p = pos;
   let f = from;
   for (let i = 0; i < steps; i++) {
     const nbs = neighborsOf(p);
+    const back = cameFromTile(p, f, dir);
     let next;
-    if (dir < 0 && f != null && nbs.includes(f)) next = f;
+    if (dir < 0 && i === 0 && nbs.includes(back)) next = back;
     else {
-      const forward = nbs.filter((n) => n !== f);
+      const forward = nbs.filter((n) => n !== back);
       const opts = forward.length ? forward : nbs;
       next = opts.find((n) => (p < 44 ? n < 44 : n >= 44)) ?? opts[0] ?? p;
     }

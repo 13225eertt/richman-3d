@@ -618,22 +618,50 @@ export function endTurn(state) {
   state.ending = false;
 }
 
-function defaultNext(pos, from, dir) {
-  const opts = nextCandidates(pos, from, dir);
+function defaultNext(pos, from, dir, reverseFirst = false) {
+  const opts = nextCandidates(pos, from, dir, reverseFirst);
   if (!opts.length) return pos;
   if (opts.length === 1) return opts[0];
   const stay = opts.find((n) => (pos < 44 ? n < 44 : n >= 44));
   return stay ?? opts[0];
 }
 
-function nextCandidates(pos, from, dir) {
+/** Tile the walker just came from. Falls back to heading when `from` is stale (jail/hospital). */
+export function cameFromTile(pos, from, dir) {
   const nbs = neighborsOf(pos);
-  if (dir < 0) {
-    if (from != null && nbs.includes(from)) return [from];
-    return nbs.filter((n) => n !== from);
+  if (from != null && nbs.includes(from)) return from;
+  if (pos < 44) {
+    const prev = (pos + 43) % 44;
+    const next = (pos + 1) % 44;
+    return dir < 0 ? next : prev;
   }
-  const forward = nbs.filter((n) => n !== from);
+  const i = pos - 44;
+  const prev = 44 + ((i + 15) % 16);
+  const next = 44 + ((i + 1) % 16);
+  return dir < 0 ? next : prev;
+}
+
+function nextCandidates(pos, from, dir, reverseFirst = false) {
+  const nbs = neighborsOf(pos);
+  const back = cameFromTile(pos, from, dir);
+  if (dir < 0 && reverseFirst && nbs.includes(back)) return [back];
+  const forward = nbs.filter((n) => n !== back);
   return forward.length ? forward : nbs.slice();
+}
+
+function sliceMoveAnim(mv, base, playerId) {
+  const from = mv.shown ?? 0;
+  const path = mv.path.slice(from);
+  const events = (base?.events || mv.events || [])
+    .filter((e) => e.at >= from)
+    .map((e) => ({ ...e, at: e.at - from }));
+  mv.shown = Math.max(from, mv.path.length - 1);
+  return {
+    ...(base || {}),
+    path: path.length ? path : mv.path.slice(-1),
+    events,
+    playerId: playerId ?? base?.playerId,
+  };
 }
 
 function moveMonster(state) {
@@ -779,10 +807,11 @@ export function previewPosition(state, player, steps, firstChoice) {
   const facing = steps < 0 ? -player.dir : player.dir;
   const n = Math.abs(steps);
   for (let i = 0; i < n; i++) {
-    const cands = nextCandidates(pos, from, facing);
+    const reverseFirst = facing < 0 && i === 0;
+    const cands = nextCandidates(pos, from, facing, reverseFirst);
     let next;
     if (i === 0 && firstChoice != null && cands.includes(firstChoice)) next = firstChoice;
-    else next = defaultNext(pos, from, facing);
+    else next = defaultNext(pos, from, facing, reverseFirst);
     from = pos;
     pos = next;
     if (state.items.some((it) => it.tile === pos && it.kind === "roadblock")) break;
@@ -915,10 +944,11 @@ function continueMove(state) {
   if (!mv) return null;
   const dir = mv.sign < 0 ? -player.dir : player.dir;
   while (mv.remain > 0) {
-    const cands = nextCandidates(player.pos, player.from, dir);
+    const reverseFirst = dir < 0 && mv.path.length === 1;
+    const cands = nextCandidates(player.pos, player.from, dir, reverseFirst);
     if (cands.length > 1 && mv.choice == null) {
       state.pending = { type: "fork", options: cands.slice(), remain: mv.remain, playerId: player.id };
-      const partial = { path: mv.path.slice(), events: mv.events.slice(), playerId: player.id, fork: true };
+      const partial = sliceMoveAnim(mv, { events: mv.events.slice(), fork: true }, player.id);
       state.lastMove = partial;
       return partial;
     }
@@ -940,8 +970,9 @@ function continueMove(state) {
     }
   }
   const done = finishMove(state, player, mv.path, mv.events);
-  state.lastMove = done;
-  return done;
+  const anim = sliceMoveAnim(mv, done, player.id);
+  state.lastMove = anim;
+  return anim;
 }
 
 function movePlayer(state, player, steps) {
@@ -951,6 +982,7 @@ function movePlayer(state, player, steps) {
     path: [player.pos],
     events: [],
     choice: null,
+    shown: 0,
   };
   state.needLanding = false;
   return continueMove(state);
@@ -969,9 +1001,10 @@ export function forkBranchPath(state, first, count = 4) {
     const prev = pos;
     pos = next;
     from = prev;
-    const cands = nextCandidates(pos, from, dir);
+    const reverseFirst = dir < 0 && i === 0 && pos === player.pos;
+    const cands = nextCandidates(pos, from, dir, reverseFirst);
     if (!cands.length) break;
-    next = cands.length === 1 ? cands[0] : defaultNext(pos, from, dir);
+    next = cands.length === 1 ? cands[0] : defaultNext(pos, from, dir, reverseFirst);
   }
   return path;
 }
