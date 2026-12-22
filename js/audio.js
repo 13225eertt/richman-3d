@@ -28,8 +28,23 @@ let bgmVolume = 0.16;
 let customName = "";
 let customBuffer = null;
 let customEl = null;
-let customSrc = null;
 let customUrl = "";
+let customNeedsGesture = false;
+let customPlaying = false;
+let customError = "";
+let gestureArmed = false;
+
+const AUDIO_EXTS = [".mp3", ".m4a", ".wav", ".ogg", ".aac", ".flac", ".webm", ".opus"];
+const EXT_MIME = {
+  ".mp3": "audio/mpeg",
+  ".m4a": "audio/mp4",
+  ".wav": "audio/wav",
+  ".ogg": "audio/ogg",
+  ".aac": "audio/aac",
+  ".flac": "audio/flac",
+  ".webm": "audio/webm",
+  ".opus": "audio/ogg",
+};
 
 const MELODY = [
   523.25, 587.33, 659.25, 783.99, 659.25, 587.33, 523.25, 392.0,
@@ -71,54 +86,161 @@ function saveMute() {
 
 function openDb() {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(IDB_NAME, 1);
-    req.onupgradeneeded = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    try {
+      if (!globalThis.indexedDB) {
+        reject(new Error("IndexedDB unavailable"));
+        return;
+      }
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error || new Error("IndexedDB open failed"));
+    } catch (err) {
+      reject(err);
+    }
   });
 }
 
 async function idbSet(value) {
   const db = await openDb();
-  await new Promise((resolve, reject) => {
-    const tx = db.transaction(IDB_STORE, "readwrite");
-    tx.objectStore(IDB_STORE).put(value, "custom");
-    tx.oncomplete = resolve;
-    tx.onerror = () => reject(tx.error);
-  });
-  db.close();
+  try {
+    await new Promise((resolve, reject) => {
+      try {
+        const tx = db.transaction(IDB_STORE, "readwrite");
+        tx.objectStore(IDB_STORE).put(value, "custom");
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error || new Error("IndexedDB abort"));
+      } catch (err) {
+        reject(err);
+      }
+    });
+  } finally {
+    db.close();
+  }
 }
 
 async function idbGet() {
   const db = await openDb();
-  const value = await new Promise((resolve, reject) => {
-    const tx = db.transaction(IDB_STORE, "readonly");
-    const req = tx.objectStore(IDB_STORE).get("custom");
-    req.onsuccess = () => resolve(req.result || null);
-    req.onerror = () => reject(req.error);
-  });
-  db.close();
-  return value;
+  try {
+    return await new Promise((resolve, reject) => {
+      try {
+        const tx = db.transaction(IDB_STORE, "readonly");
+        const req = tx.objectStore(IDB_STORE).get("custom");
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => reject(req.error);
+      } catch (err) {
+        reject(err);
+      }
+    });
+  } finally {
+    db.close();
+  }
 }
 
 async function idbDel() {
   const db = await openDb();
-  await new Promise((resolve, reject) => {
-    const tx = db.transaction(IDB_STORE, "readwrite");
-    tx.objectStore(IDB_STORE).delete("custom");
-    tx.oncomplete = resolve;
-    tx.onerror = () => reject(tx.error);
-  });
-  db.close();
+  try {
+    await new Promise((resolve, reject) => {
+      try {
+        const tx = db.transaction(IDB_STORE, "readwrite");
+        tx.objectStore(IDB_STORE).delete("custom");
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error || new Error("IndexedDB abort"));
+      } catch (err) {
+        reject(err);
+      }
+    });
+  } finally {
+    db.close();
+  }
 }
 
 function applyMusicGain() {
   if (!musicGain || !ctx) return;
   const silent = muted || trackId === "off" || bgmVolume <= 0;
   musicGain.gain.setTargetAtTime(silent ? 0 : bgmVolume, ctx.currentTime, 0.04);
+}
+
+function applyCustomVolume() {
+  if (!customEl) return;
+  const silent = muted || trackId === "off" || bgmVolume <= 0;
+  customEl.muted = silent;
+  customEl.volume = silent ? 0 : bgmVolume;
+}
+
+function fileExt(name) {
+  const lower = String(name || "").toLowerCase();
+  const dot = lower.lastIndexOf(".");
+  return dot >= 0 ? lower.slice(dot) : "";
+}
+
+export function guessAudioMime(file) {
+  const type = String(file?.type || "").trim().toLowerCase();
+  if (type && type !== "application/octet-stream" && type !== "binary/octet-stream") return file.type;
+  return EXT_MIME[fileExt(file?.name)] || "audio/mpeg";
+}
+
+export function isLikelyAudioFile(file) {
+  if (!file) return false;
+  const type = String(file.type || "").trim().toLowerCase();
+  if (!type || type === "application/octet-stream" || type === "binary/octet-stream") return true;
+  if (type.startsWith("audio/") || type.startsWith("video/")) return true;
+  if (type.startsWith("image/") || type.startsWith("text/")) return AUDIO_EXTS.includes(fileExt(file.name));
+  return true;
+}
+
+function asArrayBuffer(value) {
+  if (!value) return null;
+  if (value instanceof ArrayBuffer) return value;
+  if (ArrayBuffer.isView(value)) {
+    return value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength);
+  }
+  return null;
+}
+
+function readWithFileReader(file) {
+  return new Promise((resolve, reject) => {
+    if (typeof FileReader === "undefined") {
+      reject(new Error("当前浏览器无法读取音乐文件"));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error || new Error("读取音乐失败"));
+    reader.readAsArrayBuffer(file);
+  });
+}
+
+export async function readAudioFileBuffer(file) {
+  if (!file) throw new Error("没有选到音乐文件");
+  if (typeof file.arrayBuffer === "function") {
+    try {
+      const buffer = await file.arrayBuffer();
+      if (buffer) return buffer;
+    } catch {
+      /* Android WebView may lack Blob.arrayBuffer or lose the handle; fall back. */
+    }
+  }
+  return readWithFileReader(file);
+}
+
+function shortReason(err) {
+  const name = err?.name || "";
+  const msg = String(err?.message || err || "").trim();
+  if (name && msg) return `${name}: ${msg}`.slice(0, 80);
+  return (name || msg || "未知错误").slice(0, 80);
+}
+
+function chineseReadError(err) {
+  if (err?.name === "NotReadableError") {
+    return "手机暂时读不到这个音乐文件，请把文件存到本地后再选一次";
+  }
+  return `音乐读取失败（${shortReason(err)}）`;
 }
 
 function applySfxGain() {
@@ -163,6 +285,7 @@ export function setMuted(v) {
   muted = !!v;
   saveMute();
   if (ctx) applyMute();
+  applyCustomVolume();
   if (muted) {
     stopEngine();
     stopBgm();
@@ -185,6 +308,9 @@ export function getBgmState() {
     muted,
     customName,
     hasCustom: !!customBuffer || !!customName,
+    needsGesture: customNeedsGesture,
+    playing: trackId === "custom" ? customPlaying || !!(customEl && !customEl.paused) : bgmOn,
+    customError,
     tracks: BGM_TRACKS,
   };
 }
@@ -193,7 +319,7 @@ export function setBgmVolume(v) {
   bgmVolume = Math.max(0, Math.min(1, Number(v) || 0));
   saveMute();
   applyMusicGain();
-  if (customEl) customEl.volume = 1;
+  applyCustomVolume();
   return bgmVolume;
 }
 
@@ -207,25 +333,31 @@ export function setSfxOn(v) {
 
 export async function unlock() {
   const ac = ensure();
-  if (!ac) return false;
-  if (ac.state === "suspended") {
+  if (ac?.state === "suspended") {
     try {
-      await ac.resume();
+      await Promise.race([
+        ac.resume(),
+        new Promise((resolve) => setTimeout(resolve, 400)),
+      ]);
     } catch {
-      return false;
+      /* Custom BGM uses an HTML audio element and can still play. */
     }
   }
-  unlocked = ac.state === "running";
-  if (unlocked && !customBuffer && customName) {
+  unlocked = !ac || ac.state === "running";
+  if (!customBuffer && (customName || trackId === "custom")) {
     try {
       await restoreCustom();
     } catch {
       /* ignore */
     }
   }
-  if (unlocked && !bgmOn && !muted && trackId !== "off") startBgm();
-  else if (unlocked && trackId === "custom" && customEl?.paused && !muted) playCustom();
-  return unlocked;
+  if (!muted && trackId === "custom") {
+    bgmOn = true;
+    await playCustom();
+  } else if (unlocked && !bgmOn && !muted && trackId !== "off") {
+    startBgm();
+  }
+  return unlocked || trackId === "custom";
 }
 
 function envGain(peak, dur, attack = 0.008) {
@@ -345,6 +477,7 @@ function scheduleBgm() {
 }
 
 function stopCustomPlayback() {
+  customPlaying = false;
   if (customEl) {
     try {
       customEl.pause();
@@ -354,43 +487,125 @@ function stopCustomPlayback() {
   }
 }
 
-function ensureCustomGraph() {
-  if (!ensure() || !customEl) return;
-  if (!customSrc) {
-    customSrc = ctx.createMediaElementSource(customEl);
-    customSrc.connect(musicGain);
+function ensureCustomEl() {
+  if (customEl) return customEl;
+  customEl = typeof Audio === "function" ? new Audio() : document.createElement("audio");
+  customEl.loop = true;
+  customEl.preload = "auto";
+  customEl.playsInline = true;
+  customEl.setAttribute("playsinline", "");
+  customEl.setAttribute("webkit-playsinline", "");
+  customEl.setAttribute("preload", "auto");
+  customEl.setAttribute("loop", "");
+  if (typeof document !== "undefined" && document.body && !customEl.isConnected) {
+    customEl.style.display = "none";
+    document.body.appendChild(customEl);
   }
+  customEl.addEventListener("playing", () => {
+    customPlaying = true;
+    customNeedsGesture = false;
+    customError = "";
+  });
+  customEl.addEventListener("pause", () => {
+    customPlaying = false;
+  });
+  customEl.addEventListener("error", () => {
+    customPlaying = false;
+    const mediaErr = customEl.error;
+    customError = mediaErr ? `无法播放（code ${mediaErr.code}）` : "无法播放这首音乐";
+  });
+  return customEl;
+}
+
+function armGestureResume() {
+  if (gestureArmed || typeof document === "undefined") return;
+  gestureArmed = true;
+  const resume = () => {
+    if (!customNeedsGesture || trackId !== "custom" || muted) return;
+    playCustom().then((ok) => {
+      if (ok) customNeedsGesture = false;
+    });
+  };
+  document.addEventListener("pointerdown", resume, { passive: true });
+  document.addEventListener("touchstart", resume, { passive: true });
+  document.addEventListener("click", resume, { passive: true });
+}
+
+async function invokePlay(el) {
+  let rejectErr = null;
+  let settled = false;
+  Promise.resolve()
+    .then(() => el.play())
+    .then(() => {
+      settled = true;
+    })
+    .catch((err) => {
+      rejectErr = err;
+      settled = true;
+    });
+  const started = Date.now();
+  while (!settled && Date.now() - started < 450) {
+    if (!el.paused) return;
+    await new Promise((resolve) => setTimeout(resolve, 40));
+  }
+  if (rejectErr) throw rejectErr;
 }
 
 async function playCustom() {
   if (!customBuffer) return false;
-  if (!customEl) {
-    customEl = new Audio();
-    customEl.loop = true;
-    customEl.preload = "auto";
-    customEl.crossOrigin = "anonymous";
-  }
+  const el = ensureCustomEl();
   if (!customUrl) {
-    const blob = new Blob([customBuffer.buffer], { type: customBuffer.type || "audio/mpeg" });
+    const bytes = asArrayBuffer(customBuffer.buffer);
+    if (!bytes) {
+      customError = "音乐数据无效";
+      return false;
+    }
+    const blob = new Blob([bytes], { type: customBuffer.type || "audio/mpeg" });
     customUrl = URL.createObjectURL(blob);
-    customEl.src = customUrl;
+    el.src = customUrl;
+    el.load();
   }
-  ensureCustomGraph();
+  applyCustomVolume();
   applyMusicGain();
   try {
-    await customEl.play();
+    await invokePlay(el);
+    if (el.paused) {
+      customNeedsGesture = true;
+      customPlaying = false;
+      armGestureResume();
+      return false;
+    }
+    customNeedsGesture = false;
+    customPlaying = true;
+    customError = "";
     return true;
-  } catch {
+  } catch (err) {
+    customPlaying = false;
+    if (err?.name === "NotAllowedError" || err?.name === "AbortError") {
+      customNeedsGesture = true;
+      armGestureResume();
+      return false;
+    }
+    customError = `这首音乐无法播放（${shortReason(err)}）`;
     return false;
   }
 }
 
 async function restoreCustom() {
   const saved = await idbGet();
-  if (!saved?.buffer) return false;
-  customBuffer = { buffer: saved.buffer, type: saved.type || "audio/mpeg" };
+  const buffer = asArrayBuffer(saved?.buffer);
+  if (!buffer) return false;
+  customBuffer = { buffer, type: saved.type || "audio/mpeg" };
   customName = saved.name || customName || "自定义音乐";
   return true;
+}
+
+export async function restoreCustomBgm() {
+  try {
+    return await restoreCustom();
+  } catch {
+    return false;
+  }
 }
 
 export async function setBgmTrack(id) {
@@ -400,28 +615,67 @@ export async function setBgmTrack(id) {
   stopBgm();
   if (trackId === "off" || muted) {
     applyMusicGain();
+    applyCustomVolume();
     return getBgmState();
   }
-  if (unlocked) startBgm();
+  if (unlocked || trackId === "custom") startBgm();
   return getBgmState();
 }
 
 export async function uploadCustomBgm(file) {
   if (!file) throw new Error("没有选到音乐文件");
-  const buffer = await file.arrayBuffer();
-  customBuffer = { buffer, type: file.type || "audio/mpeg" };
+  if (!isLikelyAudioFile(file)) {
+    throw new Error("请选择音频文件（mp3、m4a、wav 等）");
+  }
+  let buffer;
+  try {
+    buffer = await readAudioFileBuffer(file);
+  } catch (err) {
+    throw new Error(chineseReadError(err));
+  }
+  const bytes = asArrayBuffer(buffer);
+  if (!bytes || !bytes.byteLength) throw new Error("音乐文件是空的，请换一首再试");
+  const type = guessAudioMime(file);
+  customBuffer = { buffer: bytes, type };
   customName = file.name || "自定义音乐";
+  customError = "";
+  customNeedsGesture = false;
   if (customUrl) {
     URL.revokeObjectURL(customUrl);
     customUrl = "";
   }
-  await idbSet({ name: customName, type: customBuffer.type, buffer });
+  if (customEl) {
+    try {
+      customEl.pause();
+      customEl.removeAttribute("src");
+      customEl.load();
+    } catch {
+      /* ignore */
+    }
+  }
+  let persistError = "";
+  try {
+    await idbSet({ name: customName, type, buffer: bytes.slice(0) });
+  } catch (err) {
+    persistError = shortReason(err);
+  }
   trackId = "custom";
   saveMute();
   stopBgm();
-  await unlock();
-  startBgm();
-  return getBgmState();
+  try {
+    await unlock();
+  } catch {
+    /* ignore */
+  }
+  bgmOn = true;
+  const played = await playCustom();
+  if (!played && customError && !customNeedsGesture) {
+    throw new Error(customError);
+  }
+  const state = getBgmState();
+  state.persistError = persistError;
+  state.played = played;
+  return state;
 }
 
 export async function clearCustomBgm() {
@@ -430,6 +684,8 @@ export async function clearCustomBgm() {
   customUrl = "";
   customBuffer = null;
   customName = "";
+  customNeedsGesture = false;
+  customError = "";
   try {
     await idbDel();
   } catch {
@@ -443,14 +699,15 @@ export async function clearCustomBgm() {
 }
 
 export function startBgm() {
-  if (!ensure() || muted || trackId === "off") return;
-  bgmOn = true;
-  applyMusicGain();
+  if (muted || trackId === "off") return;
   if (trackId === "custom") {
-    stopCustomPlayback();
+    bgmOn = true;
     playCustom();
     return;
   }
+  if (!ensure()) return;
+  bgmOn = true;
+  applyMusicGain();
   stopCustomPlayback();
   if (bgmTimer) return;
   bgmStep = 0;
@@ -653,7 +910,7 @@ export function stopEngine() {
 
 export function bindUnlock(root = document) {
   loadMute();
-  restoreCustom().catch(() => {});
+  restoreCustomBgm();
   const go = () => {
     unlock();
   };
