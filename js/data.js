@@ -13,10 +13,10 @@ export const SMALL_MAX_LEVEL = 4;
 export const LARGE_MAX_LEVEL = 3;
 
 export const CHARACTERS = [
-  { id: "shu", name: "阿宁", emoji: "🧒", color: "#e23b3b", persona: "aggressive", blurb: "红金锦衣少年" },
-  { id: "fu", name: "青砚", emoji: "📘", color: "#1f6bff", persona: "careful", blurb: "青衫账房先生" },
-  { id: "qian", name: "金宝", emoji: "🐯", color: "#12c46a", persona: "gambler", blurb: "金纹市井掌柜" },
-  { id: "lin", name: "绛雪", emoji: "🌸", color: "#c44dff", persona: "balanced", blurb: "绛紫襦裙姑娘" },
+  { id: "shu", name: "阿宁", emoji: "🧒", color: "#d93829", persona: "aggressive", blurb: "红金锦衣少年", art: "aning" },
+  { id: "fu", name: "青砚", emoji: "📘", color: "#2563eb", persona: "careful", blurb: "蓝白书生少女", art: "qingyan" },
+  { id: "qian", name: "金宝", emoji: "🐯", color: "#e6a817", persona: "gambler", blurb: "金红小财主", art: "jinbao" },
+  { id: "lin", name: "翠竹", emoji: "🌿", color: "#1f9d63", persona: "balanced", blurb: "翠绿侠女", art: "cuizhu" },
   { id: "chao", name: "潮酷少年", emoji: "🧑", color: "#ff7a18", persona: "balanced", blurb: "真人主角", preset: true },
 ];
 
