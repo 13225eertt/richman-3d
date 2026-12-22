@@ -886,6 +886,27 @@ button { cursor: pointer; }
 }
 .bgm-sheet h3 { margin: 0 0 4px; font-size: 20px; color: #1d4a78; }
 .bgm-now { margin: 0 0 10px; color: #4a7aaa; font-size: 13px; font-weight: 700; }
+.bgm-status {
+  margin: 0 0 8px;
+  min-height: 1.2em;
+  color: #1d4a78;
+  font-size: 13px;
+  font-weight: 700;
+}
+.bgm-hint { margin: 8px 0 0; color: #4a7aaa; font-size: 12px; font-weight: 600; }
+#bgm-file-input {
+  position: fixed;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.bgm-actions label.btn {
+  display: grid;
+  place-items: center;
+  text-align: center;
+  cursor: pointer;
+}
 .bgm-track {
   width: 100%;
   min-height: 46px;
