@@ -267,12 +267,86 @@ button { cursor: pointer; }
 }
 .spirit-banner {
   top: calc(128px + var(--safe-t));
-  padding: 8px 16px;
-  border-radius: 999px;
+  padding: 8px 16px 10px;
+  border-radius: 18px;
   background: linear-gradient(90deg, #9d2430, #e4b65a);
   color: #fff8ec;
   font-weight: 800;
+  max-width: min(340px, calc(100% - 24px));
+  text-align: center;
 }
+.spirit-banner b { display: block; font-size: 15px; }
+.spirit-banner small { display: block; margin-top: 4px; font-weight: 600; font-size: 12px; opacity: .95; }
+.pick-banner {
+  position: absolute;
+  z-index: 24;
+  top: calc(118px + var(--safe-t));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 8px 14px;
+  border-radius: 999px;
+  background: rgba(28, 52, 88, .92);
+  color: #fff8ec;
+  font-weight: 700;
+  font-size: 13px;
+  box-shadow: 0 8px 18px rgba(0,0,0,.22);
+  pointer-events: auto;
+  max-width: calc(100% - 20px);
+  white-space: nowrap;
+}
+.pick-banner[hidden] { display: none !important; }
+.pick-banner button {
+  border: 0;
+  border-radius: 999px;
+  background: #f0c14a;
+  color: #3a250f;
+  font-weight: 800;
+  padding: 4px 10px;
+}
+.spirit-pop {
+  position: absolute;
+  z-index: 28;
+  left: 50%;
+  top: calc(168px + var(--safe-t));
+  transform: translateX(-50%);
+  width: min(300px, calc(100% - 28px));
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: #fff8ec;
+  color: #2a1840;
+  box-shadow: 0 10px 24px rgba(0,0,0,.24);
+  pointer-events: auto;
+}
+.spirit-pop[hidden] { display: none !important; }
+.spirit-pop h3 { margin: 0 0 6px; font-size: 16px; }
+.spirit-pop p { margin: 6px 0; font-size: 13px; line-height: 1.45; }
+.spirit-pop .tag {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 11px;
+  font-weight: 800;
+}
+.spirit-pop .tag.good { background: #d8f5c8; color: #1f7a38; }
+.spirit-pop .tag.bad { background: #f8d0d8; color: #9d2430; }
+.chip-spirit {
+  border: 0;
+  background: transparent;
+  padding: 0 2px;
+  font-size: 16px;
+  line-height: 1;
+}
+.spirit-guide { display: grid; gap: 8px; margin: 8px 0 12px; }
+.spirit-guide article {
+  background: rgba(36, 23, 15, .05);
+  border-radius: 12px;
+  padding: 8px 10px;
+}
+.spirit-guide b { display: block; }
+.spirit-guide small { color: var(--muted); }
 .cutin {
   inset: 0;
   left: 0;

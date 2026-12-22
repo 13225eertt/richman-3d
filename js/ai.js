@@ -14,6 +14,7 @@ import {
   landPrice,
   upgradeOwned,
   livingPlayers,
+  listTargets,
   previewPosition,
   resolveAll,
   rollAndMove,
@@ -172,13 +173,19 @@ function pathLoss(state, player, sign) {
   return { loss, hits };
 }
 
+function itemTargets(state, cardId) {
+  return new Set(listTargets(state, cardId).map((t) => t.value));
+}
+
 function bestBlock(state, player) {
   const card = cardById(player, "block");
   if (!card) return null;
+  const allowed = itemTargets(state, "block");
   let best = null;
   for (const other of others(state, player)) {
     for (let step = 2; step <= 9; step++) {
       const dest = previewPosition(state, other, step);
+      if (!allowed.has(dest)) continue;
       const prop = state.props[dest];
       if (!prop || prop.owner !== player.id || prop.mortgaged) continue;
       if (TILES[dest].kind === "start") continue;
@@ -194,6 +201,7 @@ function bestBlock(state, player) {
 function placeAhead(state, player, cardId, minStep, maxStep) {
   const card = cardById(player, cardId);
   if (!card || state.items.length >= 8) return null;
+  const allowed = itemTargets(state, cardId);
   const foes = others(state, player).sort((a, b) => b.cash - a.cash);
   const foe = foes[0];
   if (!foe) return null;
@@ -211,8 +219,15 @@ function placeAhead(state, player, cardId, minStep, maxStep) {
       }
     }
     if (blocked) continue;
+    if (!allowed.has(pos)) continue;
     if (TILES[pos].kind === "start") continue;
     if (state.items.some((it) => it.tile === pos)) continue;
+    const prop = state.props[pos];
+    if (prop && prop.owner === player.id) continue;
+    return { uid: card.uid, target: pos };
+  }
+  for (const pos of allowed) {
+    if (TILES[pos].kind === "start") continue;
     const prop = state.props[pos];
     if (prop && prop.owner === player.id) continue;
     return { uid: card.uid, target: pos };

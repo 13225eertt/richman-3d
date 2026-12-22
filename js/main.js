@@ -1,6 +1,6 @@
 /** Solo loop, online rooms, and 3D board wiring. */
 
-import { CHARACTERS, CARDS, TILES, START_CASH, normalizeStartingCash } from "./data.js";
+import { CHARACTERS, CARDS, TILES, SPIRITS, START_CASH, normalizeStartingCash } from "./data.js";
 import { cutoutFile } from "./chroma.js";
 import { aiDevelop, chooseDice, decide, pickCard } from "./ai.js";
 import * as audio from "./audio.js";
@@ -338,6 +338,8 @@ function abortWaits() {
   if (targetWait) { const r = targetWait; targetWait = null; r(null); }
   ui.closeDrawer();
   ui.setPickSet(null);
+  ui.hidePickBanner();
+  ui.hideSpiritPop();
 }
 function decisionIsHuman() {
   if (session.autoplay || !state?.pending) return false;
@@ -357,7 +359,7 @@ function playCues() {
   if (key === lastCueKey) return;
   lastCueKey = key;
   if (spirit?.line) {
-    ui.showSpiritBanner(spirit.line);
+    ui.showSpiritBanner(spirit.line, spirit.desc || SPIRITS[spirit.id]?.desc);
     speakSpirit(spirit.line);
     ensureScene().playSpiritFx?.(spirit);
   }
@@ -1035,7 +1037,28 @@ function askTarget(spec, cardId) {
     return Promise.resolve(null);
   }
   const tileLike = spec.target === "tile" || spec.target === "lot" || spec.target === "building";
-  if (tileLike) ui.setPickSet(targets.map((t) => t.value));
+  if (tileLike) {
+    const ids = targets.map((t) => t.value);
+    ui.closeDrawer();
+    ui.setPickSet(ids);
+    const verb = cardId === "buy" ? "购买" : cardId === "wreck" ? "拆除" : "放置";
+    ui.showPickBanner(`点击棋盘高亮格子${verb}${spec.name}`);
+    if (cardId === "bomb") ui.showPickBanner("点击棋盘高亮格子放置炸弹");
+    ui.bindPickCancel(() => {
+      if (targetWait) targetWait(null);
+    });
+    ensureScene().framePick?.(ids);
+    paint();
+    return new Promise((resolve) => {
+      targetWait = (value) => {
+        targetWait = null;
+        ui.setPickSet(null);
+        ui.hidePickBanner();
+        paint();
+        resolve(value);
+      };
+    });
+  }
   paint();
   ui.openDrawer(ui.targetHTML(`使用${spec.name}`, targets));
   return new Promise((resolve) => {
@@ -1094,6 +1117,7 @@ function handleDrawer(data) {
   if (data.d === "cancel") {
     if (targetWait) targetWait(null);
     else ui.closeDrawer();
+    ui.hidePickBanner();
     return;
   }
   if (data.d === "target") {
@@ -1150,6 +1174,7 @@ function handleDrawer(data) {
     return;
   }
   if (data.d === "rules") { ui.openDrawer(ui.rulesHTML()); return; }
+  if (data.d === "spirits") { ui.openDrawer(ui.spiritsHTML()); return; }
   if (data.d === "save") {
     if (!session.online) saveGame();
     generation += 1;

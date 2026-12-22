@@ -214,9 +214,9 @@ export function levelName(tile, level, building) {
 
 export const CARDS = {
   remote: { name: "遥控骰子", emoji: "🎯", cost: 18, desc: "指定本次前进的点数", target: "number" },
-  block: { name: "路障", emoji: "🚧", cost: 8, desc: "放在一格上，走到的人会停下", target: "tile" },
-  mine: { name: "地雷", emoji: "💣", cost: 10, desc: "踩中者损失一笔现金", target: "tile" },
-  bomb: { name: "炸弹", emoji: "💥", cost: 14, desc: "踩中者受伤，被送进医院", target: "tile" },
+  block: { name: "路障", emoji: "🚧", cost: 8, desc: "放在身边 5 步内的格子上，走到的人会停下", target: "tile" },
+  mine: { name: "地雷", emoji: "💣", cost: 10, desc: "放在身边 5 步内，踩中者损失一笔现金", target: "tile" },
+  bomb: { name: "炸弹", emoji: "💥", cost: 14, desc: "放在身边 5 步内，踩中者受伤并被送进医院", target: "tile" },
   equal: { name: "均富卡", emoji: "⚖️", cost: 16, desc: "与一名玩家平均现金", target: "player" },
   free: { name: "免费卡", emoji: "🎫", cost: 12, desc: "抵消下一次过路费", target: "none" },
   audit: { name: "查税卡", emoji: "🔍", cost: 12, desc: "抽查一名玩家 15% 的现金", target: "player" },
@@ -231,13 +231,13 @@ export const CARDS = {
 };
 
 export const SPIRITS = {
-  angel: { id: "angel", name: "小天使", emoji: "👼", good: true, turns: 4, line: "小天使庇佑，平安顺遂！" },
-  wealth: { id: "wealth", name: "财神", emoji: "💰", good: true, turns: 4, line: "财神附体，财源滚滚来！" },
-  fortune: { id: "fortune", name: "福神", emoji: "🧧", good: true, turns: 4, line: "福神降临，好运挡不住！" },
-  earth: { id: "earth", name: "土地公", emoji: "🗿", good: true, turns: 3, line: "土地公护佑，地盘稳如山！" },
-  poverty: { id: "poverty", name: "穷神", emoji: "👻", good: false, turns: 4, line: "糟糕，穷神缠身，荷包要空啦！" },
-  badluck: { id: "badluck", name: "衰神", emoji: "💀", good: false, turns: 4, line: "不好，衰神附体，诸事不顺！" },
-  confusion: { id: "confusion", name: "糊涂神", emoji: "😵", good: false, turns: 3, line: "迷迷糊糊，糊涂神上身啦！" },
+  angel: { id: "angel", name: "小天使", emoji: "👼", good: true, turns: 4, line: "小天使庇佑，平安顺遂！", desc: "走过自己未抵押且未满级的房产时免费升一级，持续 4 回合。" },
+  wealth: { id: "wealth", name: "财神", emoji: "💰", good: true, turns: 4, line: "财神附体，财源滚滚来！", desc: "自己免付过路费，名下小地过路费提高 50%，持续 4 回合。" },
+  fortune: { id: "fortune", name: "福神", emoji: "🧧", good: true, turns: 4, line: "福神降临，好运挡不住！", desc: "买地和升级半价，每回合开始获得一张道具卡，持续 4 回合。" },
+  earth: { id: "earth", name: "土地公", emoji: "🗿", good: true, turns: 3, line: "土地公护佑，地盘稳如山！", desc: "踩到别人未抵押且不超过 1 级的小地时收归己有，持续 3 回合。" },
+  poverty: { id: "poverty", name: "穷神", emoji: "👻", good: false, turns: 4, line: "糟糕，穷神缠身，荷包要空啦！", desc: "过路费翻倍，每回合开始若现金不少于 200 则被收走 200 元，持续 4 回合。" },
+  badluck: { id: "badluck", name: "衰神", emoji: "💀", good: false, turns: 4, line: "不好，衰神附体，诸事不顺！", desc: "名下小地过路费降为 90%，每回合开始有 40% 概率丢失最多 300 元，持续 4 回合。" },
+  confusion: { id: "confusion", name: "糊涂神", emoji: "😵", good: false, turns: 3, line: "迷迷糊糊，糊涂神上身啦！", desc: "每回合开始可能丢掉一张手牌，或被随机改掉骰子数量，持续 3 回合。" },
 };
 
 export const BAD_SPIRITS = ["poverty", "badluck", "confusion"];

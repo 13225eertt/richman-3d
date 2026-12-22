@@ -148,7 +148,7 @@ function possess(state, player, id) {
   if (!spec) return;
   player.spirit = id;
   player.spiritLeft = spec.turns;
-  state.spiritFx = { playerId: player.id, id, good: spec.good, at: state.log.length, line: spec.line };
+  state.spiritFx = { playerId: player.id, id, good: spec.good, at: state.log.length, line: spec.line, desc: spec.desc, turns: spec.turns };
   state.voiceCue = { playerId: player.id, kind: "spirit", spirit: id, line: spec.line };
   const line = `${player.name} 被${spec.name}附身，持续 ${spec.turns} 回合。`;
   pushLog(state, line);
@@ -1529,6 +1529,32 @@ function applyNews(state, news) {
   }
 }
 
+export const ITEM_PLACE_RANGE = 5;
+
+/** Road-graph BFS. Walks every link, including forks, in both directions. */
+export function tilesWithinSteps(from, maxSteps = ITEM_PLACE_RANGE) {
+  const start = Number(from);
+  const limit = Math.max(0, maxSteps | 0);
+  if (!Number.isInteger(start) || start < 0 || start >= BOARD_LEN) return [];
+  const dist = new Map([[start, 0]]);
+  const queue = [start];
+  for (let i = 0; i < queue.length; i++) {
+    const cur = queue[i];
+    const d = dist.get(cur);
+    if (d >= limit) continue;
+    for (const nb of neighborsOf(cur)) {
+      if (dist.has(nb)) continue;
+      dist.set(nb, d + 1);
+      queue.push(nb);
+    }
+  }
+  return queue;
+}
+
+function inItemRange(player, tile) {
+  return tilesWithinSteps(player?.pos ?? 0, ITEM_PLACE_RANGE).includes(tile);
+}
+
 function validItemTile(state, tile) {
   if (tile == null || tile < 0 || tile >= BOARD_LEN) return false;
   if (TILES[tile].kind === "start") return false;
@@ -1545,6 +1571,7 @@ function validateTarget(state, cardId, target, player) {
   }
   if (cardId === "block" || cardId === "mine" || cardId === "bomb") {
     if (!validItemTile(state, target)) return "这个格子不能放道具";
+    if (!inItemRange(player, target)) return "只能放在身边 5 步以内的格子";
     if (state.items.length >= 8) return "地图上的道具太多了";
     return "";
   }
@@ -2024,8 +2051,10 @@ export function listTargets(state, cardId) {
     return out;
   }
   if (cardId === "block" || cardId === "mine" || cardId === "bomb") {
+    const reach = new Set(tilesWithinSteps(player.pos, ITEM_PLACE_RANGE));
     const out = [];
     for (let i = 0; i < BOARD_LEN; i++) {
+      if (!reach.has(i)) continue;
       if (TILES[i].kind === "start") continue;
       if (state.items.some((it) => it.tile === i)) continue;
       out.push({ value: i, label: tileLabel(TILES[i]) });

@@ -14,6 +14,8 @@ import {
   makeLargeBuilding,
   makeSaleSign,
   makeSmallBuilding,
+  makeWeepingWillow,
+  makeWoodenBoat,
   put,
   roundedGeom,
 } from "./cartoon3d.js";
@@ -33,7 +35,7 @@ export function applyGuofengTextures() {
   // Pure 3D cartoon board: no painted 2D texture packs.
 }
 
-export function makeRoadTile(color = 0xfff6ea) {
+export function makeRoadTile(color = 0xff8a9a) {
   return makeCartoonRoadTile(color);
 }
 
@@ -69,7 +71,15 @@ export function makeLotusPond() {
 }
 
 export function makeWillow(scale = 1) {
+  return makeWeepingWillow(scale);
+}
+
+export function makeRoundTree(scale = 1) {
   return makeCartoonTree(0, 0, scale);
+}
+
+export function makeBoat() {
+  return makeWoodenBoat();
 }
 
 export function makeLantern() {
@@ -92,9 +102,9 @@ function waterCanvas() {
   c.height = 256;
   const g = c.getContext("2d");
   const grd = g.createLinearGradient(0, 0, 256, 256);
-  grd.addColorStop(0, "#4ec8ee");
-  grd.addColorStop(0.45, "#7adcf8");
-  grd.addColorStop(1, "#3bb8e0");
+  grd.addColorStop(0, "#1494c4");
+  grd.addColorStop(0.45, "#1eb4d8");
+  grd.addColorStop(1, "#0e7eae");
   g.fillStyle = grd;
   g.fillRect(0, 0, 256, 256);
   for (let i = 0; i < 40; i++) {
@@ -111,14 +121,14 @@ function waterCanvas() {
 }
 
 export const waterMaterial = new THREE.MeshPhysicalMaterial({
-  color: 0x6ad4f4,
+  color: 0x1aa6d0,
   map: waterCanvas(),
-  roughness: 0.12,
-  metalness: 0.16,
-  clearcoat: 0.85,
-  clearcoatRoughness: 0.12,
-  emissive: 0x2aa8d0,
-  emissiveIntensity: 0.18,
+  roughness: 0.1,
+  metalness: 0.2,
+  clearcoat: 0.92,
+  clearcoatRoughness: 0.1,
+  emissive: 0x0a6a98,
+  emissiveIntensity: 0.22,
 });
 
 export { gloss, put, roundedGeom };
