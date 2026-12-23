@@ -104,6 +104,7 @@ export function createRoomLoop(room, api) {
         await pause(350);
         settleLanding(state);
       }
+      if (state.lastMove) continue;
       if (!state.pending) break;
       const who = actorIndex(state);
       let decision;
@@ -120,7 +121,7 @@ export function createRoomLoop(room, api) {
         if (decision?.kind === "card") continue;
       }
       applyDecision(state, decision);
-      await push(null);
+      if (!state.lastMove) await push(null);
       if (!state.beganTurn || state.over) break;
     }
   }
@@ -131,7 +132,7 @@ export function createRoomLoop(room, api) {
       const pick = pickCard(room.state);
       if (!pick) return;
       useCard(room.state, pick.uid, pick.target);
-      await push(null);
+      if (!room.state.lastMove) await push(null);
       await pause(room.fast ? 0 : AI_CARD_LINGER_MS);
       await drain();
     }
@@ -229,7 +230,7 @@ export function createRoomLoop(room, api) {
       if (!canPlayCards(state)) return { ok: false, reason: "现在不能出牌" };
       const res = useCard(state, action.uid, action.target ?? null);
       if (!res.ok) return res;
-      push(null);
+      if (!state.lastMove) push(null);
       if (state.pending || state.needLanding || state.lastMove) resolveWait({ kind: "card" });
       return { ok: true, reason: res.reason };
     }

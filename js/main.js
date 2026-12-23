@@ -558,6 +558,7 @@ async function drain(gen) {
         settleLanding(state);
         paint();
       }
+      if (state.lastMove) continue;
       if (!state.pending) break;
       let decision;
       if (decisionIsHuman()) {
