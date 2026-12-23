@@ -1262,7 +1262,6 @@ export function createCityScene(canvas, hooks = {}) {
     hooks.onEngine?.(null);
     animLock = false;
     walkJob = null;
-    if (lastState) sync(lastState);
     job.resolve();
   }
 
@@ -1790,7 +1789,12 @@ export function createCityScene(canvas, hooks = {}) {
     if (state.pending?.type !== "fork") clearForkGuides();
     for (const tile of TILES) rebuildTile(tileRoots[tile.index], state, tile);
     if (!animLock) {
-      for (const player of state.players) placeToken(player, player.pos, 0);
+      for (const player of state.players) {
+        const pos = state.lastMove && state.lastMove.playerId === player.id && state.lastMove.path?.length
+          ? state.lastMove.path[0]
+          : player.pos;
+        placeToken(player, pos, 0);
+      }
     }
     syncItems(state);
     while (spiritLayer.children.length) spiritLayer.remove(spiritLayer.children[0]);
