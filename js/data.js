@@ -111,98 +111,105 @@ const RAW = [
   ["prop", "柳岸巷", 0],
   ["prop", "石桥头", 0],
   ["prop", "浣纱埠", 0],
+  ["prop", "荷香里", 0],
   ["bonus", "加钱", 0],
-  ["shop", "商店", 0],
-  ["fate", "命运", 0],
-  ["chance", "机会", 0],
-  ["large", "荷香坊", 0],
-  ["news", "新闻", 0],
-  ["penalty", "扣钱", 0],
+  ["prop", "听雨巷", 0],
   ["prop", "青石巷", 0],
   ["prop", "茶马铺", 0],
+  ["shop", "商店", 0],
   ["prop", "布庄街", 0],
-  ["cardtile", "拾卡", 0],
+  ["prop", "灯市口", 0],
+  ["prop", "米行街", 0],
+  ["fate", "命运", 0],
+  ["news", "新闻", 0],
   ["points", "点券", 0],
   ["chance", "机会", 1],
   ["prop", "朱雀坊", 1],
   ["prop", "状元巷", 1],
+  ["large", "荷香坊", 1],
+  ["large", "荷香坊", 1],
   ["prop", "绣楼街", 1],
+  ["prop", "鼓楼巷", 1],
   ["magic", "魔法屋", 1],
-  ["shop", "商店", 1],
-  ["minigame", "小游戏", 1],
-  ["lottery", "彩票", 1],
-  ["large", "集市口", 1],
-  ["fate", "命运", 1],
-  ["bonus", "加钱", 1],
+  ["prop", "长街口", 1],
   ["prop", "南市巷", 1],
   ["prop", "绣坊街", 1],
+  ["shop", "商店", 1],
   ["prop", "鼓楼前", 1],
+  ["prop", "望湖楼", 1],
   ["penalty", "扣钱", 1],
-  ["cardtile", "拾卡", 1],
+  ["bonus", "加钱", 1],
   ["news", "新闻", 2],
+  ["prop", "归帆埠", 2],
   ["prop", "东桥头", 2],
   ["prop", "金鳞街", 2],
+  ["cardtile", "拾卡", 2],
   ["prop", "花市口", 2],
-  ["shop", "商店", 2],
+  ["prop", "珠市街", 2],
+  ["prop", "莲汀巷", 2],
   ["points", "点券", 2],
-  ["magic", "魔法屋", 2],
+  ["prop", "金鳞里", 2],
+  ["prop", "宝珠巷", 2],
   ["minigame", "小游戏", 2],
-  ["large", "朱雀台", 2],
-  ["chance", "机会", 2],
-  ["lottery", "彩票", 2],
+  ["prop", "玉带巷", 2],
   ["prop", "玉带桥", 2],
-  ["prop", "西岛口", 2],
-  ["prop", "回澜亭", 2],
+  ["lottery", "彩票", 2],
   ["fate", "命运", 2],
-  ["bonus", "加钱", 2],
   ["bank", "钱庄", 3],
+  ["prop", "回澜亭", 3],
   ["prop", "北岛台", 3],
   ["prop", "藏珍坞", 3],
-  ["prop", "聚宝巷", 3],
-  ["tax", "税务局", 3],
-  ["stock", "证券", 3],
-  ["shop", "商店", 3],
-  ["news", "新闻", 3],
-  ["large", "东岸坊", 3],
+  ["large", "集市口", 3],
+  ["large", "集市口", 3],
   ["penalty", "扣钱", 3],
-  ["cardtile", "拾卡", 3],
-  ["prop", "回澜里", 3],
-  ["prop", "听潮巷", 3],
-  ["prop", "望月街", 3],
-  ["points", "点券", 3],
-  ["magic", "魔法屋", 3],
-  ["lottery", "元宝", 3],
-  ["bonus", "加钱", 3],
   ["shop", "商店", 3],
-  ["fate", "命运", 3],
+  ["prop", "东岛口", 3],
+  ["prop", "珠市口", 3],
+  ["prop", "回澜里", 3],
   ["chance", "机会", 3],
+  ["large", "朱雀台", 3],
+  ["large", "朱雀台", 3],
+  ["cardtile", "拾卡", 3],
+  ["prop", "望月街", 3],
+  ["lottery", "元宝", 3],
   ["prop", "南岛口", 3],
   ["prop", "莲池巷", 3],
   ["prop", "荷风里", 3],
-  ["news", "新闻", 3],
-  ["penalty", "扣钱", 3],
-  ["cardtile", "拾卡", 3],
-  ["points", "点券", 3],
-  ["minigame", "小游戏", 3],
-  ["magic", "魔法屋", 3],
-  ["shop", "商店", 3],
-  ["lottery", "彩票", 3],
-  ["chance", "机会", 3],
-  ["bonus", "加钱", 3],
   ["fate", "命运", 3],
+  ["prop", "西岛巷", 3],
+  ["prop", "北岛口", 3],
+  ["bonus", "加钱", 3],
   ["news", "新闻", 3],
+  ["shop", "商店", 3],
+  ["large", "东岸坊", 3],
+  ["large", "东岸坊", 3],
+  ["magic", "魔法屋", 3],
+  ["penalty", "扣钱", 3],
+  ["prop", "宝珠里", 3],
+  ["prop", "玉泉街", 3],
+  ["chance", "机会", 3],
+  ["prop", "回春里", 3],
+  ["prop", "听泉巷", 3],
+  ["shop", "商店", 3],
+  ["chance", "机会", 3],
   ["prop", "东岸巷", 3],
+  ["stock", "证券", 3],
+  ["tax", "税务局", 3],
+  ["cardtile", "拾卡", 3],
   ["prop", "金波里", 3],
   ["prop", "银滩街", 3],
-  ["news", "新闻", 3],
-  ["penalty", "扣钱", 3],
-  ["cardtile", "拾卡", 3],
-  ["points", "点券", 3],
-  ["shop", "商店", 3],
-  ["minigame", "小游戏", 3],
   ["magic", "魔法屋", 3],
-  ["bank", "钱庄", 3],
-  ["chance", "机会", 3],
+  ["points", "点券", 3],
+  ["lottery", "彩票", 3],
+  ["prop", "临水街", 3],
+  ["minigame", "小游戏", 3],
+];
+
+export const LARGE_LOT_PAIRS = [
+  [19, 20],
+  [52, 53],
+  [60, 61],
+  [74, 75],
 ];
 
 export const TILES = RAW.map((row, index) => {
@@ -216,6 +223,8 @@ export const TILES = RAW.map((row, index) => {
     district: row[2],
     group: row[2],
     large: rawKind === "large",
+    lotId: index,
+    lotPair: null,
     fork: false,
   };
   if (kind === "property") tile.city = GROUPS[row[2]].name;
@@ -224,7 +233,31 @@ export const TILES = RAW.map((row, index) => {
   return tile;
 });
 
+for (const [a, b] of LARGE_LOT_PAIRS) {
+  const id = Math.min(a, b);
+  for (const index of [a, b]) {
+    TILES[index].large = true;
+    TILES[index].lotId = id;
+    TILES[index].lotPair = [a, b];
+    TILES[index].name = TILES[id].name;
+    TILES[index].kind = "property";
+  }
+}
+
 export const BOARD_LEN = TILES.length;
+
+export function lotIndexOf(index) {
+  return TILES[index]?.lotId ?? index;
+}
+
+export function isLotAnchor(index) {
+  const tile = TILES[index];
+  return !!tile && tile.kind === "property" && (!tile.large || tile.index === tile.lotId);
+}
+
+export function largeLotGroups() {
+  return LARGE_LOT_PAIRS.map(([a, b]) => ({ id: Math.min(a, b), tiles: [a, b] }));
+}
 
 export const LANDMARKS = {
   hospital: { id: "hospital", name: "医院", x: -20.8, z: 20.8, entry: 8 },

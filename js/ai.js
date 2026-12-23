@@ -15,6 +15,7 @@ import {
   landPrice,
   upgradeOwned,
   livingPlayers,
+  lotProp,
   listTargets,
   previewPosition,
   resolveAll,
@@ -101,7 +102,7 @@ function scoreStop(state, player, index) {
   if (state.items.some((it) => it.tile === index && it.kind === "bomb")) return -90;
   if (state.items.some((it) => it.tile === index && it.kind === "mine")) return -35;
   if (tile.kind === "property") {
-    const prop = state.props[index];
+    const prop = lotProp(state, index);
     if (prop.owner == null) {
       return wantBuy(state, player, index, landCost(tile)) ? 16 + landCost(tile) / 350 : -4;
     }
@@ -167,7 +168,7 @@ function pathLoss(state, player, sign) {
     const next = walkDefault(pos, from, dir, 1);
     from = pos;
     pos = next;
-    const prop = state.props[pos];
+    const prop = lotProp(state, pos);
     if (prop && prop.owner != null && prop.owner !== player.id && !prop.mortgaged) {
       loss += tollOf(state, pos);
       hits += 1;
@@ -189,7 +190,7 @@ function bestBlock(state, player) {
     for (let step = 2; step <= 9; step++) {
       const dest = previewPosition(state, other, step);
       if (!allowed.has(dest)) continue;
-      const prop = state.props[dest];
+      const prop = lotProp(state, dest);
       if (!prop || prop.owner !== player.id || prop.mortgaged) continue;
       if (TILES[dest].kind === "start") continue;
       if (state.items.some((it) => it.tile === dest)) continue;
@@ -225,13 +226,13 @@ function placeAhead(state, player, cardId, minStep, maxStep) {
     if (!allowed.has(pos)) continue;
     if (TILES[pos].kind === "start") continue;
     if (state.items.some((it) => it.tile === pos)) continue;
-    const prop = state.props[pos];
+    const prop = lotProp(state, pos);
     if (prop && prop.owner === player.id) continue;
     return { uid: card.uid, target: pos };
   }
   for (const pos of allowed) {
     if (TILES[pos].kind === "start") continue;
-    const prop = state.props[pos];
+    const prop = lotProp(state, pos);
     if (prop && prop.owner === player.id) continue;
     return { uid: card.uid, target: pos };
   }
@@ -323,7 +324,7 @@ export function pickCard(state) {
     let worst = 0;
     for (let t = range.min; t <= range.max; t++) {
       const dest = previewPosition(state, player, t);
-      const prop = state.props[dest];
+      const prop = lotProp(state, dest);
       if (prop && prop.owner != null && prop.owner !== player.id && !prop.mortgaged) {
         worst = Math.max(worst, tollOf(state, dest));
       }
@@ -468,7 +469,7 @@ export function decide(state) {
     case "upgrade":
       return { act: wantUpgrade(state, player, pnd.tile, pnd.cost, pnd.level) ? "yes" : "no" };
     case "redeem": {
-      const prop = state.props[pnd.tile];
+      const prop = lotProp(state, pnd.tile);
       const future = prop ? computeToll(state, pnd.tile, prop.level, player.id) : 0;
       if (future >= 400 && canSpend(player, pnd.cost) && funds(player) - pnd.cost >= 1500) return { act: "yes" };
       return { act: "no" };

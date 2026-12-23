@@ -33,7 +33,9 @@ import {
   bailOf,
   findTile,
   isLargeLot,
+  isLotAnchor,
   landCost,
+  lotIndexOf,
   levelName,
   maxDiceOf,
   maxLevelOf,
@@ -88,7 +90,9 @@ export function createGame(opts) {
       holdReturn: null,
     })),
     props: TILES.map((t) =>
-      t.kind === "property" ? { owner: null, level: 0, mortgaged: false, loan: 0, building: null, researchLeft: 0 } : null,
+      t.kind === "property" && (!t.large || t.index === t.lotId)
+        ? { owner: null, level: 0, mortgaged: false, loan: 0, building: null, researchLeft: 0 }
+        : null,
     ),
     items: [],
     monster: null,
@@ -197,8 +201,8 @@ function markUpgrade(state, tileIndex, level, building) {
   state.upgradeFx = {
     tile: tileIndex,
     level,
-    building: building || state.props[tileIndex]?.building || null,
-    name: levelName(tile, level, building || state.props[tileIndex]?.building),
+    building: building || lotProp(state, tileIndex)?.building || null,
+    name: levelName(tile, level, building || lotProp(state, tileIndex)?.building),
     at: Date.now(),
   };
   state.voiceCue = { playerId: state.current, kind: "upgrade", level, large: !!tile?.large, building: state.upgradeFx.building };
@@ -268,6 +272,10 @@ export function landScale(state) {
   return 1 + 0.2 * (priceIndexOf(state) - 1);
 }
 
+export function lotProp(state, index) {
+  return state?.props?.[lotIndexOf(index)] || null;
+}
+
 export function current(state) {
   return state.players[state.current];
 }
@@ -316,7 +324,7 @@ export function streetMembers(tileIndex) {
 
 function ownsLot(state, index, ownerId, extraIndex) {
   if (index === extraIndex) return true;
-  const prop = state.props[index];
+  const prop = lotProp(state, index);
   return !!(prop && prop.owner === ownerId && !prop.mortgaged);
 }
 
@@ -430,7 +438,7 @@ export function computeToll(state, tileIndex, level, ownerId) {
 }
 
 export function tollOf(state, tileIndex) {
-  const prop = state.props[tileIndex];
+  const prop = lotProp(state, tileIndex);
   if (!prop || prop.owner == null || prop.mortgaged) return 0;
   return computeToll(state, tileIndex, prop.level, prop.owner);
 }
@@ -658,7 +666,7 @@ export function applyLiquidation(state, player, opt) {
     pushLog(state, `${player.name} 卖出${meta.name} ${qty} 股，得 ${gain.toLocaleString("zh-CN")} 元，已存入银行。`);
     return gain;
   }
-  const prop = state.props[opt.tile];
+  const prop = lotProp(state, opt.tile);
   const tile = TILES[opt.tile];
   if (!prop || prop.owner !== player.id) return 0;
   if (opt.kind === "down") {
@@ -880,7 +888,7 @@ function moveMonster(state) {
     m.from = from;
     path.push(m.pos);
     state.items = state.items.filter((it) => it.tile !== m.pos);
-    const prop = state.props[m.pos];
+    const prop = lotProp(state, m.pos);
     const tile = TILES[m.pos];
     if (tile.kind === "property" && prop && prop.owner != null && !prop.mortgaged && prop.level > 0) {
       prop.level -= 1;
@@ -1074,7 +1082,7 @@ function tickResearch(state, player) {
 
 function cleanseIfPark(state, player, tileIndex) {
   const tile = TILES[tileIndex];
-  const prop = state.props[tileIndex];
+  const prop = lotProp(state, tileIndex);
   if (!tile?.large || !prop || (prop.building !== "temple" && prop.building !== "park") || prop.owner !== player.id || prop.mortgaged) return;
   if (BAD_SPIRITS.includes(player.spirit)) {
     const spec = SPIRITS[player.spirit];
@@ -1106,7 +1114,7 @@ function applyStepEffects(state, player, pos, dir, path, events, landed) {
   }
   cleanseIfPark(state, player, pos);
   if (player.spirit === "angel") {
-    const owned = state.props[pos];
+    const owned = lotProp(state, pos);
     const tile = TILES[pos];
     const cap = maxLevelOf(tile);
     if (owned && owned.owner === player.id && !owned.mortgaged && owned.level < cap && (!tile.large || owned.building)) {
@@ -1445,7 +1453,7 @@ export function settleLanding(state) {
 }
 
 function settleProperty(state, player, index) {
-  const prop = state.props[index];
+  const prop = lotProp(state, index);
   const tile = TILES[index];
   if (prop.owner == null) {
     state.pending = { type: tile.large ? "buyLarge" : "buy", tile: index, price: landPrice(player, scaledCost(state, landCost(tile)), true) };
@@ -1540,7 +1548,7 @@ function settleProperty(state, player, index) {
 }
 
 function settleLargeVisit(state, player, index) {
-  const prop = state.props[index];
+  const prop = lotProp(state, index);
   const tile = TILES[index];
   const owner = state.players[prop.owner];
   const spec = LARGE_BUILDINGS[prop.building];
@@ -2006,7 +2014,7 @@ function validateTarget(state, cardId, target, player) {
   }
   if (cardId === "buy") {
     const tile = TILES[target];
-    const prop = state.props[target];
+    const prop = lotProp(state, target);
     if (!tile || tile.kind !== "property" || !prop) return "要选一处地产";
     if (prop.mortgaged) return "抵押中的地不能买";
     if (prop.owner === player.id) return "这已经是你的地";
@@ -2018,7 +2026,7 @@ function validateTarget(state, cardId, target, player) {
     return "";
   }
   if (cardId === "wreck") {
-    const prop = state.props[target];
+    const prop = lotProp(state, target);
     if (!prop || prop.owner == null || prop.owner === player.id) return "要选别人的房产";
     if (prop.mortgaged || prop.level <= 0) return "这里没有可拆的房子";
     return "";
@@ -2041,7 +2049,7 @@ function validateTarget(state, cardId, target, player) {
   }
   if (cardId === "worker") {
     const tile = TILES[target];
-    const prop = state.props[target];
+    const prop = lotProp(state, target);
     if (!tile || tile.kind !== "property" || !prop || prop.owner !== player.id) return "要选自己的房产";
     if (prop.mortgaged || prop.level >= maxLevelOf(tile) || (tile.large && !prop.building)) return "这里不能升级";
     return "";
@@ -2106,7 +2114,7 @@ export function useCard(state, uid, target) {
     }
   } else if (cardId === "buy") {
     const tile = TILES[target];
-    const prop = state.props[target];
+    const prop = lotProp(state, target);
     const base = scaledCost(state, landCost(tile));
     const raw = prop.owner == null ? base : Math.floor(base * 1.5);
     const price = landPrice(player, raw, prop.owner == null);
@@ -2122,7 +2130,7 @@ export function useCard(state, uid, target) {
     }
     extra = `以 ${price.toLocaleString("zh-CN")} 元得到${tileLabel(tile)}。`;
   } else if (cardId === "wreck") {
-    const prop = state.props[target];
+    const prop = lotProp(state, target);
     prop.level -= 1;
     if (TILES[target].large && prop.level <= 0) prop.building = null;
     const owner = state.players[prop.owner];
@@ -2158,7 +2166,7 @@ export function useCard(state, uid, target) {
     state.needLanding = true;
     extra = `再次触发${tileLabel(TILES[player.pos])}。`;
   } else if (cardId === "worker") {
-    const prop = state.props[target];
+    const prop = lotProp(state, target);
     prop.level += 1;
     markUpgrade(state, target, prop.level, prop.building);
     extra = `${tileLabel(TILES[target])}升到${levelName(TILES[target], prop.level, prop.building)}。`;
@@ -2204,12 +2212,15 @@ export function useCard(state, uid, target) {
     extra = `${other.name} 被传送到${tileLabel(TILES[tile])}。`;
   } else if (cardId === "nuke") {
     const radius = tilesWithinSteps(target, 2);
+    const hitLots = new Set();
     for (const i of radius) {
-      const prop = state.props[i];
-      if (prop && prop.level > 0) {
-        prop.level = Math.max(0, prop.level - 2);
-        if (TILES[i].large && prop.level <= 0) prop.building = null;
-      }
+      const prop = lotProp(state, i);
+      if (!prop || prop.level <= 0) continue;
+      const lotId = lotIndexOf(i);
+      if (hitLots.has(lotId)) continue;
+      hitLots.add(lotId);
+      prop.level = Math.max(0, prop.level - 2);
+      if (TILES[i].large && prop.level <= 0) prop.building = null;
     }
     for (const other of livingPlayers(state)) {
       if (radius.includes(other.pos)) sendToHold(state, other, "hospital", 2);
@@ -2268,7 +2279,7 @@ export function upgradeOwned(state, tileIndex) {
   if (!state.beganTurn || state.pending || state.over) return { ok: false, reason: "现在不能升级" };
   if ((state.upgradesThisTurn || 0) >= 1) return { ok: false, reason: "本回合已经加盖过一处" };
   const player = current(state);
-  const prop = state.props[tileIndex];
+  const prop = lotProp(state, tileIndex);
   const tile = TILES[tileIndex];
   if (!tile || tile.kind !== "property" || !prop || prop.owner !== player.id || prop.mortgaged || prop.level >= maxLevelOf(tile) || (tile.large && !prop.building)) {
     return { ok: false, reason: "这处地产不能升级" };
@@ -2307,7 +2318,7 @@ export function manageAsset(state, action) {
   }
   if (action.kind === "upgrade") return upgradeOwned(state, action.tile);
   if (action.kind === "redeem") {
-    const prop = state.props[action.tile];
+    const prop = lotProp(state, action.tile);
     if (!prop || prop.owner !== player.id || !prop.mortgaged) return { ok: false, reason: "这处地没有抵押" };
     const cost = Math.floor(prop.loan * 1.2);
     if (!spend(state, player, cost)) return { ok: false, reason: "钱不够赎回" };
@@ -2385,7 +2396,7 @@ export function applyDecision(state, decision) {
     state.pending = null;
     if (act === "yes") {
       const tile = TILES[pnd.tile];
-      const prop = state.props[pnd.tile];
+      const prop = lotProp(state, pnd.tile);
       if (prop.owner == null && spend(state, player, pnd.price)) {
         prop.owner = player.id;
         prop.level = 0;
@@ -2415,7 +2426,7 @@ export function applyDecision(state, decision) {
 
   if (pnd.type === "upgrade") {
     state.pending = null;
-    const prop = state.props[pnd.tile];
+    const prop = lotProp(state, pnd.tile);
     const tile = TILES[pnd.tile];
     if (act === "yes" && prop && prop.owner === player.id && !prop.mortgaged && prop.level < maxLevelOf(tile)) {
       if (spend(state, player, pnd.cost)) {
@@ -2429,7 +2440,7 @@ export function applyDecision(state, decision) {
 
   if (pnd.type === "redeem") {
     state.pending = null;
-    const prop = state.props[pnd.tile];
+    const prop = lotProp(state, pnd.tile);
     if (act === "yes" && prop && prop.mortgaged) {
       if (spend(state, player, pnd.cost)) {
         prop.mortgaged = false;
@@ -2627,8 +2638,9 @@ export function listTargets(state, cardId) {
   if (cardId === "worker") {
     const out = [];
     for (let i = 0; i < BOARD_LEN; i++) {
+      if (!isLotAnchor(i)) continue;
       const tile = TILES[i];
-      const prop = state.props[i];
+      const prop = lotProp(state, i);
       if (!prop || prop.owner !== player.id || prop.mortgaged || prop.level >= maxLevelOf(tile) || (tile.large && !prop.building)) continue;
       out.push({ value: i, label: `${tileLabel(tile)} · ${levelName(tile, prop.level, prop.building)}` });
     }
@@ -2642,8 +2654,9 @@ export function listTargets(state, cardId) {
   if (cardId === "buy") {
     const out = [];
     for (let i = 0; i < BOARD_LEN; i++) {
+      if (!isLotAnchor(i)) continue;
       const tile = TILES[i];
-      const prop = state.props[i];
+      const prop = lotProp(state, i);
       if (tile.kind !== "property" || !prop || prop.mortgaged || prop.owner === player.id) continue;
       if (prop.owner != null && prop.level > 0) continue;
       const base = scaledCost(state, landCost(tile));
@@ -2657,7 +2670,8 @@ export function listTargets(state, cardId) {
   if (cardId === "wreck") {
     const out = [];
     for (let i = 0; i < BOARD_LEN; i++) {
-      const prop = state.props[i];
+      if (!isLotAnchor(i)) continue;
+      const prop = lotProp(state, i);
       if (!prop || prop.owner == null || prop.owner === player.id || prop.mortgaged || prop.level <= 0) continue;
       out.push({
         value: i,
@@ -2737,7 +2751,7 @@ export function stockMeta(id) {
 }
 
 function applyLargeChoice(state, player, tileIndex, building) {
-  const prop = state.props[tileIndex];
+  const prop = lotProp(state, tileIndex);
   const tile = TILES[tileIndex];
   if (!prop || prop.owner !== player.id || !tile?.large) return;
   prop.building = building;

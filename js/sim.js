@@ -26,10 +26,13 @@ function checkBoard() {
   assert(PATH.length === TILES.length, "路径和格子数量不一致");
   const forks = TILES.filter((t) => t.fork);
   assert(forks.length >= 4, "应该有岔路口");
-  const larges = TILES.filter((t) => t.large);
+  const larges = TILES.filter((t) => t.large && t.index === t.lotId);
   assert(larges.length === 4, `大地数量是 ${larges.length}`);
   const smalls = TILES.filter((t) => t.kind === "property" && !t.large);
-  assert(smalls.length >= 28 && smalls.length <= 32, `小地数量是 ${smalls.length}`);
+  assert(smalls.length >= 48 && smalls.length <= 50, `小地数量是 ${smalls.length}`);
+  const propertyTiles = TILES.filter((t) => t.kind === "property");
+  const ratio = propertyTiles.length / TILES.length;
+  assert(ratio >= 0.58 && ratio <= 0.62, `地产占比是 ${ratio}`);
   const districts = new Set(TILES.map((t) => t.group));
   assert(districts.size === 4, "应该有四个街区");
   for (let i = 0; i < TILES.length; i++) {

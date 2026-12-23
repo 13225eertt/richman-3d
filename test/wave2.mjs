@@ -8,6 +8,7 @@ import {
   LARGE_MAX_LEVEL,
   NEWS,
   TILES,
+  lotIndexOf,
   researchCardsFor,
   researchTurnsFor,
 } from "../js/data.js";
@@ -37,7 +38,7 @@ function make(seed = 11, looks = ["shu", "fu"]) {
 }
 
 function ownLarge(state, tile, owner, building, level = 1) {
-  state.props[tile] = { owner, level, mortgaged: false, loan: 0, building, researchLeft: 6 };
+  state.props[lotIndexOf(tile)] = { owner, level, mortgaged: false, loan: 0, building, researchLeft: 6 };
 }
 
 assert(LARGE_MAX_LEVEL === 5, "大地最高应是 5 级");
@@ -85,7 +86,7 @@ applyDecision(pay, { act: "pay" });
 assert(pay.players[0].cash + pay.players[0].deposit < 5200, "过路费应先扣现金再动存款");
 assert(pay.players[0].deposit < 5000 || pay.players[0].cash < 200, "现金不够时应自动取存款");
 
-const largeTiles = TILES.map((t, i) => (t.large ? i : -1)).filter((i) => i >= 0);
+const largeTiles = TILES.filter((t) => t.large && t.index === t.lotId).map((t) => t.index);
 const lab = make(6);
 lab.beganTurn = true;
 ownLarge(lab, largeTiles[0], 0, "lab", 1);

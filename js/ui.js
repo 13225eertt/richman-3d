@@ -12,6 +12,7 @@ import {
   NEWS,
   STOCKS,
   TILES,
+  isLotAnchor,
   SPIRITS,
   VEHICLES,
   landCost,
@@ -31,6 +32,7 @@ import {
   chainInfo,
   computeToll,
   current,
+  lotProp,
   shopCost,
   liquidationOptions,
   setProgress,
@@ -668,10 +670,10 @@ function modalHTML(state) {
          <button type="button" class="btn primary" data-act="yes"${afford ? "" : " disabled"}>买入</button>`,
       );
     }
-    const next = levelName(tile, pnd.level + 1, state.props[pnd.tile]?.building);
+    const next = levelName(tile, pnd.level + 1, lotProp(state, pnd.tile)?.building);
     return sheet(
       "升级房产",
-      `<p class="lead">${esc(tileLabel(tile))} · 现在是${levelName(tile, pnd.level, state.props[pnd.tile]?.building)}</p>
+      `<p class="lead">${esc(tileLabel(tile))} · 现在是${levelName(tile, pnd.level, lotProp(state, pnd.tile)?.building)}</p>
        <p>升到${next}需要 <b>${formatMoney(pnd.cost)}</b> 元</p>
        <ul class="toll-list">${rows}</ul>`,
       `<button type="button" class="btn ghost" data-act="no">先不盖</button>
@@ -689,7 +691,7 @@ function modalHTML(state) {
   }
   if (pnd.type === "toll") {
     const owner = state.players[pnd.to];
-    const prop = state.props[pnd.tile];
+    const prop = lotProp(state, pnd.tile);
     return sheet(
       "支付过路费",
       `<p class="lead">${esc(tileLabel(TILES[pnd.tile]))}</p>
@@ -909,7 +911,8 @@ export function assetHTML(state, playerId, manage) {
   const player = state.players[playerId];
   const props = [];
   for (let i = 0; i < TILES.length; i++) {
-    const prop = state.props[i];
+    if (!isLotAnchor(i)) continue;
+    const prop = lotProp(state, i);
     if (!prop || prop.owner !== playerId) continue;
     const tile = TILES[i];
     const g = GROUPS[tile.group];

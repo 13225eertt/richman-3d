@@ -23,10 +23,10 @@ function make(seed = 21) {
   return createGame({ seed, maxDays: 30, players });
 }
 
-const larges = TILES.filter((t) => t.large);
+const larges = TILES.filter((t) => t.large && t.index === t.lotId);
 assert(larges.length === 4, `大地数量应是 4，实际 ${larges.length}`);
 const smallLots = TILES.filter((t) => t.kind === "property" && !t.large);
-assert(smallLots.length >= 28 && smallLots.length <= 32, `小地数量应在 28–32，实际 ${smallLots.length}`);
+assert(smallLots.length >= 48 && smallLots.length <= 50, `小地数量应在 48–50，实际 ${smallLots.length}`);
 const need = { start: 1, bank: 1, shop: 4, fate: 2, news: 2, chance: 2, lottery: 2, tax: 1, stock: 1, bonus: 1, penalty: 1, cardtile: 1, points: 1, magic: 1, minigame: 1 };
 for (const [kind, count] of Object.entries(need)) {
   const got = TILES.filter((t) => t.kind === kind).length;
@@ -129,10 +129,10 @@ for (let i = 0; i < 64; i++) {
 }
 assert(minPitch >= CELL_PITCH - 0.01, `直街格子间距应约为 ${CELL_PITCH}，实际最小 ${minPitch}`);
 
-const lots = TILES.filter((t) => t.kind === "property").map((t) => lotFootprint(t.index));
+const lots = TILES.filter((t) => t.kind === "property").map((t) => lotFootprint(t.index)).filter(Boolean);
 const roads = TILES.map((t) => roadFootprint(t.index));
 const bridgeBoxes = bridgeFootprints();
-assert(lots.every(Boolean), "每块地产都应有地块足迹");
+assert(lots.length === smallLots.length + larges.length, "大地配对格不应重复生成地块足迹");
 for (let i = 0; i < lots.length; i++) {
   for (let j = i + 1; j < lots.length; j++) {
     assert(!boxesOverlap(lots[i].box, lots[j].box, LOT_CLEAR_GAP), `地块 ${lots[i].index} 与 ${lots[j].index} 重叠或间隙不足`);

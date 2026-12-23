@@ -1,6 +1,6 @@
 /** Shared helpers. No DOM. */
 
-import { LINKS, TILES } from "./data.js";
+import { LANDMARKS, LINKS, TILES } from "./data.js";
 
 export const TILE = 74;
 export const GRID = 13;
@@ -88,16 +88,38 @@ export function tilePose(index) {
   }
   const large = !!TILES[i]?.large;
   const corner = isCornerTile(i);
-  const dist = large ? (corner ? CORNER_LARGE_LOT_DIST : LARGE_LOT_DIST) : (corner ? CORNER_SMALL_LOT_DIST : SMALL_LOT_DIST);
+  const dist = large ? LARGE_LOT_DIST : (corner ? CORNER_SMALL_LOT_DIST : SMALL_LOT_DIST);
   const hasLot = TILES[i]?.kind === "property" && !BRIDGES.has(i);
+  let lotX = hasLot ? p[0] + nx * dist : p[0];
+  let lotZ = hasLot ? p[1] + nz * dist : p[1];
+  if (hasLot && large && TILES[i]?.lotPair) {
+    const [ia, ib] = TILES[i].lotPair;
+    const pa = PATH[ia];
+    const pb = PATH[ib];
+    const mx = (pa[0] + pb[0]) / 2;
+    const mz = (pa[1] + pb[1]) / 2;
+    let lnx = -(pb[1] - pa[1]);
+    let lnz = pb[0] - pa[0];
+    const llen = Math.hypot(lnx, lnz) || 1;
+    lnx /= llen;
+    lnz /= llen;
+    if (lnx * mx + lnz * mz < 0) {
+      lnx = -lnx;
+      lnz = -lnz;
+    }
+    lotX = mx + lnx * dist;
+    lotZ = mz + lnz * dist;
+    nx = lnx;
+    nz = lnz;
+  }
   return {
     x: p[0],
     z: p[1],
     c: p[0],
     r: p[1],
     yaw: Math.atan2(dx, dz),
-    lotX: hasLot ? p[0] + nx * dist : p[0],
-    lotZ: hasLot ? p[1] + nz * dist : p[1],
+    lotX,
+    lotZ,
     lotFloorY: LOT_FLOOR_Y,
     nx,
     nz,
@@ -123,8 +145,9 @@ export function boxesOverlap(a, b, gap = 0) {
 }
 
 export function lotFootprint(index) {
-  const pose = tilePose(index);
   const tile = TILES[index];
+  if (tile?.large && tile.lotId !== tile.index) return null;
+  const pose = tilePose(index);
   if (!pose.hasLot) return null;
   const size = tile?.large ? LARGE_LOT_SIZE : SMALL_LOT_SIZE;
   return { index, large: !!tile?.large, x: pose.lotX, z: pose.lotZ, size, box: xzBox(pose.lotX, pose.lotZ, size) };
@@ -218,4 +241,126 @@ export function randInt(state, n) {
 
 export function pick(state, arr) {
   return arr[randInt(state, arr.length)];
+}
+
+export const SCENERY_CLEAR_GAP = 0.32;
+export const LANDMARK_FOOTPRINT = 4.4;
+
+const SCENERY_RADIUS = {
+  willow: 0.78,
+  tree: 0.62,
+  pavilion: 1.2,
+  lantern: 0.32,
+  boat: 0.95,
+  pond: 3.45,
+  waterwheel: 1.4,
+};
+
+/** Preferred decorative placements. Runtime relocates or skips anything that would touch roads, lots, or bridges. */
+export const SCENERY_CANDIDATES = [
+  { kind: "pond", id: "center-pond", x: 0.15, z: 0.1, scale: 0.72 },
+  { kind: "pond", id: "bank-pond", x: -8.6, z: 8.4, scale: 0.42 },
+  { kind: "willow", x: -17.2, z: 9.4, scale: 1.2 },
+  { kind: "willow", x: -16.4, z: -5.2, scale: 1.08 },
+  { kind: "willow", x: -9.2, z: -16.4, scale: 1.12 },
+  { kind: "willow", x: 8.6, z: -16.6, scale: 1.05 },
+  { kind: "willow", x: 17.1, z: -6.4, scale: 1.12 },
+  { kind: "willow", x: 16.6, z: 8.8, scale: 1.08 },
+  { kind: "willow", x: -10.4, z: 16.6, scale: 1 },
+  { kind: "willow", x: 10.2, z: 16.4, scale: 1.05 },
+  { kind: "willow", x: -6.8, z: 10.8, scale: 0.92 },
+  { kind: "willow", x: 6.4, z: 11.2, scale: 0.9 },
+  { kind: "pavilion", x: -18.5, z: 2, scale: 0.95 },
+  { kind: "pavilion", x: 18.8, z: 1.2, scale: 1 },
+  { kind: "pavilion", x: -3.5, z: -18.2, scale: 0.92 },
+  { kind: "pavilion", x: 4.2, z: 18.4, scale: 0.94 },
+  { kind: "pavilion", x: -2.4, z: 2.6, scale: 0.88 },
+  { kind: "pavilion", x: 2.6, z: -2.4, scale: 0.82 },
+  { kind: "tree", x: -3.2, z: -2.8, scale: 0.95 },
+  { kind: "tree", x: 3.4, z: 2.6, scale: 0.9 },
+  { kind: "tree", x: -2.8, z: 3.1, scale: 0.82 },
+  { kind: "tree", x: 3.1, z: -3.2, scale: 0.86 },
+  { kind: "tree", x: -15.4, z: 4.2, scale: 1 },
+  { kind: "tree", x: 15.6, z: -3.8, scale: 1.02 },
+  { kind: "tree", x: -8.2, z: 15.4, scale: 0.92 },
+  { kind: "tree", x: 9.4, z: -15.2, scale: 0.94 },
+  { kind: "boat", x: -19.4, z: -1.6, yaw: 0.4 },
+  { kind: "boat", x: 19.6, z: 4.2, yaw: -0.6 },
+  { kind: "boat", x: -6.2, z: -19.2, yaw: 1.2 },
+  { kind: "boat", x: 7.4, z: 19.1, yaw: -1.1 },
+  { kind: "boat", x: 12.8, z: 14.6, yaw: 0.3 },
+  { kind: "lantern", x: -12, z: 10 },
+  { kind: "lantern", x: -13, z: 0 },
+  { kind: "lantern", x: -8, z: -12 },
+  { kind: "lantern", x: 0, z: -15 },
+  { kind: "lantern", x: 12, z: -8 },
+  { kind: "lantern", x: 14, z: 2 },
+  { kind: "lantern", x: 8, z: 12 },
+  { kind: "lantern", x: -2, z: 15 },
+  { kind: "lantern", x: 3.6, z: 3.6 },
+  { kind: "lantern", x: -3.6, z: -3.6 },
+  { kind: "lantern", x: 3.6, z: -3.6 },
+  { kind: "lantern", x: -3.6, z: 3.6 },
+  { kind: "waterwheel", x: -18.4, z: 17.6, yaw: 0.6 },
+];
+
+export function sceneryRadius(item) {
+  const base = SCENERY_RADIUS[item?.kind] || 0.6;
+  if (item?.kind === "lantern" || item?.kind === "boat" || item?.kind === "waterwheel") return base;
+  return base * (item?.scale || 1);
+}
+
+export function sceneryFootprint(item) {
+  const radius = sceneryRadius(item);
+  return { ...item, radius, box: xzBox(item.x, item.z, radius * 2) };
+}
+
+export function boardOccupancyBoxes() {
+  const boxes = [];
+  for (const tile of TILES) {
+    boxes.push(roadFootprint(tile.index).box);
+    const lot = lotFootprint(tile.index);
+    if (lot) boxes.push(lot.box);
+  }
+  for (const bridge of bridgeFootprints()) boxes.push(bridge.box);
+  boxes.push(xzBox(LANDMARKS.hospital.x, LANDMARKS.hospital.z, LANDMARK_FOOTPRINT));
+  boxes.push(xzBox(LANDMARKS.jail.x, LANDMARKS.jail.z, LANDMARK_FOOTPRINT));
+  return boxes;
+}
+
+function sceneryFits(item, occupied, gap = SCENERY_CLEAR_GAP) {
+  if (Math.abs(item.x) > 23.6 || Math.abs(item.z) > 23.6) return false;
+  const box = sceneryFootprint(item).box;
+  return occupied.every((other) => !boxesOverlap(box, other, gap));
+}
+
+function relocateScenery(item, occupied) {
+  if (sceneryFits(item, occupied)) return { ...item };
+  const step = 0.35;
+  for (let ring = 1; ring <= 32; ring++) {
+    const rad = ring * step;
+    const n = Math.max(8, Math.round(rad * 12));
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * Math.PI * 2 + ring * 0.19;
+      const next = { ...item, x: item.x + Math.cos(a) * rad, z: item.z + Math.sin(a) * rad };
+      if (sceneryFits(next, occupied)) return next;
+    }
+  }
+  return null;
+}
+
+let sceneryCache = null;
+
+export function placedScenery() {
+  if (sceneryCache) return sceneryCache;
+  const occupied = boardOccupancyBoxes();
+  const out = [];
+  for (const candidate of SCENERY_CANDIDATES) {
+    const placed = relocateScenery(candidate, occupied);
+    if (!placed) continue;
+    out.push(placed);
+    occupied.push(sceneryFootprint(placed).box);
+  }
+  sceneryCache = out;
+  return out;
 }

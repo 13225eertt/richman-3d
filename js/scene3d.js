@@ -1,9 +1,9 @@
 /** Pure 3D stylized cartoon board in the Richman 10 sample-A look. */
 
 import * as THREE from "three";
-import { GROUPS, LANDMARKS, LINKS, SPIRITS, TILES } from "./data.js";
-import { forkBranchPath } from "./engine.js";
-import { LOT_FLOOR_Y, TILE_TOP_Y, tilePose, wait } from "./util.js";
+import { GROUPS, LANDMARKS, LINKS, SPIRITS, TILES, isLotAnchor } from "./data.js";
+import { forkBranchPath, lotProp } from "./engine.js";
+import { LOT_FLOOR_Y, TILE_TOP_Y, placedScenery, tilePose, wait } from "./util.js";
 import { applyGuofengTextures, buildProperty, makeArchBridge, makeBoat, makeLantern, makeLotPad, makeLotusPond, makePavilionSilhouette, makeRoadTile, makeRoundTree, makeWillow, mats, waterMaterial } from "./build3d.js";
 import { LOOK_ART, SPIRIT_HALO, charUrl, contactShadow, loadGuofeng } from "./guofeng.js";
 import { DIE_FACE_ORDER, dieFaceQuaternion, diceBadgeText } from "./dice.js";
@@ -233,7 +233,7 @@ function tileTexture(tile) {
       points: { icon: "券", label: "点券", color: "#8a4a08" },
       magic: { icon: "魔", label: "魔法屋", color: "#5a2a88" },
       minigame: { icon: "玩", label: "小游戏", color: "#a33a18" },
-      property: { icon: tile.large ? "◆" : "●", label: tile.name, color: ink },
+      property: { icon: tile.large ? "◆" : "●", label: tile.large ? "大地" : tile.name, color: ink },
     };
     const mark = marks[tile.kind] || { icon: "?", label: tile.name, color: ink };
     paintMark(g, mark.icon, 256, 188, mark.icon.length > 2 ? 92 : 128, mark.color);
@@ -817,8 +817,9 @@ export function createCityScene(canvas, hooks = {}) {
   const sparkles = makeWaterSparkles();
   scene.add(sparkles);
   let pond = makeLotusPond();
-  pond.position.set(0.15, 0.02, 0.1);
-  pond.scale.setScalar(0.72);
+  const centerPond = placedScenery().find((item) => item.id === "center-pond") || { x: 0.15, z: 0.1, scale: 0.72 };
+  pond.position.set(centerPond.x, 0.02, centerPond.z);
+  pond.scale.setScalar(centerPond.scale || 0.72);
   scene.add(pond);
   const island = makeIslandPad(22.4, 22.4, 0xf2eeff, 0xb48cf2);
   island.position.set(0, -0.08, 0);
@@ -850,44 +851,7 @@ export function createCityScene(canvas, hooks = {}) {
   districtPlatform(TILES.filter((t) => t.index >= 48 && t.index <= 63).map((t) => t.index));
   const willowLayer = new THREE.Group();
   scene.add(willowLayer);
-  function plantWillows() {
-    while (willowLayer.children.length) willowLayer.remove(willowLayer.children[0]);
-    for (const [x, z, s] of [[-17.2, 9.4, 1.2], [-16.4, -5.2, 1.08], [-9.2, -16.4, 1.12], [8.6, -16.6, 1.05], [17.1, -6.4, 1.12], [16.6, 8.8, 1.08], [-10.4, 16.6, 1], [10.2, 16.4, 1.05], [-6.8, 10.8, 0.92], [6.4, 11.2, 0.9]]) {
-      const willow = makeWillow(s);
-      willow.position.set(x, 0, z);
-      willowLayer.add(willow);
-    }
-    for (const [x, z, s] of [[-18.5, 2, 0.95], [18.8, 1.2, 1], [-3.5, -18.2, 0.92], [4.2, 18.4, 0.94], [-2.4, 2.6, 0.88], [2.6, -2.4, 0.82]]) {
-      const pav = makePavilionSilhouette();
-      pav.position.set(x, 0, z);
-      pav.scale.setScalar(s);
-      willowLayer.add(pav);
-    }
-    for (const [x, z, s] of [[-3.2, -2.8, 0.95], [3.4, 2.6, 0.9], [-2.8, 3.1, 0.82], [3.1, -3.2, 0.86], [-15.4, 4.2, 1], [15.6, -3.8, 1.02], [-8.2, 15.4, 0.92], [9.4, -15.2, 0.94]]) {
-      const tree = makeRoundTree(s);
-      tree.position.set(x, 0, z);
-      willowLayer.add(tree);
-    }
-    for (const [x, z, yaw] of [[-19.4, -1.6, 0.4], [19.6, 4.2, -0.6], [-6.2, -19.2, 1.2], [7.4, 19.1, -1.1], [12.8, 14.6, 0.3]]) {
-      const boat = makeBoat();
-      boat.position.set(x, -0.18, z);
-      boat.rotation.y = yaw;
-      boat.userData.bobBoat = true;
-      willowLayer.add(boat);
-    }
-    const bankPond = makeLotusPond();
-    bankPond.position.set(-8.6, -0.02, 8.4);
-    bankPond.scale.setScalar(0.42);
-    willowLayer.add(bankPond);
-  }
-  plantWillows();
   const lanterns = [];
-  for (const [x, z] of [[-12, 10], [-13, 0], [-8, -12], [0, -15], [12, -8], [14, 2], [8, 12], [-2, 15], [3.6, 3.6], [-3.6, -3.6], [3.6, -3.6], [-3.6, 3.6]]) {
-    const lamp = makeLantern();
-    lamp.position.set(x, 0.2, z);
-    scene.add(lamp);
-    lanterns.push(lamp);
-  }
   const waterwheel = new THREE.Group();
   const wheel = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.1, 8, 18), new THREE.MeshStandardMaterial({ color: 0xc48a4a, roughness: 0.4 }));
   waterwheel.add(wheel);
@@ -896,9 +860,50 @@ export function createCityScene(canvas, hooks = {}) {
     spoke.rotation.z = (i / 8) * Math.PI;
     waterwheel.add(spoke);
   }
-  waterwheel.position.set(-18.4, 0.7, 17.6);
-  waterwheel.rotation.y = 0.6;
   scene.add(waterwheel);
+  function plantWillows() {
+    while (willowLayer.children.length) willowLayer.remove(willowLayer.children[0]);
+    lanterns.length = 0;
+    waterwheel.visible = false;
+    for (const item of placedScenery()) {
+      if (item.kind === "pond" && item.id === "center-pond") continue;
+      if (item.kind === "willow") {
+        const willow = makeWillow(item.scale || 1);
+        willow.position.set(item.x, 0, item.z);
+        willowLayer.add(willow);
+      } else if (item.kind === "pavilion") {
+        const pav = makePavilionSilhouette();
+        pav.position.set(item.x, 0, item.z);
+        pav.scale.setScalar(item.scale || 1);
+        willowLayer.add(pav);
+      } else if (item.kind === "tree") {
+        const tree = makeRoundTree(item.scale || 1);
+        tree.position.set(item.x, 0, item.z);
+        willowLayer.add(tree);
+      } else if (item.kind === "boat") {
+        const boat = makeBoat();
+        boat.position.set(item.x, -0.18, item.z);
+        boat.rotation.y = item.yaw || 0;
+        boat.userData.bobBoat = true;
+        willowLayer.add(boat);
+      } else if (item.kind === "pond") {
+        const bankPond = makeLotusPond();
+        bankPond.position.set(item.x, -0.02, item.z);
+        bankPond.scale.setScalar(item.scale || 0.42);
+        willowLayer.add(bankPond);
+      } else if (item.kind === "lantern") {
+        const lamp = makeLantern();
+        lamp.position.set(item.x, 0.2, item.z);
+        willowLayer.add(lamp);
+        lanterns.push(lamp);
+      } else if (item.kind === "waterwheel") {
+        waterwheel.position.set(item.x, 0.7, item.z);
+        waterwheel.rotation.y = item.yaw || 0.6;
+        waterwheel.visible = true;
+      }
+    }
+  }
+  plantWillows();
   const petals = [];
   for (let i = 0; i < 28; i++) {
     const petal = new THREE.Mesh(
@@ -979,7 +984,7 @@ export function createCityScene(canvas, hooks = {}) {
     let lotBase = null;
     let lotBorder = null;
     let lotRim = null;
-    if (tile.kind === "property") {
+    if (tile.kind === "property" && isLotAnchor(tile.index)) {
       const ox = pose.lotX - pose.x;
       const oz = pose.lotZ - pose.z;
       const lot = makeLotPad(!!tile.large);
@@ -1397,7 +1402,7 @@ export function createCityScene(canvas, hooks = {}) {
     if (!pick && lastState) {
       for (const tile of TILES) {
         const slot = tileRoots[tile.index];
-        const prop = lastState.props[tile.index];
+        const prop = lotProp(lastState, tile.index);
         const owner = prop && prop.owner != null ? lastState.players[prop.owner] : null;
         paintLot(slot, owner ? new THREE.Color(owner.color).getHex() : 0xaca69e, !!owner);
       }
@@ -1405,7 +1410,7 @@ export function createCityScene(canvas, hooks = {}) {
   }
 
   function rebuildTile(slot, state, tile) {
-    const prop = state.props[tile.index];
+    const prop = lotProp(state, tile.index);
     const owner = prop && prop.owner != null ? state.players[prop.owner] : null;
     const key = `${tile.kind}|${prop ? `${prop.owner}:${prop.level}:${prop.mortgaged ? 1 : 0}:${prop.building || ""}` : ""}|${owner ? owner.color : ""}`;
     if (slot.key === key) return;
@@ -1416,7 +1421,7 @@ export function createCityScene(canvas, hooks = {}) {
     while (slot.mark.children.length) slot.mark.remove(slot.mark.children[0]);
     const accent = owner ? new THREE.Color(owner.color).getHex() : 0xaca69e;
     paintLot(slot, accent, !!owner);
-    if (tile.kind === "property") {
+    if (tile.kind === "property" && isLotAnchor(tile.index)) {
       const pose = tilePose(tile.index);
       slot.content.position.set(pose.lotX - pose.x, LOT_FLOOR_Y, pose.lotZ - pose.z);
       slot.content.scale.setScalar(1);
@@ -2242,8 +2247,9 @@ export function createCityScene(canvas, hooks = {}) {
     waterMaterial.needsUpdate = true;
     scene.remove(pond);
     pond = makeLotusPond();
-    pond.position.set(0.15, 0.02, 0.1);
-    pond.scale.setScalar(0.72);
+    const nextPond = placedScenery().find((item) => item.id === "center-pond") || { x: 0.15, z: 0.1, scale: 0.72 };
+    pond.position.set(nextPond.x, 0.02, nextPond.z);
+    pond.scale.setScalar(nextPond.scale || 0.72);
     scene.add(pond);
     plantWillows();
     for (const slot of tileRoots) slot.key = "";
