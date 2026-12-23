@@ -30,13 +30,15 @@ function checkBoard() {
   assert(larges.length === 4, `大地数量是 ${larges.length}`);
   const smalls = TILES.filter((t) => t.kind === "property" && !t.large);
   assert(smalls.length >= 48 && smalls.length <= 50, `小地数量是 ${smalls.length}`);
-  const propertyTiles = TILES.filter((t) => t.kind === "property");
-  const ratio = propertyTiles.length / TILES.length;
+  assert(!TILES.some((t) => t.kind === "property" && (t.index === 8 || t.index === 24 || t.index === 40 || t.index === 56 || t.index === 68 || t.index === 76 || t.index === 84 || t.index === 92)), "转角不应有地产");
+  const propertyTiles = TILES.filter((t) => t.index < 96 && t.kind === "property");
+  const ratio = propertyTiles.length / 96;
   assert(ratio >= 0.58 && ratio <= 0.62, `地产占比是 ${ratio}`);
+  assert(TILES.filter((t) => t.kind === "exit").length === 6, "医院和监狱应各有 3 格出口");
   const districts = new Set(TILES.map((t) => t.group));
   assert(districts.size === 4, "应该有四个街区");
   for (let i = 0; i < TILES.length; i++) {
-    assert((LINKS[i] || []).length >= 2, `格子 ${i} 没有连上`);
+    assert((LINKS[i] || []).length >= (TILES[i].kind === "exit" && (LINKS[i] || []).length === 1 ? 1 : 2), `格子 ${i} 没有连上`);
     const { c, r } = tileXY(i);
     assert(Number.isFinite(c) && Number.isFinite(r), "坐标无效");
   }

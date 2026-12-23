@@ -27,6 +27,12 @@ const larges = TILES.filter((t) => t.large && t.index === t.lotId);
 assert(larges.length === 4, `大地数量应是 4，实际 ${larges.length}`);
 const smallLots = TILES.filter((t) => t.kind === "property" && !t.large);
 assert(smallLots.length >= 48 && smallLots.length <= 50, `小地数量应在 48–50，实际 ${smallLots.length}`);
+for (const tile of TILES) {
+  if (tile.kind === "property") {
+    const corner = tile.index === 8 || tile.index === 24 || tile.index === 40 || tile.index === 56 || tile.index === 68 || tile.index === 76 || tile.index === 84 || tile.index === 92;
+    assert(!corner, `转角格 ${tile.index} 不应带地产`);
+  }
+}
 const need = { start: 1, bank: 1, shop: 4, fate: 2, news: 2, chance: 2, lottery: 2, tax: 1, stock: 1, bonus: 1, penalty: 1, cardtile: 1, points: 1, magic: 1, minigame: 1 };
 for (const [kind, count] of Object.entries(need)) {
   const got = TILES.filter((t) => t.kind === kind).length;

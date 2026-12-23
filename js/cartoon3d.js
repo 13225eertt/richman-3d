@@ -934,7 +934,7 @@ export function roadColorFor(tile) {
   if (tile.kind === "penalty") return 0xc5c9d1;
   if (tile.kind === "cardtile") return 0x9ec4f5;
   if (tile.kind === "minigame") return 0xffc4a8;
-  if (tile.kind === "hospital" || tile.kind === "jail") return MACARON.peach;
+  if (tile.kind === "hospital" || tile.kind === "jail" || tile.kind === "exit") return MACARON.peach;
   if (tile.kind === "tax" || tile.kind === "stock") return MACARON.sky;
   return DISTRICT_MACARON[tile.district] || MACARON.peach;
 }

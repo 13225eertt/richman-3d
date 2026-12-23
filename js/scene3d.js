@@ -1,7 +1,7 @@
 /** Pure 3D stylized cartoon board in the Richman 10 sample-A look. */
 
 import * as THREE from "three";
-import { GROUPS, LANDMARKS, LINKS, SPIRITS, TILES, isLotAnchor } from "./data.js";
+import { GROUPS, HOSPITAL_EXIT, JAIL_EXIT, LANDMARKS, LINKS, SPIRITS, TILES, isLotAnchor } from "./data.js";
 import { forkBranchPath, lotProp } from "./engine.js";
 import { LOT_FLOOR_Y, TILE_TOP_Y, placedScenery, tilePose, wait } from "./util.js";
 import { applyGuofengTextures, buildProperty, makeArchBridge, makeBoat, makeLantern, makeLotPad, makeLotusPond, makePavilionSilhouette, makeRoadTile, makeRoundTree, makeWillow, mats, waterMaterial } from "./build3d.js";
@@ -184,6 +184,7 @@ const KIND_FACE = {
   points: { fg: "#c47a28", icon: "券", title: "点券" },
   magic: { fg: "#7a4ea3", icon: "魔", title: "魔法屋" },
   minigame: { fg: "#d45a2a", icon: "玩", title: "小游戏" },
+  exit: { fg: "#8a5a12", icon: "出", title: "出口" },
 };
 
 function tileFaceMaterial(tex) {
@@ -233,6 +234,7 @@ function tileTexture(tile) {
       points: { icon: "券", label: "点券", color: "#8a4a08" },
       magic: { icon: "魔", label: "魔法屋", color: "#5a2a88" },
       minigame: { icon: "玩", label: "小游戏", color: "#a33a18" },
+      exit: { icon: "出", label: tile.name, color: "#8a4a08" },
       property: { icon: tile.large ? "◆" : "●", label: tile.large ? "大地" : tile.name, color: ink },
     };
     const mark = marks[tile.kind] || { icon: "?", label: tile.name, color: ink };
@@ -845,10 +847,32 @@ export function createCityScene(canvas, hooks = {}) {
     plat.position.set((minX + maxX) / 2, -0.1, (minZ + maxZ) / 2);
     scene.add(plat);
   }
-  districtPlatform(TILES.filter((t) => t.index <= 15).map((t) => t.index));
+  districtPlatform([...TILES.filter((t) => t.index <= 15).map((t) => t.index), ...HOSPITAL_EXIT]);
   districtPlatform(TILES.filter((t) => t.index >= 16 && t.index <= 31).map((t) => t.index));
-  districtPlatform(TILES.filter((t) => t.index >= 32 && t.index <= 47).map((t) => t.index));
+  districtPlatform([...TILES.filter((t) => t.index >= 32 && t.index <= 47).map((t) => t.index), ...JAIL_EXIT]);
   districtPlatform(TILES.filter((t) => t.index >= 48 && t.index <= 63).map((t) => t.index));
+  function exitPlaza(mark, exit) {
+    const pts = [[mark.x, mark.z], ...exit.map((index) => {
+      const pose = tilePose(index);
+      return [pose.x, pose.z];
+    }), [tilePose(mark.join).x, tilePose(mark.join).z]];
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (const [x, z] of pts) {
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minZ = Math.min(minZ, z);
+      maxZ = Math.max(maxZ, z);
+    }
+    const pad = 3.1;
+    const plat = makeIslandPad(Math.max(7.2, maxX - minX + pad * 2), Math.max(7.2, maxZ - minZ + pad * 2), 0xf4efe4, 0xd7c4a4);
+    plat.position.set((minX + maxX) / 2, -0.06, (minZ + maxZ) / 2);
+    scene.add(plat);
+  }
+  exitPlaza(LANDMARKS.hospital, HOSPITAL_EXIT);
+  exitPlaza(LANDMARKS.jail, JAIL_EXIT);
   const willowLayer = new THREE.Group();
   scene.add(willowLayer);
   const lanterns = [];
@@ -950,12 +974,12 @@ export function createCityScene(canvas, hooks = {}) {
   placeForkBridges();
   const hospitalMesh = makeCartoonHospital();
   hospitalMesh.position.set(LANDMARKS.hospital.x, 0, LANDMARKS.hospital.z);
-  hospitalMesh.rotation.y = 0.7;
+  hospitalMesh.rotation.y = Math.atan2(LANDMARKS.hospital.join === 8 ? 1 : 0, LANDMARKS.hospital.join === 8 ? -1 : 1);
   hospitalMesh.scale.setScalar(1.45);
   scene.add(hospitalMesh);
   const prisonMesh = makeCartoonPrison();
   prisonMesh.position.set(LANDMARKS.jail.x, 0, LANDMARKS.jail.z);
-  prisonMesh.rotation.y = -0.7;
+  prisonMesh.rotation.y = Math.atan2(-1, 1);
   prisonMesh.scale.setScalar(1.45);
   scene.add(prisonMesh);
   let dogMesh = null;

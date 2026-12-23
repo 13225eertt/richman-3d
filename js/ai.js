@@ -1,6 +1,6 @@
 /** Heuristic opponents. Decisions are deterministic so a saved game stays stable. */
 
-import { BOARD_LEN, CARDS, GROUPS, LARGE_BUILDINGS, TILES, VEHICLES, landCost, maxLevelOf, neighborsOf, upgradeCost } from "./data.js";
+import { BOARD_LEN, CARDS, GROUPS, LANDMARKS, LARGE_BUILDINGS, TILES, VEHICLES, exitBack, exitForward, isExitTile, landCost, maxLevelOf, neighborsOf, upgradeCost } from "./data.js";
 import { INNER_LEN, INNER_START, OUTER_LEN } from "./util.js";
 import {
   allowedDice,
@@ -29,6 +29,10 @@ import {
 
 function cameFromTile(pos, from, dir) {
   const nbs = neighborsOf(pos);
+  if (isExitTile(pos)) {
+    if (from != null && nbs.includes(from)) return from;
+    return exitBack(pos) ?? pos;
+  }
   if (from != null && nbs.includes(from)) return from;
   if (pos < OUTER_LEN) {
     const prev = (pos + OUTER_LEN - 1) % OUTER_LEN;
@@ -48,11 +52,14 @@ function walkDefault(pos, from, dir, steps) {
     const nbs = neighborsOf(p);
     const back = cameFromTile(p, f, dir);
     let next;
-    if (dir < 0 && i === 0 && nbs.includes(back)) next = back;
+    if (isExitTile(p)) next = exitForward(p) ?? p;
+    else if (isExitTile(f) && (p === LANDMARKS.hospital.join || p === LANDMARKS.jail.join)) {
+      next = dir < 0 ? (p + OUTER_LEN - 1) % OUTER_LEN : (p + 1) % OUTER_LEN;
+    } else if (dir < 0 && i === 0 && nbs.includes(back)) next = back;
     else {
-      const forward = nbs.filter((n) => n !== back);
-      const opts = forward.length ? forward : nbs;
-      next = opts.find((n) => (p < OUTER_LEN ? n < OUTER_LEN : n >= OUTER_LEN)) ?? opts[0] ?? p;
+      const forward = nbs.filter((n) => n !== back && !isExitTile(n));
+      const opts = forward.length ? forward : nbs.filter((n) => !isExitTile(n));
+      next = opts.find((n) => (p < OUTER_LEN ? n < OUTER_LEN : n >= OUTER_LEN && n < 96)) ?? opts[0] ?? p;
     }
     f = p;
     p = next;

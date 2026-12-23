@@ -92,6 +92,7 @@ const KIND_EMOJI = {
   chance: "🎲",
   hospital: "🏥",
   jail: "⛓️",
+  exit: "🚪",
   park: "🌳",
   lottery: "🎟️",
   tax: "🏛️",
@@ -105,7 +106,8 @@ const KIND_EMOJI = {
   minigame: "🎮",
 };
 
-/** 96 tiles: outer square loop 0–63, inner square island 64–95. Hospital and prison sit off the road. */
+/** 96 main-loop tiles plus hospital/prison exit branches. Hospital and prison sit off the road. */
+export const MAIN_BOARD_LEN = 96;
 const RAW = [
   ["start", "起点", 0],
   ["prop", "柳岸巷", 0],
@@ -115,14 +117,14 @@ const RAW = [
   ["bonus", "加钱", 0],
   ["prop", "听雨巷", 0],
   ["prop", "青石巷", 0],
-  ["prop", "茶马铺", 0],
+  ["chance", "机会", 0],
   ["shop", "商店", 0],
   ["prop", "布庄街", 0],
   ["prop", "灯市口", 0],
   ["prop", "米行街", 0],
   ["fate", "命运", 0],
   ["news", "新闻", 0],
-  ["points", "点券", 0],
+  ["prop", "浣花巷", 0],
   ["chance", "机会", 1],
   ["prop", "朱雀坊", 1],
   ["prop", "状元巷", 1],
@@ -131,7 +133,7 @@ const RAW = [
   ["prop", "绣楼街", 1],
   ["prop", "鼓楼巷", 1],
   ["magic", "魔法屋", 1],
-  ["prop", "长街口", 1],
+  ["bonus", "加钱", 1],
   ["prop", "南市巷", 1],
   ["prop", "绣坊街", 1],
   ["shop", "商店", 1],
@@ -143,7 +145,7 @@ const RAW = [
   ["prop", "归帆埠", 2],
   ["prop", "东桥头", 2],
   ["prop", "金鳞街", 2],
-  ["cardtile", "拾卡", 2],
+  ["prop", "花市巷", 2],
   ["prop", "花市口", 2],
   ["prop", "珠市街", 2],
   ["prop", "莲汀巷", 2],
@@ -163,7 +165,7 @@ const RAW = [
   ["large", "集市口", 3],
   ["penalty", "扣钱", 3],
   ["shop", "商店", 3],
-  ["prop", "东岛口", 3],
+  ["news", "新闻", 3],
   ["prop", "珠市口", 3],
   ["prop", "回澜里", 3],
   ["chance", "机会", 3],
@@ -203,6 +205,12 @@ const RAW = [
   ["lottery", "彩票", 3],
   ["prop", "临水街", 3],
   ["minigame", "小游戏", 3],
+  ["exit", "医院出口", 0],
+  ["exit", "医院甬道", 0],
+  ["exit", "医院路口", 0],
+  ["exit", "监狱出口", 2],
+  ["exit", "监狱甬道", 2],
+  ["exit", "监狱路口", 2],
 ];
 
 export const LARGE_LOT_PAIRS = [
@@ -259,10 +267,43 @@ export function largeLotGroups() {
   return LARGE_LOT_PAIRS.map(([a, b]) => ({ id: Math.min(a, b), tiles: [a, b] }));
 }
 
-export const LANDMARKS = {
-  hospital: { id: "hospital", name: "医院", x: -20.8, z: 20.8, entry: 8 },
-  jail: { id: "jail", name: "监狱", x: 20.8, z: -20.8, entry: 40 },
+export const HOSPITAL_EXIT = [96, 97, 98];
+export const JAIL_EXIT = [99, 100, 101];
+export const EXIT_PATHS = {
+  hospital: HOSPITAL_EXIT,
+  jail: JAIL_EXIT,
 };
+
+export const LANDMARKS = {
+  hospital: { id: "hospital", name: "医院", x: -22.4, z: 22.4, entry: 8, exit: HOSPITAL_EXIT, join: 8 },
+  jail: { id: "jail", name: "监狱", x: 22.4, z: -22.4, entry: 40, exit: JAIL_EXIT, join: 40 },
+};
+
+export function isExitTile(index) {
+  return HOSPITAL_EXIT.includes(index) || JAIL_EXIT.includes(index);
+}
+
+export function exitForward(index) {
+  const hospitalAt = HOSPITAL_EXIT.indexOf(index);
+  if (hospitalAt >= 0) return HOSPITAL_EXIT[hospitalAt + 1] ?? LANDMARKS.hospital.join;
+  const jailAt = JAIL_EXIT.indexOf(index);
+  if (jailAt >= 0) return JAIL_EXIT[jailAt + 1] ?? LANDMARKS.jail.join;
+  return null;
+}
+
+export function exitBack(index) {
+  const hospitalAt = HOSPITAL_EXIT.indexOf(index);
+  if (hospitalAt > 0) return HOSPITAL_EXIT[hospitalAt - 1];
+  if (hospitalAt === 0) return index;
+  const jailAt = JAIL_EXIT.indexOf(index);
+  if (jailAt > 0) return JAIL_EXIT[jailAt - 1];
+  if (jailAt === 0) return index;
+  return null;
+}
+
+export function exitStartOf(whereKey) {
+  return LANDMARKS[whereKey]?.exit?.[0] ?? null;
+}
 
 /** Outer loop 0-63, inner loop 64-95, four stone-bridge forks. */
 export const LINKS = TILES.map(() => []);
@@ -276,7 +317,16 @@ link(0, 64);
 link(16, 72);
 link(32, 80);
 link(48, 88);
-for (const tile of TILES) tile.fork = LINKS[tile.index].length > 2;
+link(96, 97);
+link(97, 98);
+link(98, 8);
+link(99, 100);
+link(100, 101);
+link(101, 40);
+for (const tile of TILES) {
+  const mainNeighbors = LINKS[tile.index].filter((n) => n < MAIN_BOARD_LEN);
+  tile.fork = mainNeighbors.length > 2;
+}
 
 export function neighborsOf(index) {
   return LINKS[index] || [];

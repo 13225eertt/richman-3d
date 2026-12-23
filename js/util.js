@@ -1,6 +1,6 @@
 /** Shared helpers. No DOM. */
 
-import { LANDMARKS, LINKS, TILES } from "./data.js";
+import { LANDMARKS, LINKS, MAIN_BOARD_LEN, TILES, exitBack, exitForward, isExitTile } from "./data.js";
 
 export const TILE = 74;
 export const GRID = 13;
@@ -50,17 +50,28 @@ function squareLoop(count, half) {
   return pts;
 }
 
-/** Outer square loop (0-63) then inner square island (64-95). [x, z] */
-export const PATH = [...squareLoop(OUTER_LEN, OUTER_HALF), ...squareLoop(INNER_LEN, INNER_HALF)];
+const EXIT_STEP = CELL_PITCH / Math.SQRT2;
+function exitLine(joinX, joinZ, sx, sz) {
+  return [3, 2, 1].map((n) => [joinX + sx * EXIT_STEP * n, joinZ + sz * EXIT_STEP * n]);
+}
+
+/** Outer square loop (0-63), inner square island (64-95), then hospital/prison exit branches. [x, z] */
+export const PATH = [
+  ...squareLoop(OUTER_LEN, OUTER_HALF),
+  ...squareLoop(INNER_LEN, INNER_HALF),
+  ...exitLine(-OUTER_HALF, OUTER_HALF, -1, 1),
+  ...exitLine(OUTER_HALF, -OUTER_HALF, 1, -1),
+];
 
 const BRIDGES = new Set([0, 16, 32, 48, 64, 72, 80, 88]);
 
 export function isInner(index) {
-  return index >= INNER_START;
+  return index >= INNER_START && index < INNER_START + INNER_LEN;
 }
 
 export function isCornerTile(index) {
-  const i = ((index % PATH.length) + PATH.length) % PATH.length;
+  const i = Number(index);
+  if (!Number.isInteger(i) || i < 0 || i >= MAIN_BOARD_LEN) return false;
   if (i < OUTER_LEN) return i % (OUTER_LEN / 4) === OUTER_LEN / 8;
   const inner = i - INNER_START;
   return inner % (INNER_LEN / 4) === INNER_LEN / 8;
@@ -71,8 +82,12 @@ export function tilePose(index) {
   const i = ((index % n) + n) % n;
   const p = PATH[i];
   const links = LINKS[i] || [];
-  const next = links.find((nb) => (i < OUTER_LEN ? nb === (i + 1) % OUTER_LEN : nb === INNER_START + ((i - INNER_START + 1) % INNER_LEN))) ?? links[0] ?? i;
-  const prev = links.find((nb) => (i < OUTER_LEN ? nb === (i + OUTER_LEN - 1) % OUTER_LEN : nb === INNER_START + ((i - INNER_START + INNER_LEN - 1) % INNER_LEN))) ?? links[0] ?? i;
+  const next = isExitTile(i)
+    ? (exitForward(i) ?? i)
+    : (links.find((nb) => (i < OUTER_LEN ? nb === (i + 1) % OUTER_LEN : nb === INNER_START + ((i - INNER_START + 1) % INNER_LEN))) ?? links[0] ?? i);
+  const prev = isExitTile(i)
+    ? (exitBack(i) ?? i)
+    : (links.find((nb) => (i < OUTER_LEN ? nb === (i + OUTER_LEN - 1) % OUTER_LEN : nb === INNER_START + ((i - INNER_START + INNER_LEN - 1) % INNER_LEN))) ?? links[0] ?? i);
   const a = PATH[prev] || p;
   const b = PATH[next] || p;
   const dx = b[0] - a[0];
@@ -80,7 +95,7 @@ export function tilePose(index) {
   const tlen = Math.hypot(dx, dz) || 1;
   let nx = -dz / tlen;
   let nz = dx / tlen;
-  const inner = i >= INNER_START;
+  const inner = isInner(i);
   const away = nx * p[0] + nz * p[1];
   if (away < 0) {
     nx = -nx;
@@ -89,7 +104,7 @@ export function tilePose(index) {
   const large = !!TILES[i]?.large;
   const corner = isCornerTile(i);
   const dist = large ? LARGE_LOT_DIST : (corner ? CORNER_SMALL_LOT_DIST : SMALL_LOT_DIST);
-  const hasLot = TILES[i]?.kind === "property" && !BRIDGES.has(i);
+  const hasLot = TILES[i]?.kind === "property" && !BRIDGES.has(i) && !isCornerTile(i) && !isExitTile(i);
   let lotX = hasLot ? p[0] + nx * dist : p[0];
   let lotZ = hasLot ? p[1] + nz * dist : p[1];
   if (hasLot && large && TILES[i]?.lotPair) {

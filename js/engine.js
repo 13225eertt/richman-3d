@@ -32,10 +32,15 @@ import {
   VEHICLES,
   bailOf,
   findTile,
+  exitBack,
+  exitForward,
+  exitStartOf,
+  isExitTile,
   isLargeLot,
   isLotAnchor,
   landCost,
   lotIndexOf,
+  MAIN_BOARD_LEN,
   levelName,
   maxDiceOf,
   maxLevelOf,
@@ -175,7 +180,7 @@ export function ensureBoardSpirits(state) {
   const ids = Object.keys(SPIRITS);
   let guard = 0;
   while (state.boardSpirits.length < target && guard++ < 80) {
-    const tile = randInt(state, BOARD_LEN);
+    const tile = randInt(state, MAIN_BOARD_LEN);
     if (tile === 0) continue;
     if (state.boardSpirits.some((s) => s.tile === tile)) continue;
     if (state.items.some((it) => it.tile === tile)) continue;
@@ -239,7 +244,11 @@ function sendToHold(state, player, whereKey, turns = 1) {
 }
 
 function releaseHold(player) {
-  if (player.holdReturn != null) {
+  const exitStart = exitStartOf(player.detainWhere);
+  if (exitStart != null) {
+    player.pos = exitStart;
+    player.from = exitStart;
+  } else if (player.holdReturn != null) {
     player.pos = player.holdReturn;
     player.from = player.holdReturn;
   }
@@ -357,8 +366,8 @@ export function ensureDog(state) {
   let tile = 3;
   let guard = 0;
   while (guard++ < 40) {
-    const cand = 1 + randInt(state, BOARD_LEN - 1);
-    if (TILES[cand] && TILES[cand].kind !== "start") {
+    const cand = 1 + randInt(state, MAIN_BOARD_LEN - 1);
+    if (TILES[cand] && TILES[cand].kind !== "start" && !isExitTile(cand)) {
       tile = cand;
       break;
     }
@@ -840,6 +849,10 @@ function defaultNext(pos, from, dir, reverseFirst = false) {
 /** Tile the walker just came from. Falls back to heading when `from` is stale (jail/hospital). */
 export function cameFromTile(pos, from, dir) {
   const nbs = neighborsOf(pos);
+  if (isExitTile(pos)) {
+    if (from != null && nbs.includes(from)) return from;
+    return exitBack(pos) ?? pos;
+  }
   if (from != null && nbs.includes(from)) return from;
   if (pos < OUTER_LEN) {
     const prev = (pos + OUTER_LEN - 1) % OUTER_LEN;
@@ -853,7 +866,15 @@ export function cameFromTile(pos, from, dir) {
 }
 
 function nextCandidates(pos, from, dir, reverseFirst = false) {
-  const nbs = neighborsOf(pos);
+  if (isExitTile(pos)) {
+    const next = exitForward(pos);
+    return next == null ? [] : [next];
+  }
+  if (isExitTile(from) && (pos === LANDMARKS.hospital.join || pos === LANDMARKS.jail.join)) {
+    const next = dir < 0 ? (pos + OUTER_LEN - 1) % OUTER_LEN : (pos + 1) % OUTER_LEN;
+    return [next];
+  }
+  const nbs = neighborsOf(pos).filter((n) => !isExitTile(n));
   const back = cameFromTile(pos, from, dir);
   if (dir < 0 && reverseFirst && nbs.includes(back)) return [back];
   const forward = nbs.filter((n) => n !== back);
