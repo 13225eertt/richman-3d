@@ -1191,7 +1191,7 @@ function nextCandidates(pos, from, dir, reverseFirst = false) {
   }
   const nbs = neighborsOf(pos).filter((n) => !isExitTile(n));
   const back = cameFromTile(pos, from, dir);
-  if (dir < 0 && reverseFirst && nbs.includes(back)) return [back];
+  if (reverseFirst && nbs.includes(back)) return [back];
   const forward = nbs.filter((n) => n !== back);
   return forward.length ? forward : nbs.slice();
 }
@@ -1458,7 +1458,7 @@ export function previewPosition(state, player, steps, firstChoice) {
   const facing = steps < 0 ? -player.dir : player.dir;
   const n = Math.abs(steps);
   for (let i = 0; i < n; i++) {
-    const reverseFirst = facing < 0 && i === 0;
+    const reverseFirst = false;
     const cands = nextCandidates(pos, from, facing, reverseFirst);
     let next;
     if (i === 0 && firstChoice != null && cands.includes(firstChoice)) next = firstChoice;
@@ -1654,7 +1654,7 @@ function continueMove(state) {
   if (!mv) return null;
   const dir = mv.sign < 0 ? -player.dir : player.dir;
   while (mv.remain > 0) {
-    const reverseFirst = dir < 0 && mv.path.length === 1;
+    const reverseFirst = mv.sign < 0 && mv.path.length === 1;
     const cands = nextCandidates(player.pos, player.from, dir, reverseFirst);
     if (cands.length > 1 && mv.choice == null) {
       state.pending = { type: "fork", options: cands.slice(), remain: mv.remain, playerId: player.id };
@@ -1713,7 +1713,7 @@ export function forkBranchPath(state, first, count = 4) {
     const prev = pos;
     pos = next;
     from = prev;
-    const reverseFirst = dir < 0 && i === 0 && pos === player.pos;
+    const reverseFirst = false;
     const cands = nextCandidates(pos, from, dir, reverseFirst);
     if (!cands.length) break;
     next = cands.length === 1 ? cands[0] : defaultNext(pos, from, dir, reverseFirst);
@@ -2722,9 +2722,13 @@ export function useCard(state, uid, target) {
     applyTurtle(state.players[target]);
     extra = `${state.players[target].name}变成乌龟，连续 3 回合每回合只走 1 步。`;
   } else if (cardId === "reverse") {
-    state.players[target].dir *= -1;
-    const now = state.players[target].dir === 1 ? "顺时针" : "逆时针";
-    extra = `${state.players[target].name}改为${now}行走。`;
+    const victim = state.players[target];
+    const oldDir = victim.dir || 1;
+    const oldAhead = defaultNext(victim.pos, victim.from, oldDir);
+    victim.dir = -oldDir;
+    if (oldAhead != null && oldAhead !== victim.pos) victim.from = oldAhead;
+    const now = victim.dir === 1 ? "顺时针" : "逆时针";
+    extra = `${victim.name}改为${now}行走。`;
   } else if (cardId === "monster") {
     const start = typeof target === "number" ? target : player.pos;
     state.monster = { pos: start, dir: player.dir || 1, left: 3, ownerId: player.id };
