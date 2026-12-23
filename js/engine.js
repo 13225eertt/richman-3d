@@ -139,6 +139,7 @@ export function createGame(opts) {
     bombFx: null,
     cardFx: null,
     dog: null,
+    spawnQueue: [],
     setup: opts.setup || null,
   };
   for (const player of state.players) {
@@ -176,16 +177,107 @@ function payerToll(payer, amount) {
   return amount;
 }
 
+function occupiedSpawnTiles(state) {
+  const taken = new Set();
+  for (const spirit of state.boardSpirits || []) taken.add(spirit.tile);
+  for (const item of state.items || []) taken.add(item.tile);
+  if (state.dog && Number.isInteger(state.dog.pos)) taken.add(state.dog.pos);
+  return taken;
+}
+
+function pickSpawnTile(state) {
+  const taken = occupiedSpawnTiles(state);
+  let guard = 0;
+  while (guard++ < 80) {
+    const tile = 1 + randInt(state, MAIN_BOARD_LEN - 1);
+    if (!TILES[tile] || TILES[tile].kind === "start" || isExitTile(tile)) continue;
+    if (taken.has(tile)) continue;
+    return tile;
+  }
+  return null;
+}
+
+export const DOG_RESPAWN_DAYS = [12, 16];
+export const SPIRIT_RESPAWN_DAYS = [10, 15];
+export const MAX_BOARD_SPIRITS = 3;
+
+function cooldownDays(state, kind) {
+  const [min, max] = kind === "dog" ? DOG_RESPAWN_DAYS : SPIRIT_RESPAWN_DAYS;
+  return min + randInt(state, max - min + 1);
+}
+
+function scheduleRespawn(state, entry) {
+  state.spawnQueue = state.spawnQueue || [];
+  const wait = cooldownDays(state, entry.kind);
+  state.spawnQueue.push({
+    kind: entry.kind,
+    id: entry.id || null,
+    readyDay: (state.day || 1) + wait,
+  });
+}
+
+export function dismissDog(state) {
+  if (!state.dog) return false;
+  state.dog = null;
+  scheduleRespawn(state, { kind: "dog" });
+  return true;
+}
+
+export function dismissBoardSpirit(state, spirit) {
+  if (!spirit) return false;
+  const before = (state.boardSpirits || []).length;
+  state.boardSpirits = (state.boardSpirits || []).filter((s) => s !== spirit);
+  if (state.boardSpirits.length === before) return false;
+  scheduleRespawn(state, { kind: "spirit", id: spirit.id });
+  return true;
+}
+
+export function tickSpawnRespawns(state) {
+  state.spawnQueue = state.spawnQueue || [];
+  const remain = [];
+  for (const job of state.spawnQueue) {
+    if ((state.day || 1) < job.readyDay) {
+      remain.push(job);
+      continue;
+    }
+    const tile = pickSpawnTile(state);
+    if (tile == null) {
+      remain.push(job);
+      continue;
+    }
+    if (job.kind === "dog") {
+      if (state.dog) {
+        remain.push(job);
+        continue;
+      }
+      state.dog = { pos: tile, dir: 1 };
+      pushLog(state, `恶犬又在${tileLabel(TILES[tile])}附近出没。`);
+    } else if (job.kind === "spirit" && SPIRITS[job.id]) {
+      state.boardSpirits = state.boardSpirits || [];
+      if (state.boardSpirits.length >= MAX_BOARD_SPIRITS) {
+        remain.push(job);
+        continue;
+      }
+      state.boardSpirits.push({ id: job.id, tile });
+      pushLog(state, `${SPIRITS[job.id].name}重新出现在${tileLabel(TILES[tile])}。`);
+    }
+  }
+  state.spawnQueue = remain;
+}
+
 export function ensureBoardSpirits(state) {
   state.boardSpirits = state.boardSpirits || [];
-  const target = 2 + (state.day % 2);
+  state.spawnQueue = state.spawnQueue || [];
+  if (state.boardSpirits.length || state.spawnQueue.some((job) => job.kind === "spirit")) {
+    tickSpawnRespawns(state);
+    return;
+  }
+  const target = Math.min(MAX_BOARD_SPIRITS, 2 + (state.day % 2));
   const ids = Object.keys(SPIRITS);
   let guard = 0;
   while (state.boardSpirits.length < target && guard++ < 80) {
-    const tile = randInt(state, MAIN_BOARD_LEN);
-    if (tile === 0) continue;
-    if (state.boardSpirits.some((s) => s.tile === tile)) continue;
-    if (state.items.some((it) => it.tile === tile)) continue;
+    const tile = pickSpawnTile(state);
+    if (tile == null) break;
     state.boardSpirits.push({ id: ids[randInt(state, ids.length)], tile });
   }
 }
@@ -364,25 +456,22 @@ export function scaledPayout(state, amount) {
 }
 
 export function ensureDog(state) {
+  state.spawnQueue = state.spawnQueue || [];
   if (state.dog && TILES[state.dog.pos]) return;
-  let tile = 3;
-  let guard = 0;
-  while (guard++ < 40) {
-    const cand = 1 + randInt(state, MAIN_BOARD_LEN - 1);
-    if (TILES[cand] && TILES[cand].kind !== "start" && !isExitTile(cand)) {
-      tile = cand;
-      break;
-    }
+  if (state.spawnQueue.some((job) => job.kind === "dog")) {
+    tickSpawnRespawns(state);
+    return;
   }
+  const tile = pickSpawnTile(state) ?? 3;
   state.dog = { pos: tile, dir: 1 };
 }
 
 function roamDog(state) {
-  ensureDog(state);
+  tickSpawnRespawns(state);
   const dog = state.dog;
   if (!dog) return;
   const next = defaultNext(dog.pos, null, dog.dir || 1);
-  dog.pos = next;
+  if (!isExitTile(next) && next < MAIN_BOARD_LEN) dog.pos = next;
 }
 
 function templeBoost(state, ownerId) {
@@ -786,6 +875,7 @@ function closeDay(state) {
       state.toast = line;
       pushLog(state, line);
     }
+    tickSpawnRespawns(state);
     ensureBoardSpirits(state);
     roamDog(state);
   }
@@ -943,6 +1033,7 @@ export function startTurn(state) {
   const player = current(state);
   tickResearch(state, player);
   tickSecurities(state, player);
+  tickSpawnRespawns(state);
   ensureBoardSpirits(state);
   pushLog(state, `—— ${player.name}的回合 · 第 ${state.day} 日 ——`);
   if (player.detained <= 0 && player.spirit === "poverty" && player.cash >= 200) {
@@ -1129,7 +1220,7 @@ function applyStepEffects(state, player, pos, dir, path, events, landed) {
   if (landed) {
     const spirit = (state.boardSpirits || []).find((s) => s.tile === pos);
     if (spirit) {
-      state.boardSpirits = state.boardSpirits.filter((s) => s !== spirit);
+      dismissBoardSpirit(state, spirit);
       possess(state, player, spirit.id);
       const spec = SPIRITS[spirit.id];
       events.push({ at: path.length - 1, text: spec.name, kind: spec.good ? "good" : "bad" });
@@ -1156,11 +1247,11 @@ function hitRoadHazards(state, player, pos, path, events, landed) {
     if (player.vehicle === "moto" || player.vehicle === "car") {
       events.push({ at: path.length - 1, text: "吓跑恶犬", kind: "good" });
       pushLog(state, `${player.name} 骑车冲过去，把恶犬吓跑了。`);
-      state.dog = null;
-      ensureDog(state);
+      dismissDog(state);
     } else if (landed || true) {
       events.push({ at: path.length - 1, text: "恶犬", kind: "bad" });
       pushLog(state, `${player.name} 被恶犬咬伤，送进医院。`);
+      dismissDog(state);
       sendToHold(state, player, "hospital", 2);
       state.pending = {
         type: "info",
@@ -1296,7 +1387,7 @@ function summonGoodSpirit(state, player) {
   if (goods.length) {
     goods.sort((a, b) => tilesWithinSteps(player.pos, 99).indexOf(a.tile) - tilesWithinSteps(player.pos, 99).indexOf(b.tile));
     chosen = goods[0];
-    state.boardSpirits = state.boardSpirits.filter((s) => s !== chosen);
+    dismissBoardSpirit(state, chosen);
     possess(state, player, chosen.id);
     return `召来了${SPIRITS[chosen.id].name}。`;
   }
@@ -2210,9 +2301,8 @@ export function useCard(state, uid, target) {
       cleared += before - state.items.length;
     }
     if (state.dog) {
-      state.dog = null;
+      dismissDog(state);
       extra = `机器娃娃前进 10 步，清除了 ${cleared} 个路面道具，并赶走了恶犬。`;
-      ensureDog(state);
     } else extra = `机器娃娃前进 10 步，清除了 ${cleared} 个路面道具。`;
   } else if (cardId === "summon") {
     extra = summonGoodSpirit(state, player);

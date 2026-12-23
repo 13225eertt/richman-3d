@@ -1,5 +1,5 @@
 /** Phase 2: illustrated art, lottery picker, mini-game bank rewards, card camera/VFX hooks. */
-import { CARDS, CHARACTERS, LARGE_BUILDINGS, SPIRITS, TILES } from "../js/data.js";
+import { CARDS, CHARACTERS, LARGE_BUILDINGS, MAIN_BOARD_LEN, SPIRITS, TILES, isExitTile } from "../js/data.js";
 import {
   ART_BUILDING_IDS,
   ART_CARD_IDS,
@@ -14,8 +14,13 @@ import { minigameReward, simulateMinigameScore } from "../js/minigame.js";
 import {
   applyDecision,
   createGame,
+  DOG_RESPAWN_DAYS,
+  MAX_BOARD_SPIRITS,
   priceIndexOf,
+  rollAndMove,
   settleLanding,
+  SPIRIT_RESPAWN_DAYS,
+  tickSpawnRespawns,
   useCard,
 } from "../js/engine.js";
 
@@ -106,4 +111,59 @@ assert(useCard(missile, "m1", 1).ok, "导弹卡应能打出");
 assert(missile.cardFx?.id === "missile", "导弹应触发 3D 卡牌特效");
 assert(missile.bombFx?.kind === "missile", "导弹应保留爆炸特效");
 
-console.log("Phase 2 插画、彩票选票、小游戏存款奖励和卡牌镜头/VFX 检查通过");
+function validSpawnTile(state, tile) {
+  return Number.isInteger(tile)
+    && tile > 0
+    && tile < MAIN_BOARD_LEN
+    && !isExitTile(tile)
+    && TILES[tile]
+    && TILES[tile].kind !== "start"
+    && !(state.items || []).some((it) => it.tile === tile);
+}
+
+const dogSpawn = make(21);
+dogSpawn.beganTurn = true;
+dogSpawn.players[0].pos = 2;
+dogSpawn.players[0].from = 1;
+dogSpawn.players[0].vehicle = "foot";
+dogSpawn.dog = { pos: 3, dir: 1 };
+dogSpawn.boardSpirits = [];
+rollAndMove(dogSpawn, 1);
+assert(!dogSpawn.dog, "踩中恶犬后应立刻从地图消失");
+const dogJob = (dogSpawn.spawnQueue || []).find((job) => job.kind === "dog");
+assert(dogJob, "恶犬消失后应进入冷却队列");
+const dogWait = dogJob.readyDay - dogSpawn.day;
+assert(dogWait >= DOG_RESPAWN_DAYS[0] && dogWait <= DOG_RESPAWN_DAYS[1], `恶犬冷却应是 ${DOG_RESPAWN_DAYS[0]}–${DOG_RESPAWN_DAYS[1]} 天，实际 ${dogWait}`);
+dogSpawn.day = dogJob.readyDay - 1;
+tickSpawnRespawns(dogSpawn);
+assert(!dogSpawn.dog, "冷却天数未满时恶犬不应重生");
+dogSpawn.day = dogJob.readyDay;
+tickSpawnRespawns(dogSpawn);
+assert(dogSpawn.dog && validSpawnTile(dogSpawn, dogSpawn.dog.pos), "冷却结束后恶犬应重生到合法空闲主路格");
+assert(!(dogSpawn.boardSpirits || []).some((s) => s.tile === dogSpawn.dog.pos), "恶犬重生不应叠在神仙格子上");
+
+const spiritSpawn = make(22);
+spiritSpawn.beganTurn = true;
+spiritSpawn.players[0].pos = 1;
+spiritSpawn.players[0].from = 0;
+spiritSpawn.players[0].vehicle = "foot";
+spiritSpawn.dog = { pos: 40, dir: 1 };
+spiritSpawn.boardSpirits = [{ id: "wealth", tile: 2 }];
+rollAndMove(spiritSpawn, 1);
+assert(spiritSpawn.players[0].spirit === "wealth", "停在财神格应附身");
+assert(!(spiritSpawn.boardSpirits || []).some((s) => s.id === "wealth" && s.tile === 2), "触发后的神仙应立刻离开地图");
+const spiritJob = (spiritSpawn.spawnQueue || []).find((job) => job.kind === "spirit" && job.id === "wealth");
+assert(spiritJob, "神仙消失后应进入冷却队列");
+const spiritWait = spiritJob.readyDay - spiritSpawn.day;
+assert(spiritWait >= SPIRIT_RESPAWN_DAYS[0] && spiritWait <= SPIRIT_RESPAWN_DAYS[1], `神仙冷却应是 ${SPIRIT_RESPAWN_DAYS[0]}–${SPIRIT_RESPAWN_DAYS[1]} 天，实际 ${spiritWait}`);
+spiritSpawn.day = spiritJob.readyDay - 1;
+tickSpawnRespawns(spiritSpawn);
+assert(!(spiritSpawn.boardSpirits || []).some((s) => s.id === "wealth"), "冷却天数未满时神仙不应重生");
+spiritSpawn.day = spiritJob.readyDay;
+tickSpawnRespawns(spiritSpawn);
+const reborn = (spiritSpawn.boardSpirits || []).find((s) => s.id === "wealth");
+assert(reborn && validSpawnTile(spiritSpawn, reborn.tile), "冷却结束后神仙应重生到合法空闲主路格");
+assert(spiritSpawn.boardSpirits.length <= MAX_BOARD_SPIRITS, "场上未附身神仙不应超过上限");
+assert(!spiritSpawn.dog || spiritSpawn.dog.pos !== reborn.tile, "神仙重生不应叠在恶犬格子上");
+
+console.log("Phase 2 插画、彩票选票、小游戏存款奖励、卡牌镜头/VFX 和低频重生检查通过");

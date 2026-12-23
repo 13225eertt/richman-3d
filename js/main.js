@@ -270,6 +270,7 @@ function loadGame() {
       if (!p.spiritLeft) p.spiritLeft = 0;
     }
     if (!Array.isArray(data.boardSpirits)) data.boardSpirits = [];
+    if (!Array.isArray(data.spawnQueue)) data.spawnQueue = [];
     if (data.needLanding && !data.pending && !data.over) settleLanding(data);
     return data;
   } catch {
