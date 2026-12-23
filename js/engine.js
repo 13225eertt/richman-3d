@@ -53,6 +53,7 @@ import {
   vehicleOf,
 } from "./data.js";
 import { INNER_LEN, INNER_START, OUTER_LEN, pick, rand, randInt } from "./util.js";
+import { minigameReward, minigameTitle, simulateMinigameScore } from "./minigame.js";
 
 const TOLL_MULT = [0.55, 1.15, 2.4, 4.2, 6.4];
 
@@ -136,7 +137,9 @@ export function createGame(opts) {
     passedBank: false,
     priceIndex: 1,
     bombFx: null,
+    cardFx: null,
     dog: null,
+    spawnQueue: [],
     setup: opts.setup || null,
   };
   for (const player of state.players) {
@@ -174,16 +177,107 @@ function payerToll(payer, amount) {
   return amount;
 }
 
+function occupiedSpawnTiles(state) {
+  const taken = new Set();
+  for (const spirit of state.boardSpirits || []) taken.add(spirit.tile);
+  for (const item of state.items || []) taken.add(item.tile);
+  if (state.dog && Number.isInteger(state.dog.pos)) taken.add(state.dog.pos);
+  return taken;
+}
+
+function pickSpawnTile(state) {
+  const taken = occupiedSpawnTiles(state);
+  let guard = 0;
+  while (guard++ < 80) {
+    const tile = 1 + randInt(state, MAIN_BOARD_LEN - 1);
+    if (!TILES[tile] || TILES[tile].kind === "start" || isExitTile(tile)) continue;
+    if (taken.has(tile)) continue;
+    return tile;
+  }
+  return null;
+}
+
+export const DOG_RESPAWN_DAYS = [12, 16];
+export const SPIRIT_RESPAWN_DAYS = [10, 15];
+export const MAX_BOARD_SPIRITS = 3;
+
+function cooldownDays(state, kind) {
+  const [min, max] = kind === "dog" ? DOG_RESPAWN_DAYS : SPIRIT_RESPAWN_DAYS;
+  return min + randInt(state, max - min + 1);
+}
+
+function scheduleRespawn(state, entry) {
+  state.spawnQueue = state.spawnQueue || [];
+  const wait = cooldownDays(state, entry.kind);
+  state.spawnQueue.push({
+    kind: entry.kind,
+    id: entry.id || null,
+    readyDay: (state.day || 1) + wait,
+  });
+}
+
+export function dismissDog(state) {
+  if (!state.dog) return false;
+  state.dog = null;
+  scheduleRespawn(state, { kind: "dog" });
+  return true;
+}
+
+export function dismissBoardSpirit(state, spirit) {
+  if (!spirit) return false;
+  const before = (state.boardSpirits || []).length;
+  state.boardSpirits = (state.boardSpirits || []).filter((s) => s !== spirit);
+  if (state.boardSpirits.length === before) return false;
+  scheduleRespawn(state, { kind: "spirit", id: spirit.id });
+  return true;
+}
+
+export function tickSpawnRespawns(state) {
+  state.spawnQueue = state.spawnQueue || [];
+  const remain = [];
+  for (const job of state.spawnQueue) {
+    if ((state.day || 1) < job.readyDay) {
+      remain.push(job);
+      continue;
+    }
+    const tile = pickSpawnTile(state);
+    if (tile == null) {
+      remain.push(job);
+      continue;
+    }
+    if (job.kind === "dog") {
+      if (state.dog) {
+        remain.push(job);
+        continue;
+      }
+      state.dog = { pos: tile, dir: 1 };
+      pushLog(state, `恶犬又在${tileLabel(TILES[tile])}附近出没。`);
+    } else if (job.kind === "spirit" && SPIRITS[job.id]) {
+      state.boardSpirits = state.boardSpirits || [];
+      if (state.boardSpirits.length >= MAX_BOARD_SPIRITS) {
+        remain.push(job);
+        continue;
+      }
+      state.boardSpirits.push({ id: job.id, tile });
+      pushLog(state, `${SPIRITS[job.id].name}重新出现在${tileLabel(TILES[tile])}。`);
+    }
+  }
+  state.spawnQueue = remain;
+}
+
 export function ensureBoardSpirits(state) {
   state.boardSpirits = state.boardSpirits || [];
-  const target = 2 + (state.day % 2);
+  state.spawnQueue = state.spawnQueue || [];
+  if (state.boardSpirits.length || state.spawnQueue.some((job) => job.kind === "spirit")) {
+    tickSpawnRespawns(state);
+    return;
+  }
+  const target = Math.min(MAX_BOARD_SPIRITS, 2 + (state.day % 2));
   const ids = Object.keys(SPIRITS);
   let guard = 0;
   while (state.boardSpirits.length < target && guard++ < 80) {
-    const tile = randInt(state, MAIN_BOARD_LEN);
-    if (tile === 0) continue;
-    if (state.boardSpirits.some((s) => s.tile === tile)) continue;
-    if (state.items.some((it) => it.tile === tile)) continue;
+    const tile = pickSpawnTile(state);
+    if (tile == null) break;
     state.boardSpirits.push({ id: ids[randInt(state, ids.length)], tile });
   }
 }
@@ -362,25 +456,22 @@ export function scaledPayout(state, amount) {
 }
 
 export function ensureDog(state) {
+  state.spawnQueue = state.spawnQueue || [];
   if (state.dog && TILES[state.dog.pos]) return;
-  let tile = 3;
-  let guard = 0;
-  while (guard++ < 40) {
-    const cand = 1 + randInt(state, MAIN_BOARD_LEN - 1);
-    if (TILES[cand] && TILES[cand].kind !== "start" && !isExitTile(cand)) {
-      tile = cand;
-      break;
-    }
+  if (state.spawnQueue.some((job) => job.kind === "dog")) {
+    tickSpawnRespawns(state);
+    return;
   }
+  const tile = pickSpawnTile(state) ?? 3;
   state.dog = { pos: tile, dir: 1 };
 }
 
 function roamDog(state) {
-  ensureDog(state);
+  tickSpawnRespawns(state);
   const dog = state.dog;
   if (!dog) return;
   const next = defaultNext(dog.pos, null, dog.dir || 1);
-  dog.pos = next;
+  if (!isExitTile(next) && next < MAIN_BOARD_LEN) dog.pos = next;
 }
 
 function templeBoost(state, ownerId) {
@@ -784,6 +875,7 @@ function closeDay(state) {
       state.toast = line;
       pushLog(state, line);
     }
+    tickSpawnRespawns(state);
     ensureBoardSpirits(state);
     roamDog(state);
   }
@@ -941,6 +1033,7 @@ export function startTurn(state) {
   const player = current(state);
   tickResearch(state, player);
   tickSecurities(state, player);
+  tickSpawnRespawns(state);
   ensureBoardSpirits(state);
   pushLog(state, `—— ${player.name}的回合 · 第 ${state.day} 日 ——`);
   if (player.detained <= 0 && player.spirit === "poverty" && player.cash >= 200) {
@@ -1127,7 +1220,7 @@ function applyStepEffects(state, player, pos, dir, path, events, landed) {
   if (landed) {
     const spirit = (state.boardSpirits || []).find((s) => s.tile === pos);
     if (spirit) {
-      state.boardSpirits = state.boardSpirits.filter((s) => s !== spirit);
+      dismissBoardSpirit(state, spirit);
       possess(state, player, spirit.id);
       const spec = SPIRITS[spirit.id];
       events.push({ at: path.length - 1, text: spec.name, kind: spec.good ? "good" : "bad" });
@@ -1154,11 +1247,11 @@ function hitRoadHazards(state, player, pos, path, events, landed) {
     if (player.vehicle === "moto" || player.vehicle === "car") {
       events.push({ at: path.length - 1, text: "吓跑恶犬", kind: "good" });
       pushLog(state, `${player.name} 骑车冲过去，把恶犬吓跑了。`);
-      state.dog = null;
-      ensureDog(state);
+      dismissDog(state);
     } else if (landed || true) {
       events.push({ at: path.length - 1, text: "恶犬", kind: "bad" });
       pushLog(state, `${player.name} 被恶犬咬伤，送进医院。`);
+      dismissDog(state);
       sendToHold(state, player, "hospital", 2);
       state.pending = {
         type: "info",
@@ -1294,7 +1387,7 @@ function summonGoodSpirit(state, player) {
   if (goods.length) {
     goods.sort((a, b) => tilesWithinSteps(player.pos, 99).indexOf(a.tile) - tilesWithinSteps(player.pos, 99).indexOf(b.tile));
     chosen = goods[0];
-    state.boardSpirits = state.boardSpirits.filter((s) => s !== chosen);
+    dismissBoardSpirit(state, chosen);
     possess(state, player, chosen.id);
     return `召来了${SPIRITS[chosen.id].name}。`;
   }
@@ -1410,7 +1503,8 @@ export function settleLanding(state) {
     case "news":
     case "chance": {
       const news = pick(state, NEWS);
-      state.pending = { type: "news", newsId: news.id };
+      state.pending = { type: "news", newsId: news.id, tileKind: tile.kind };
+      state.cutin = { kind: tile.kind === "chance" ? "chance" : "news", playerId: player.id, at: Date.now(), title: news.title, text: news.text };
       pushLog(state, `${tile.kind === "chance" ? "机会" : "城市新闻"}：${news.title}。`);
       break;
     }
@@ -1448,15 +1542,13 @@ export function settleLanding(state) {
       pushLog(state, `${player.name} 走进魔法屋。`);
       break;
     case "minigame": {
-      const prize = scalePayout(state, 400 + randInt(state, 900));
-      creditIncome(player, prize);
-      player.points += 4;
-      pushLog(state, `${player.name} 在小游戏格玩了一局，赢得 ${prize.toLocaleString("zh-CN")} 元和 4 点券。`);
-      state.pending = { type: "info", title: "游乐场", text: `小游戏获胜！奖金 ${prize.toLocaleString("zh-CN")} 元已存入银行，另得点券 4。`, tone: "good", then: "post" };
+      const game = rand(state) < 0.5 ? "coins" : "spirits";
+      state.pending = { type: "minigame", game, duration: 15000, playerId: player.id };
+      pushLog(state, `${player.name} 走进小游戏摊，准备玩「${minigameTitle(game)}」。`);
       break;
     }
     case "lottery":
-      state.pending = { type: "lottery", plays: 0 };
+      state.pending = { type: "lottery", plays: 0, tickets: makeLotteryTickets(state), cost: LOTTERY_COST };
       pushLog(state, `${player.name} 经过彩票点。`);
       break;
     case "tax": {
@@ -2209,9 +2301,8 @@ export function useCard(state, uid, target) {
       cleared += before - state.items.length;
     }
     if (state.dog) {
-      state.dog = null;
+      dismissDog(state);
       extra = `机器娃娃前进 10 步，清除了 ${cleared} 个路面道具，并赶走了恶犬。`;
-      ensureDog(state);
     } else extra = `机器娃娃前进 10 步，清除了 ${cleared} 个路面道具。`;
   } else if (cardId === "summon") {
     extra = summonGoodSpirit(state, player);
@@ -2249,13 +2340,51 @@ export function useCard(state, uid, target) {
     state.bombFx = { tile: target, playerId: player.id, kind: "nuke", at: Date.now() };
     extra = `${tileLabel(TILES[target])}遭到核弹轰炸。`;
   }
+  const focusTile = cardFocusTile(state, player, cardId, target);
+  state.cardFx = {
+    id: cardId,
+    playerId: player.id,
+    tile: focusTile,
+    target,
+    at: Date.now(),
+  };
   pushLog(state, `${player.name} 使用「${spec.name}」。${extra}`);
   return { ok: true, reason: extra || `使用了${spec.name}` };
 }
 
-function playLottery(state, player) {
+function cardFocusTile(state, player, cardId, target) {
+  if (cardId === "teleport") {
+    const tile = typeof target === "object" ? target?.tile : target;
+    return Number.isInteger(tile) ? tile : player.pos;
+  }
+  if (typeof target === "number") {
+    if (["equal", "audit", "turtle", "reverse", "missile", "sleep", "sleepwalk", "banish", "repay"].includes(cardId)) {
+      return state.players[target]?.pos ?? player.pos;
+    }
+    if (target >= 0 && target < BOARD_LEN) return target;
+  }
+  if (target && typeof target === "object") {
+    if (Number.isInteger(target.tile)) return target.tile;
+    if (target.playerId != null) return state.players[target.playerId]?.pos ?? player.pos;
+  }
+  return player.pos;
+}
+
+function makeLotteryTickets(state) {
+  const tickets = [];
+  const used = new Set();
+  while (tickets.length < 6) {
+    const serial = 1000 + randInt(state, 9000);
+    if (used.has(serial)) continue;
+    used.add(serial);
+    tickets.push({ serial, sold: false });
+  }
+  return tickets;
+}
+
+function playLottery(state, player, serial) {
   if (!spend(state, player, LOTTERY_COST)) {
-    note(state, "钱不够买彩票");
+    note(state, "现金不够买彩票，请先到银行取款");
     return null;
   }
   const roll = rand(state);
@@ -2271,9 +2400,10 @@ function playLottery(state, player) {
     prize = 500;
     label = "小奖";
   }
-  if (prize) creditIncome(player, scalePayout(state, prize));
-  pushLog(state, `${player.name} 花 ${LOTTERY_COST} 元买彩票，${label}${prize ? "，得 " + scalePayout(state, prize).toLocaleString("zh-CN") + " 元并存入银行" : ""}。`);
-  return { prize, label };
+  const paid = prize ? scalePayout(state, prize) : 0;
+  if (paid) creditIncome(player, paid);
+  pushLog(state, `${player.name} 花 ${LOTTERY_COST} 元现金买彩票 ${serial || ""}，${label}${paid ? "，得 " + paid.toLocaleString("zh-CN") + " 元并存入银行" : ""}。`);
+  return { prize: paid, label, serial: serial || null };
 }
 
 function settleRaise(state) {
@@ -2596,21 +2726,45 @@ export function applyDecision(state, decision) {
   }
 
   if (pnd.type === "lottery") {
-    if (act === "play") {
-      const result = playLottery(state, player);
+    if (act === "play" || act === "buy") {
+      const tickets = pnd.tickets || [];
+      const serial = Number(decision.serial) || tickets.find((t) => !t.sold)?.serial;
+      const ticket = tickets.find((t) => t.serial === serial && !t.sold) || tickets.find((t) => !t.sold);
+      const result = playLottery(state, player, ticket?.serial);
       if (!result) return;
-      state.pending = { type: "lotteryResult", plays: 1, ...result };
+      if (ticket) ticket.sold = true;
+      state.pending = { type: "lotteryResult", plays: 1, tickets, cost: LOTTERY_COST, ...result };
     } else state.pending = null;
     return;
   }
 
   if (pnd.type === "lotteryResult") {
-    if (act === "again" && pnd.plays < 3) {
-      const result = playLottery(state, player);
+    if ((act === "again" || act === "play" || act === "buy") && pnd.plays < 3) {
+      const tickets = pnd.tickets || makeLotteryTickets(state);
+      const serial = Number(decision.serial) || tickets.find((t) => !t.sold)?.serial;
+      const ticket = tickets.find((t) => t.serial === serial && !t.sold) || tickets.find((t) => !t.sold);
+      const result = playLottery(state, player, ticket?.serial);
       if (!result) return;
-      state.pending = { type: "lotteryResult", plays: pnd.plays + 1, ...result };
+      if (ticket) ticket.sold = true;
+      state.pending = { type: "lotteryResult", plays: pnd.plays + 1, tickets, cost: LOTTERY_COST, ...result };
     } else state.pending = null;
     return;
+  }
+
+  if (pnd.type === "minigame") {
+    const score = act === "finish" ? Math.max(0, Math.round(Number(decision.score) || 0)) : simulateMinigameScore((state.seed || 1) + state.day + player.id, pnd.game);
+    const prize = minigameReward(score, priceIndexOf(state));
+    creditIncome(player, prize);
+    player.points += 4;
+    const title = minigameTitle(pnd.game);
+    pushLog(state, `${player.name} 玩「${title}」得到 ${score} 分，奖金 ${prize.toLocaleString("zh-CN")} 元已存入银行，另得点券 4。`);
+    state.pending = {
+      type: "info",
+      title,
+      text: `得分 ${score}。奖金 ${prize.toLocaleString("zh-CN")} 元已存入银行，另得点券 4。`,
+      tone: "good",
+      then: "post",
+    };
   }
 }
 
@@ -2755,7 +2909,7 @@ export function resolveAll(state, decideFn, limit = 48) {
     applyDecision(state, d);
     if (state.pending === before && state.toast) {
       state.toast = "";
-      if (before.type === "lottery" || before.type === "lotteryResult" || before.type === "shop" || before.type === "bank" || before.type === "stock" || before.type === "magic") {
+      if (before.type === "lottery" || before.type === "lotteryResult" || before.type === "shop" || before.type === "bank" || before.type === "stock" || before.type === "magic" || before.type === "minigame") {
         state.pending = null;
       } else if (before.type === "detain") {
         applyDecision(state, { act: "serve" });

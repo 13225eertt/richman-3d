@@ -22,7 +22,15 @@ import {
   vehicleOf,
   researchTurnsFor,
 } from "./data.js";
-import { CARD_ART, avatarUrl, cardArtUrl } from "./guofeng.js";
+import { avatarUrl } from "./guofeng.js";
+import {
+  buildingArtUrl,
+  cardArtUrl,
+  eventCardUrl,
+  lotteryTicketUrl,
+  spiritArtUrl,
+} from "./art.js";
+import { minigameTitle, startMinigame } from "./minigame.js";
 import {
   allowedDice,
   canEnd,
@@ -244,7 +252,7 @@ export function render(state, session = {}) {
       const face = faceSrc(p);
       const spec = p.spirit ? SPIRITS[p.spirit] : null;
       return `<button type="button" class="pchip${p.id === state.current && !state.over ? " now" : ""}${p.bankrupt ? " out" : ""}" data-player="${p.id}">
-        <span class="chip-main">${face ? `<img class="chip-face" src="${esc(face)}" alt="">` : p.emoji}<b>${esc(p.name)}</b>${spec ? `<span class="chip-spirit" data-spirit-player="${p.id}" role="button" tabindex="0" aria-label="${esc(spec.name)}">${spec.emoji}</span>` : ""}</span>
+        <span class="chip-main">${face ? `<img class="chip-face" src="${esc(face)}" alt="">` : p.emoji}<b>${esc(p.name)}</b>${spec ? `<span class="chip-spirit" data-spirit-player="${p.id}" role="button" tabindex="0" aria-label="${esc(spec.name)}"><img src="${spiritArtUrl(p.spirit)}" alt="${esc(spec.name)}"></span>` : ""}</span>
         <em>${p.bankrupt ? "破产" : `¥${formatCompact(p.cash)} · 存${formatCompact(p.deposit)}`}</em>
       </button>`;
     })
@@ -296,7 +304,7 @@ export function render(state, session = {}) {
   if (spiritBadge) {
     const spec = me.spirit ? SPIRITS[me.spirit] : null;
     spiritBadge.hidden = !spec;
-    spiritBadge.textContent = spec ? `${spec.emoji}${me.spiritLeft}` : "";
+    spiritBadge.innerHTML = spec ? `<img src="${spiritArtUrl(me.spirit)}" alt="${esc(spec.name)}"><b>${me.spiritLeft}</b>` : "";
   }
   const fan = $("hand-fan");
   if (fan) fan.hidden = true;
@@ -550,11 +558,40 @@ function floater(index, text, kind) {
   setTimeout(() => el.remove(), 900);
 }
 
+let miniHandle = null;
+function stopMiniGame() {
+  if (miniHandle) {
+    miniHandle.stop();
+    miniHandle = null;
+  }
+}
+function mountMiniGame(state, watch) {
+  const canvas = $("minigame-canvas");
+  const pnd = state.pending;
+  if (!canvas || !pnd || pnd.type !== "minigame") return;
+  if (watch) {
+    const g = canvas.getContext("2d");
+    g.fillStyle = "#ffe8b8";
+    g.fillRect(0, 0, canvas.width, canvas.height);
+    g.fillStyle = "#3a250f";
+    g.font = "700 22px sans-serif";
+    g.textAlign = "center";
+    g.fillText("对方正在玩小游戏…", canvas.width / 2, canvas.height / 2);
+    return;
+  }
+  miniHandle = startMinigame(canvas, pnd.game, {
+    duration: pnd.duration || 15000,
+    onDone: (score) => onDecision({ act: "finish", score }),
+  });
+}
+
 function renderOverlay(state, watch = false) {
   const overlay = $("overlay");
   if (suppressModal || (!state.pending && !state.over)) {
+    stopMiniGame();
     overlay.hidden = true;
     overlay.innerHTML = "";
+    overlay.dataset.miniKey = "";
     return;
   }
   if (state.over) {
@@ -567,14 +604,21 @@ function renderOverlay(state, watch = false) {
     return;
   }
   const pnd = state.pending;
-  const center = ["info", "fate", "news", "lotteryResult"].includes(pnd.type);
+  const miniKey = pnd.type === "minigame" ? `${pnd.game}:${pnd.playerId ?? state.current}:${state.day}` : "";
+  if (pnd.type === "minigame" && overlay.dataset.miniKey === miniKey && overlay.querySelector("#minigame-canvas")) {
+    return;
+  }
+  stopMiniGame();
+  const center = ["info", "fate", "news", "lotteryResult", "lottery", "minigame"].includes(pnd.type);
   overlay.hidden = false;
   overlay.className = center ? "center" : pnd.type === "fork" ? "fork-pass" : "";
+  overlay.dataset.miniKey = miniKey;
   overlay.innerHTML = modalHTML(state);
   overlay.querySelectorAll("[data-act]").forEach((btn) => {
     if (watch) btn.disabled = true;
     btn.onclick = () => onDecision(readAct(btn));
   });
+  if (pnd.type === "minigame") mountMiniGame(state, watch);
 }
 
 function readAct(btn) {
@@ -591,6 +635,8 @@ function readAct(btn) {
   if (btn.dataset.spell) decision.spell = btn.dataset.spell;
   if (btn.dataset.vehicle) decision.vehicle = btn.dataset.vehicle;
   if (btn.dataset.uid) decision.uid = btn.dataset.uid;
+  if (btn.dataset.serial) decision.serial = Number(btn.dataset.serial);
+  if (btn.dataset.score) decision.score = Number(btn.dataset.score);
   if (btn.dataset.liq != null && btn.dataset.liq !== "") decision.liqIndex = Number(btn.dataset.liq);
   return decision;
 }
@@ -607,11 +653,12 @@ function modalHTML(state) {
   }
   if (pnd.type === "fate") {
     const fate = FATES.find((f) => f.id === pnd.fateId);
-    return card("命运", `<h3>${esc(fate.title)}</h3><p>${esc(fate.text)}</p>`, `<button type="button" class="btn primary" data-act="ack">接受</button>`, "good");
+    return eventModal("fate", "命运", fate.title, fate.text, `<button type="button" class="btn primary" data-act="ack">接受</button>`);
   }
   if (pnd.type === "news") {
     const news = NEWS.find((f) => f.id === pnd.newsId);
-    return card("城市新闻", `<h3>${esc(news.title)}</h3><p>${esc(news.text)}</p>`, `<button type="button" class="btn primary" data-act="ack">知道了</button>`);
+    const kind = pnd.tileKind === "chance" ? "chance" : "news";
+    return eventModal(kind, kind === "chance" ? "机会" : "城市新闻", news.title, news.text, `<button type="button" class="btn primary" data-act="ack">知道了</button>`);
   }
   if (pnd.type === "fork") {
     const opts = (pnd.options || []).map((idx, i) => {
@@ -630,15 +677,21 @@ function modalHTML(state) {
       const spec = CARDS[id];
       const unlockLevel = { worker: 1, repay: 2, remote: 3, teleport: 4, nuke: 5 }[id] || 1;
       const turns = researchTurnsFor(unlockLevel);
-      return `<button type="button" class="choice" data-act="research" data-card="${id}"><b>${spec.emoji} ${esc(spec.name)} · ${turns}回合</b><small>${esc(spec.desc)}</small></button>`;
+      return `<button type="button" class="choice art-choice" data-act="research" data-card="${id}">
+        <img src="${cardArtUrl(id)}" alt="">
+        <span><b>${esc(spec.name)} · ${turns}回合</b><small>${esc(spec.desc)}</small></span>
+      </button>`;
     }).join("");
-    return sheet("研究所选题", `<p>研究所 ${pnd.level} 级，请选择要研究的卡片。完成后会自动送到手上。</p>${opts}`, "");
+    return sheet("研究所选题", `<p>研究所 ${pnd.level} 级，点选一张卡片开始研究。</p><div class="art-list">${opts}</div>`, "");
   }
   if (pnd.type === "buyLarge" || pnd.type === "chooseLarge") {
     const tile = TILES[pnd.tile];
     const afford = pnd.type === "chooseLarge" || canSpend(player, pnd.price);
     const opts = Object.values(LARGE_BUILDINGS).filter((b) => b.id !== "park").map((b) =>
-      `<button type="button" class="choice large-opt" data-act="yes" data-building="${b.id}"${afford ? "" : " disabled"}><b>${b.emoji} ${esc(b.name)}</b><small>${esc(b.desc)}</small></button>`,
+      `<button type="button" class="choice large-opt art-choice" data-act="yes" data-building="${b.id}"${afford ? "" : " disabled"}>
+        <img src="${buildingArtUrl(b.id)}" alt="">
+        <span><b>${esc(b.name)}</b><small>${esc(b.desc)}</small></span>
+      </button>`,
     ).join("");
     return sheet(
       pnd.type === "buyLarge" ? "买入大地" : "选择大地建筑",
@@ -745,24 +798,57 @@ function modalHTML(state) {
     return sheet("魔法屋", `<p>选一道咒语。命运会随机点中一位还在场上的玩家。</p>${opts}`, "");
   }
   if (pnd.type === "lottery") {
-    return sheet(
-      "彩票",
-      `<p>一张 ${formatMoney(LOTTERY_COST)} 元。有机会中 500、1,500 或 5,000。</p>`,
-      `<button type="button" class="btn ghost" data-act="leave">离开</button>
-       <button type="button" class="btn primary" data-act="play">买一张</button>`,
-    );
+    return lotteryHTML(state, player, pnd, false);
   }
   if (pnd.type === "lotteryResult") {
-    const again = pnd.plays < 3;
-    return card(
-      pnd.label,
-      `<p>${pnd.prize ? `获得 ${formatMoney(pnd.prize)} 元` : "这张没有中奖"}。已买 ${pnd.plays} 张。</p>`,
-      `${again ? `<button type="button" class="btn ghost" data-act="again">再来一张</button>` : ""}
-       <button type="button" class="btn primary" data-act="leave">离开</button>`,
-      pnd.prize ? "good" : "",
-    );
+    return lotteryHTML(state, player, pnd, true);
+  }
+  if (pnd.type === "minigame") {
+    return `<div class="card-modal minigame-modal">
+      <h3>${esc(minigameTitle(pnd.game))}</h3>
+      <p class="muted">${pnd.game === "spirits" ? "点坏神仙得分，别点到好神仙。" : "左右拖动接金币，躲开炸弹。"}</p>
+      <canvas id="minigame-canvas" class="minigame-canvas" width="360" height="480"></canvas>
+      <div class="row">
+        <button type="button" class="btn ghost" data-act="auto">托管结算</button>
+      </div>
+    </div>`;
   }
   return sheet("提示", "<p>继续</p>", `<button type="button" class="btn primary" data-act="ack">好</button>`);
+}
+
+function eventModal(kind, title, headline, text, actions) {
+  return `<div class="card-modal event-modal tone-good">
+    <img class="event-art" src="${eventCardUrl(kind, headline)}" alt="">
+    <h3>${esc(title)}</h3>
+    <p class="lead">${esc(headline)}</p>
+    <p>${esc(text)}</p>
+    <div class="row">${actions}</div>
+  </div>`;
+}
+
+function lotteryHTML(state, player, pnd, revealed) {
+  const tickets = (pnd.tickets || []).map((ticket) => {
+    const selected = revealed && ticket.serial === pnd.serial;
+    return `<button type="button" class="lottery-ticket${ticket.sold ? " sold" : ""}${selected ? " picked" : ""}" data-act="${revealed ? "again" : "buy"}" data-serial="${ticket.serial}"${ticket.sold || (revealed && pnd.plays >= 3) ? " disabled" : ""}>
+      <img src="${lotteryTicketUrl(ticket.serial, selected || ticket.sold)}" alt="彩票 ${ticket.serial}">
+      <b>No.${String(ticket.serial).padStart(4, "0")}</b>
+      <small>${ticket.sold ? "已开奖" : `${formatMoney(pnd.cost || LOTTERY_COST)} 现金`}</small>
+    </button>`;
+  }).join("");
+  const reveal = revealed
+    ? `<div class="lottery-reveal ${pnd.prize ? "win" : ""}">
+        <img src="${lotteryTicketUrl(pnd.serial || 0, true)}" alt="">
+        <h3>${esc(pnd.label)}</h3>
+        <p>${pnd.prize ? `奖金 ${formatMoney(pnd.prize)} 元已存入银行` : "这张没有中奖"} · 已买 ${pnd.plays} 张</p>
+      </div>`
+    : `<p class="muted">点一张彩票，用现金 ${formatMoney(pnd.cost || LOTTERY_COST)} 元购买。奖金存入银行。</p>`;
+  return `<div class="card-modal lottery-modal">
+    <h3>彩票摊</h3>
+    ${reveal}
+    <div class="lottery-grid">${tickets}</div>
+    <p class="muted">现金 ${formatMoney(player.cash)} · 存款 ${formatMoney(player.deposit)}</p>
+    <div class="row"><button type="button" class="btn primary" data-act="leave">离开</button></div>
+  </div>`;
 }
 
 function card(title, body, actions, tone) {
@@ -804,8 +890,10 @@ function shopHTML(state, player) {
     .map((item) => {
       const spec = CARDS[item.id];
       const cost = shopCost(player, spec);
-      return `<button type="button" class="choice" data-act="buy" data-card="${item.id}"${item.sold || player.points < cost ? " disabled" : ""}>
-        ${spec.emoji} ${esc(spec.name)} · ${cost} 点券${item.sold ? "（售出）" : ""}<br><small>${esc(spec.desc)}</small>
+      return `<button type="button" class="shop-card" data-act="buy" data-card="${item.id}"${item.sold || player.points < cost ? " disabled" : ""}>
+        <img src="${cardArtUrl(item.id)}" alt="">
+        <b>${esc(spec.name)}</b>
+        <small>${cost} 点券${item.sold ? " · 售出" : ""}</small>
       </button>`;
     })
     .join("");
@@ -818,9 +906,8 @@ function shopHTML(state, player) {
     .join("");
   return sheet(
     "道具店",
-    `<p>你有 <b>${player.points}</b> 点券，手牌 ${player.cards.length}/8。当前载具：${vehicleOf(player.vehicle).emoji}${vehicleOf(player.vehicle).name}</p>
-     <p class="muted">机车卡和汽车卡要先买到手牌，打出来才会召唤载具。</p>
-     <h3>道具卡</h3>${goods}
+    `<p>你有 <b>${player.points}</b> 点券，手牌 ${player.cards.length}/8。</p>
+     <div class="shop-grid">${goods}</div>
      ${hand ? `<h3 style="margin-top:12px">卖回手牌</h3>${hand}` : ""}`,
     `<button type="button" class="btn primary" data-act="done">离开</button>`,
   );
@@ -990,8 +1077,9 @@ export function rulesHTML() {
 
 export function spiritsHTML() {
   const cards = Object.values(SPIRITS)
-    .map((spec) => `<article>
-      <b>${spec.emoji} ${esc(spec.name)} · ${spec.good ? "吉神" : "恶神"} · ${spec.turns} 回合</b>
+    .map((spec) => `<article class="spirit-guide-card">
+      <img src="${spiritArtUrl(spec.id)}" alt="">
+      <b>${esc(spec.name)} · ${spec.good ? "吉神" : "恶神"} · ${spec.turns} 回合</b>
       <small>${esc(spec.desc)}</small>
     </article>`)
     .join("");
@@ -1057,7 +1145,8 @@ export function showSpiritPop(state, playerId) {
     return;
   }
   el.hidden = false;
-  el.innerHTML = `<h3>${spec.emoji} ${esc(spec.name)} <span class="tag ${spec.good ? "good" : "bad"}">${spec.good ? "吉神" : "恶神"}</span></h3>
+  el.innerHTML = `<img class="spirit-pop-art" src="${spiritArtUrl(player.spirit)}" alt="">
+    <h3>${esc(spec.name)} <span class="tag ${spec.good ? "good" : "bad"}">${spec.good ? "吉神" : "恶神"}</span></h3>
     <p>${esc(spec.desc || "")}</p>
     <p class="muted">剩余 ${Math.max(0, player.spiritLeft || 0)} 回合 · ${esc(player.name)}</p>
     <div class="row"><button type="button" class="btn primary" id="spirit-pop-close">知道了</button></div>`;
@@ -1093,7 +1182,7 @@ export function cutinVisible() {
   return !el.hidden && el.classList.contains("on") && style.display !== "none" && style.visibility !== "hidden" && !!el.textContent.trim();
 }
 
-export function showCutin(kind, title, text) {
+export function showCutin(kind, title, text, artUrl = "") {
   const el = $("cutin");
   if (!el) return;
   hideCutin();
@@ -1102,7 +1191,7 @@ export function showCutin(kind, title, text) {
   el.style.display = "";
   el.style.pointerEvents = "auto";
   el.className = `cutin on ${kind}`;
-  el.innerHTML = `<div class="panel"><div>${esc(title)}</div><p>${esc(text)}</p></div>`;
+  el.innerHTML = `<div class="panel">${artUrl ? `<img class="cutin-art" src="${esc(artUrl)}" alt="">` : ""}<div>${esc(title)}</div><p>${esc(text)}</p></div>`;
   el.onclick = () => hideCutin();
   cutinDeadline = Date.now() + 2000;
   cutinTimer = setTimeout(() => hideCutin(), 2000);

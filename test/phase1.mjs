@@ -155,7 +155,8 @@ doll.beganTurn = true;
 doll.players[0].cards = [{ uid: "d", id: "doll" }];
 doll.dog = { pos: 8, dir: 1 };
 assert(useCard(doll, "d", null).ok, "机器娃娃应能打出");
-assert(doll.dog && doll.dog.pos !== 8, "机器娃娃应清掉恶犬");
+assert(!doll.dog, "机器娃娃应立刻清掉恶犬");
+assert((doll.spawnQueue || []).some((job) => job.kind === "dog"), "恶犬被清掉后应进入冷却重生");
 
 const price = make(13);
 assert(landScale(price) === 1, "开局地价倍率应为 1");

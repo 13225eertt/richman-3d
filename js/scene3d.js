@@ -17,6 +17,16 @@ import {
   makeCartoonDog,
   makeCartoonHospital,
   makeCartoonMine,
+  makeCartoonBomb,
+  makeCartoonMissile,
+  makeCartoonNuke,
+  makeCartoonDoll,
+  makeCartoonWorker,
+  makeCartoonWreckBall,
+  makeCartoonPortal,
+  makeCartoonZzz,
+  makeCartoonShockwave,
+  makeCartoonMushroom,
   makeCartoonPrison,
   makeCartoonRoadblock,
   makeCartoonSpirit,
@@ -671,11 +681,13 @@ function landmark(kind) {
 }
 
 function makeRoadblock() {
-  return makeCartoonRoadblock();
+  const g = makeCartoonRoadblock();
+  g.userData.stripedBarrier = true;
+  return g;
 }
 
 function makeMine(bomb) {
-  return makeCartoonMine(bomb);
+  return bomb ? makeCartoonBomb() : makeCartoonMine(false);
 }
 
 function makeMonster() {
@@ -1073,6 +1085,7 @@ export function createCityScene(canvas, hooks = {}) {
   scene.add(spiritLayer);
   const fx = new THREE.Group();
   scene.add(fx);
+  const cardAnims = [];
 
   const diceGroup = new THREE.Group();
   diceGroup.scale.setScalar(1.5);
@@ -1643,7 +1656,7 @@ export function createCityScene(canvas, hooks = {}) {
   function syncItems(state) {
     while (items.children.length) items.remove(items.children[0]);
     for (const it of state.items || []) {
-      const prop = it.kind === "roadblock" ? makeRoadblock() : makeMine(it.kind === "bomb");
+      const prop = it.kind === "roadblock" ? makeRoadblock() : it.kind === "bomb" ? makeCartoonBomb() : makeMine(false);
       const p = worldOf(it.tile);
       prop.position.set(p.x + 0.28, it.kind === "roadblock" ? TILE_TOP_Y + 1.05 : TILE_TOP_Y, p.z + 0.28);
       if (it.kind === "roadblock") prop.userData.dropIn = true;
@@ -2180,6 +2193,20 @@ export function createCityScene(canvas, hooks = {}) {
       }
       if (actor.userData.spiritMesh) actor.userData.spiritMesh.position.y = 1.15 + Math.sin(t * 3 + actor.position.x) * 0.1;
     }
+    for (let i = cardAnims.length - 1; i >= 0; i--) {
+      const anim = cardAnims[i];
+      anim.t += dt;
+      anim.update?.(anim, dt, t);
+      if (anim.t >= anim.life) {
+        fx.remove(anim.mesh);
+        cardAnims.splice(i, 1);
+        if (!cardAnims.length && lastState) {
+          cam.follow = true;
+          const cur = lastState.players[lastState.current];
+          if (cur) focus(cur.pos, false);
+        }
+      }
+    }
     if (sparkles.material) sparkles.material.opacity = 0.45 + Math.abs(Math.sin(t * 2.4)) * 0.4;
     sparkles.rotation.y = t * 0.02;
     spiritLayer.children.forEach((fig, i) => {
@@ -2418,54 +2445,207 @@ export function createCityScene(canvas, hooks = {}) {
     playCardFx(info) {
       const player = lastState?.players?.[info.playerId ?? lastState.current];
       if (!player) return;
-      const p = worldOf(info.tile ?? player.pos);
+      const tile = info.tile ?? player.pos;
+      const p = worldOf(tile);
+      const from = worldOf(player.pos);
+      cam.follow = false;
+      cam.dist = Math.min(cam.dist, 16);
+      focus(tile, true);
       const prop = new THREE.Group();
-      prop.position.set(p.x, 0.2, p.z);
-      if (info.id === "remote") {
+      prop.position.set(p.x, TILE_TOP_Y, p.z);
+      const id = info.id;
+      if (id === "remote") {
         const die = makeCartoonDie();
         die.position.y = 1.2;
         prop.add(die);
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.04, 8, 24), new THREE.MeshBasicMaterial({ color: 0xffe08a }));
-        ring.rotation.x = Math.PI / 2;
-        ring.position.y = 1.2;
-        prop.add(ring);
         prop.userData.spin = die;
-      } else if (info.id === "turtle") {
-        prop.add(makeCartoonTurtle());
-      } else if (info.id === "reverse") {
-        prop.add(makeCartoonArrowSign());
-      } else if (info.id === "buy") {
-        addBox(prop, 0xe0b84a, 0.55, 0.04, 0.38, 0, 0.7, 0, { metalness: 0.4, roughness: 0.3 });
-        prop.userData.drop = true;
-      } else if (info.id === "bomb" || info.id === "mine") {
-        prop.add(makeMine(info.id === "bomb"));
-      } else if (info.id === "block") {
-        const block = makeRoadblock();
-        block.position.y = 1.4;
-        prop.add(block);
-        prop.userData.drop = true;
-      } else if (info.id === "banish") {
-        prop.add(makeBanishBeam());
-      } else if (info.id === "moto" || info.id === "car") {
-        prop.add(info.id === "moto" ? makeMotorcycle(0xc42828) : makeCar(0xc42828));
-      } else if (info.id === "free") {
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.05, 8, 24), new THREE.MeshBasicMaterial({ color: 0x7ec8ff }));
-        ring.rotation.x = Math.PI / 2;
-        ring.position.y = 0.2;
+      } else if (id === "turtle") {
+        const shell = makeCartoonTurtle();
+        prop.add(shell);
+        const ring = makeCartoonShockwave();
         prop.add(ring);
-      } else if (info.id === "equal" || info.id === "audit") {
+        cardAnims.push({
+          mesh: prop,
+          t: 0,
+          life: 2.2,
+          update: (anim, _dt, t) => {
+            shell.position.x = Math.cos(t * 3) * 0.55;
+            shell.position.z = Math.sin(t * 3) * 0.55;
+            ring.scale.setScalar(1 + Math.sin(t * 4) * 0.12);
+          },
+        });
+        fx.add(prop);
+        burst(tile, 0x7ee0b0);
+        return;
+      } else if (id === "reverse") {
+        prop.add(makeCartoonArrowSign());
+      } else if (id === "buy") {
+        addBox(prop, 0xe0b84a, 0.55, 0.04, 0.38, 0, 0.7, 0, { metalness: 0.4, roughness: 0.3 });
+      } else if (id === "bomb") {
+        prop.add(makeCartoonBomb());
+      } else if (id === "mine") {
+        prop.add(makeCartoonMine(false));
+      } else if (id === "block") {
+        const block = makeRoadblock();
+        block.position.y = 0.2;
+        prop.add(block);
+      } else if (id === "banish" || id === "summon") {
+        prop.add(makeBanishBeam());
+        if (id === "summon") prop.add(makeCartoonSpirit(player.spirit || "wealth"));
+      } else if (id === "moto" || id === "car") {
+        prop.add(id === "moto" ? makeMotorcycle(0xc42828) : makeCar(0xc42828));
+      } else if (id === "free") {
+        prop.add(makeCartoonShockwave());
+      } else if (id === "equal" || id === "audit" || id === "repay") {
         addBox(prop, 0xe0b84a, 0.5, 0.08, 0.32, 0, 0.9, 0, { metalness: 0.35 });
-      } else if (info.id === "wreck") {
-        addBox(prop, 0x8a5a32, 0.12, 0.7, 0.12, 0, 0.5, 0);
-        addBox(prop, 0xc0c4c8, 0.42, 0.16, 0.16, 0.12, 0.82, 0, { metalness: 0.4 });
-      } else if (info.id === "monster") {
-        prop.add(makeMonster());
+      } else if (id === "wreck") {
+        const ball = makeCartoonWreckBall();
+        prop.add(ball);
+        cardAnims.push({
+          mesh: prop,
+          t: 0,
+          life: 1.8,
+          update: (anim) => {
+            ball.rotation.z = Math.sin(anim.t * 8) * 0.7;
+          },
+        });
+        fx.add(prop);
+        burst(tile, 0xc4a070);
+        burst(tile, 0x8a5a32);
+        return;
+      } else if (id === "monster") {
+        const monster = makeMonster();
+        prop.add(monster);
+        cardAnims.push({
+          mesh: prop,
+          t: 0,
+          life: 1.8,
+          update: (anim) => {
+            monster.position.y = Math.abs(Math.sin(anim.t * 10)) * 0.35;
+          },
+        });
+        fx.add(prop);
+        burst(tile, 0xb388ff);
+        return;
+      } else if (id === "missile") {
+        const missile = makeCartoonMissile();
+        missile.position.set(from.x, 1.2, from.z);
+        fx.add(missile);
+        cardAnims.push({
+          mesh: missile,
+          t: 0,
+          life: 1.6,
+          update: (anim) => {
+            const u = Math.min(1, anim.t / 1.1);
+            missile.position.x = from.x + (p.x - from.x) * u;
+            missile.position.z = from.z + (p.z - from.z) * u;
+            missile.position.y = 1.2 + Math.sin(u * Math.PI) * 3.2;
+            missile.lookAt(p.x, 0.6, p.z);
+            if (Math.random() < 0.4) burst(tile, 0xd8c4a0);
+            if (u >= 1 && !anim.boomed) {
+              anim.boomed = true;
+              burst(tile, 0xff5533);
+              shakeUntil = performance.now() + 360;
+            }
+          },
+        });
+        return;
+      } else if (id === "nuke") {
+        const warhead = makeCartoonNuke();
+        warhead.position.set(p.x, 6.5, p.z);
+        fx.add(warhead);
+        const wave = makeCartoonShockwave();
+        wave.position.set(p.x, TILE_TOP_Y, p.z);
+        fx.add(wave);
+        const cloud = makeCartoonMushroom();
+        cloud.position.set(p.x, TILE_TOP_Y, p.z);
+        cloud.visible = false;
+        fx.add(cloud);
+        cardAnims.push({
+          mesh: warhead,
+          t: 0,
+          life: 2.2,
+          update: (anim) => {
+            const u = Math.min(1, anim.t / 0.9);
+            warhead.position.y = 6.5 - u * 5.8;
+            wave.scale.setScalar(1 + anim.t * 3.4);
+            if (u >= 1) {
+              warhead.visible = false;
+              cloud.visible = true;
+              cloud.scale.setScalar(0.6 + (anim.t - 0.9) * 0.8);
+            }
+          },
+        });
+        cardAnims.push({ mesh: wave, t: 0, life: 2.2 });
+        cardAnims.push({ mesh: cloud, t: 0, life: 2.2 });
+        shakeUntil = performance.now() + 520;
+        return;
+      } else if (id === "doll") {
+        const doll = makeCartoonDoll();
+        prop.add(doll);
+        cardAnims.push({
+          mesh: prop,
+          t: 0,
+          life: 2.2,
+          update: (anim) => {
+            doll.position.x = Math.sin(anim.t * 6) * 0.2;
+            doll.rotation.y += 0.08;
+            if (Math.random() < 0.2) burst(tile, 0xffe08a);
+          },
+        });
+        fx.add(prop);
+        return;
+      } else if (id === "worker") {
+        const bot = makeCartoonWorker();
+        prop.add(bot);
+        cardAnims.push({
+          mesh: prop,
+          t: 0,
+          life: 1.8,
+          update: () => {
+            if (Math.random() < 0.35) burst(tile, 0xffe08a);
+          },
+        });
+        fx.add(prop);
+        return;
+      } else if (id === "teleport") {
+        const portalA = makeCartoonPortal();
+        const portalB = makeCartoonPortal();
+        portalA.position.set(from.x, TILE_TOP_Y, from.z);
+        portalB.position.set(p.x, TILE_TOP_Y, p.z);
+        fx.add(portalA);
+        fx.add(portalB);
+        cardAnims.push({ mesh: portalA, t: 0, life: 1.8, update: (_a, _dt, t) => { portalA.rotation.y = t * 2; } });
+        cardAnims.push({ mesh: portalB, t: 0, life: 1.8, update: (_a, _dt, t) => { portalB.rotation.y = -t * 2; } });
+        return;
+      } else if (id === "sleep" || id === "sleepwalk") {
+        const zzz = makeCartoonZzz();
+        prop.add(zzz);
+        const swirl = makeCartoonShockwave();
+        prop.add(swirl);
+        cardAnims.push({
+          mesh: prop,
+          t: 0,
+          life: 2.2,
+          update: (anim, _dt, t) => {
+            zzz.position.y = Math.sin(t * 3) * 0.12;
+            swirl.rotation.z = t * 2;
+          },
+        });
+        fx.add(prop);
+        return;
+      } else if (id === "stay") {
+        addBox(prop, 0xe23b3b, 0.08, 0.7, 0.08, 0, 0.5, 0);
+        addBox(prop, 0xffe08a, 0.28, 0.18, 0.04, 0.12, 0.78, 0);
       } else {
         addBox(prop, 0xe0b84a, 0.36, 0.08, 0.24, 0, 0.8, 0);
       }
       fx.add(prop);
-      bursts.push({ m: prop, vx: 0, vy: 0, vz: 0, life: 1.6, fx: true });
-      burst(info.tile ?? player.pos, 0xffe7a0);
+      cardAnims.push({ mesh: prop, t: 0, life: 1.8, update: (anim) => { if (prop.userData.spin) prop.userData.spin.rotation.y += 0.12; } });
+      burst(tile, 0xffe7a0);
+    },
+    cardFxState() {
+      return { count: cardAnims.length, follow: cam.follow, tx: cam.tx, tz: cam.tz };
     },
     recenter(index) {
       cam.dist = 17.2;

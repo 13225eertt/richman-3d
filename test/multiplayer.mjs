@@ -70,6 +70,7 @@ function decide(state, you) {
   if (p.type === "raise") return { act: "bankrupt" };
   if (p.type === "detain") return { act: "serve" };
   if (p.type === "lottery" || p.type === "lotteryResult") return { act: "leave" };
+  if (p.type === "minigame") return { act: "auto" };
   if (p.type === "shop") {
     const costs = { remote: 18, block: 8, mine: 10, bomb: 14, equal: 16, free: 12, audit: 12, buy: 20, wreck: 14, turtle: 10, reverse: 10, monster: 22, banish: 16 };
     const me = state.players[you];

@@ -540,15 +540,21 @@ export function decide(state) {
       }
       return { act: "done" };
     }
-    case "lottery":
-      if (player.persona === "careful") return { act: funds(player) > 28000 ? "play" : "leave" };
-      if (player.persona === "gambler" && canSpend(player, 800 + 500)) return { act: "play" };
-      if (canSpend(player, 500) && player.cash > 12000) return { act: "play" };
+    case "lottery": {
+      const serial = (pnd.tickets || []).find((t) => !t.sold)?.serial;
+      if (player.persona === "careful") return funds(player) > 28000 ? { act: "play", serial } : { act: "leave" };
+      if (player.persona === "gambler" && canSpend(player, 800 + 500)) return { act: "play", serial };
+      if (canSpend(player, 500) && player.cash > 12000) return { act: "play", serial };
       return { act: "leave" };
-    case "lotteryResult":
+    }
+    case "lotteryResult": {
+      const serial = (pnd.tickets || []).find((t) => !t.sold)?.serial;
       if (pnd.plays >= 3) return { act: "leave" };
-      if (player.persona === "gambler" && pnd.plays < 3 && player.cash > 4000) return { act: "again" };
+      if (player.persona === "gambler" && pnd.plays < 3 && player.cash > 4000) return { act: "again", serial };
       return { act: "leave" };
+    }
+    case "minigame":
+      return { act: "auto" };
     case "magic":
       return { act: "cast", spell: "gainCards" };
     default:
