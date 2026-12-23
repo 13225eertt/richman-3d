@@ -1127,8 +1127,9 @@ export function endTurn(state) {
   const leaving = current(state);
   if (leaving?.sleepwalk > 0) leaving.sleepwalk -= 1;
   if (leaving && turtleTurnsOf(leaving) > 0) {
-    leaving.turtleTurns = turtleTurnsOf(leaving) - 1;
-    syncTurtle(leaving);
+    const nextTurtle = turtleTurnsOf(leaving) - 1;
+    leaving.turtleTurns = nextTurtle;
+    leaving.turtle = nextTurtle;
   }
   if (leaving?.spirit) {
     leaving.spiritLeft -= 1;
@@ -1345,7 +1346,7 @@ export function startTurn(state) {
 }
 
 export function turtleTurnsOf(player) {
-  return Math.max(0, player?.turtleTurns || player?.turtle || 0);
+  return Math.max(0, Number(player?.turtleTurns ?? player?.turtle ?? 0) || 0);
 }
 
 function syncTurtle(player) {
