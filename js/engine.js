@@ -53,6 +53,7 @@ import {
   vehicleOf,
 } from "./data.js";
 import { INNER_LEN, INNER_START, OUTER_LEN, pick, rand, randInt } from "./util.js";
+import { minigameReward, minigameTitle, simulateMinigameScore } from "./minigame.js";
 
 const TOLL_MULT = [0.55, 1.15, 2.4, 4.2, 6.4];
 
@@ -136,6 +137,7 @@ export function createGame(opts) {
     passedBank: false,
     priceIndex: 1,
     bombFx: null,
+    cardFx: null,
     dog: null,
     setup: opts.setup || null,
   };
@@ -1410,7 +1412,8 @@ export function settleLanding(state) {
     case "news":
     case "chance": {
       const news = pick(state, NEWS);
-      state.pending = { type: "news", newsId: news.id };
+      state.pending = { type: "news", newsId: news.id, tileKind: tile.kind };
+      state.cutin = { kind: tile.kind === "chance" ? "chance" : "news", playerId: player.id, at: Date.now(), title: news.title, text: news.text };
       pushLog(state, `${tile.kind === "chance" ? "机会" : "城市新闻"}：${news.title}。`);
       break;
     }
@@ -1448,15 +1451,13 @@ export function settleLanding(state) {
       pushLog(state, `${player.name} 走进魔法屋。`);
       break;
     case "minigame": {
-      const prize = scalePayout(state, 400 + randInt(state, 900));
-      creditIncome(player, prize);
-      player.points += 4;
-      pushLog(state, `${player.name} 在小游戏格玩了一局，赢得 ${prize.toLocaleString("zh-CN")} 元和 4 点券。`);
-      state.pending = { type: "info", title: "游乐场", text: `小游戏获胜！奖金 ${prize.toLocaleString("zh-CN")} 元已存入银行，另得点券 4。`, tone: "good", then: "post" };
+      const game = rand(state) < 0.5 ? "coins" : "spirits";
+      state.pending = { type: "minigame", game, duration: 15000, playerId: player.id };
+      pushLog(state, `${player.name} 走进小游戏摊，准备玩「${minigameTitle(game)}」。`);
       break;
     }
     case "lottery":
-      state.pending = { type: "lottery", plays: 0 };
+      state.pending = { type: "lottery", plays: 0, tickets: makeLotteryTickets(state), cost: LOTTERY_COST };
       pushLog(state, `${player.name} 经过彩票点。`);
       break;
     case "tax": {
@@ -2249,13 +2250,51 @@ export function useCard(state, uid, target) {
     state.bombFx = { tile: target, playerId: player.id, kind: "nuke", at: Date.now() };
     extra = `${tileLabel(TILES[target])}遭到核弹轰炸。`;
   }
+  const focusTile = cardFocusTile(state, player, cardId, target);
+  state.cardFx = {
+    id: cardId,
+    playerId: player.id,
+    tile: focusTile,
+    target,
+    at: Date.now(),
+  };
   pushLog(state, `${player.name} 使用「${spec.name}」。${extra}`);
   return { ok: true, reason: extra || `使用了${spec.name}` };
 }
 
-function playLottery(state, player) {
+function cardFocusTile(state, player, cardId, target) {
+  if (cardId === "teleport") {
+    const tile = typeof target === "object" ? target?.tile : target;
+    return Number.isInteger(tile) ? tile : player.pos;
+  }
+  if (typeof target === "number") {
+    if (["equal", "audit", "turtle", "reverse", "missile", "sleep", "sleepwalk", "banish", "repay"].includes(cardId)) {
+      return state.players[target]?.pos ?? player.pos;
+    }
+    if (target >= 0 && target < BOARD_LEN) return target;
+  }
+  if (target && typeof target === "object") {
+    if (Number.isInteger(target.tile)) return target.tile;
+    if (target.playerId != null) return state.players[target.playerId]?.pos ?? player.pos;
+  }
+  return player.pos;
+}
+
+function makeLotteryTickets(state) {
+  const tickets = [];
+  const used = new Set();
+  while (tickets.length < 6) {
+    const serial = 1000 + randInt(state, 9000);
+    if (used.has(serial)) continue;
+    used.add(serial);
+    tickets.push({ serial, sold: false });
+  }
+  return tickets;
+}
+
+function playLottery(state, player, serial) {
   if (!spend(state, player, LOTTERY_COST)) {
-    note(state, "钱不够买彩票");
+    note(state, "现金不够买彩票，请先到银行取款");
     return null;
   }
   const roll = rand(state);
@@ -2271,9 +2310,10 @@ function playLottery(state, player) {
     prize = 500;
     label = "小奖";
   }
-  if (prize) creditIncome(player, scalePayout(state, prize));
-  pushLog(state, `${player.name} 花 ${LOTTERY_COST} 元买彩票，${label}${prize ? "，得 " + scalePayout(state, prize).toLocaleString("zh-CN") + " 元并存入银行" : ""}。`);
-  return { prize, label };
+  const paid = prize ? scalePayout(state, prize) : 0;
+  if (paid) creditIncome(player, paid);
+  pushLog(state, `${player.name} 花 ${LOTTERY_COST} 元现金买彩票 ${serial || ""}，${label}${paid ? "，得 " + paid.toLocaleString("zh-CN") + " 元并存入银行" : ""}。`);
+  return { prize: paid, label, serial: serial || null };
 }
 
 function settleRaise(state) {
@@ -2596,21 +2636,45 @@ export function applyDecision(state, decision) {
   }
 
   if (pnd.type === "lottery") {
-    if (act === "play") {
-      const result = playLottery(state, player);
+    if (act === "play" || act === "buy") {
+      const tickets = pnd.tickets || [];
+      const serial = Number(decision.serial) || tickets.find((t) => !t.sold)?.serial;
+      const ticket = tickets.find((t) => t.serial === serial && !t.sold) || tickets.find((t) => !t.sold);
+      const result = playLottery(state, player, ticket?.serial);
       if (!result) return;
-      state.pending = { type: "lotteryResult", plays: 1, ...result };
+      if (ticket) ticket.sold = true;
+      state.pending = { type: "lotteryResult", plays: 1, tickets, cost: LOTTERY_COST, ...result };
     } else state.pending = null;
     return;
   }
 
   if (pnd.type === "lotteryResult") {
-    if (act === "again" && pnd.plays < 3) {
-      const result = playLottery(state, player);
+    if ((act === "again" || act === "play" || act === "buy") && pnd.plays < 3) {
+      const tickets = pnd.tickets || makeLotteryTickets(state);
+      const serial = Number(decision.serial) || tickets.find((t) => !t.sold)?.serial;
+      const ticket = tickets.find((t) => t.serial === serial && !t.sold) || tickets.find((t) => !t.sold);
+      const result = playLottery(state, player, ticket?.serial);
       if (!result) return;
-      state.pending = { type: "lotteryResult", plays: pnd.plays + 1, ...result };
+      if (ticket) ticket.sold = true;
+      state.pending = { type: "lotteryResult", plays: pnd.plays + 1, tickets, cost: LOTTERY_COST, ...result };
     } else state.pending = null;
     return;
+  }
+
+  if (pnd.type === "minigame") {
+    const score = act === "finish" ? Math.max(0, Math.round(Number(decision.score) || 0)) : simulateMinigameScore((state.seed || 1) + state.day + player.id, pnd.game);
+    const prize = minigameReward(score, priceIndexOf(state));
+    creditIncome(player, prize);
+    player.points += 4;
+    const title = minigameTitle(pnd.game);
+    pushLog(state, `${player.name} 玩「${title}」得到 ${score} 分，奖金 ${prize.toLocaleString("zh-CN")} 元已存入银行，另得点券 4。`);
+    state.pending = {
+      type: "info",
+      title,
+      text: `得分 ${score}。奖金 ${prize.toLocaleString("zh-CN")} 元已存入银行，另得点券 4。`,
+      tone: "good",
+      then: "post",
+    };
   }
 }
 
@@ -2755,7 +2819,7 @@ export function resolveAll(state, decideFn, limit = 48) {
     applyDecision(state, d);
     if (state.pending === before && state.toast) {
       state.toast = "";
-      if (before.type === "lottery" || before.type === "lotteryResult" || before.type === "shop" || before.type === "bank" || before.type === "stock" || before.type === "magic") {
+      if (before.type === "lottery" || before.type === "lotteryResult" || before.type === "shop" || before.type === "bank" || before.type === "stock" || before.type === "magic" || before.type === "minigame") {
         state.pending = null;
       } else if (before.type === "detain") {
         applyDecision(state, { act: "serve" });

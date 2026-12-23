@@ -35,7 +35,7 @@ async function settle(page) {
       const type = window.__DFW.state?.pending?.type;
       const pick = type === "buy" || type === "buyLarge" || type === "upgrade"
         ? document.querySelector('[data-act="no"]')
-        : document.querySelector('[data-act="ack"], [data-act="pay"], [data-act="done"], [data-act="fork"]');
+        : document.querySelector('[data-act="ack"], [data-act="pay"], [data-act="done"], [data-act="fork"], [data-act="leave"], [data-act="auto"]');
       pick?.click();
     });
     await delay(120);

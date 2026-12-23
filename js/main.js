@@ -1,6 +1,7 @@
 /** Solo loop, online rooms, and 3D board wiring. */
 
 import { CHARACTERS, CARDS, TILES, SPIRITS, START_CASH, normalizeStartingCash } from "./data.js";
+import { cardArtUrl } from "./art.js";
 import { cutoutFile } from "./chroma.js";
 import { aiDevelop, chooseDice, decide, pickCard } from "./ai.js";
 import * as audio from "./audio.js";
@@ -324,6 +325,7 @@ function bindSeg(id, key, parse) {
 function thinkTime(type) {
   if (session.fast) return 70;
   if (type === "fate" || type === "news" || type === "info") return 700;
+  if (type === "minigame") return 480;
   if (type === "buy" || type === "upgrade" || type === "toll" || type === "raise") return 480;
   return 320;
 }
@@ -350,13 +352,14 @@ function decisionIsHuman() {
 let lastCueKey = "";
 let lastCutinAt = 0;
 let lastBombAt = 0;
+let lastCardAt = 0;
 function playCues() {
   if (!state) return;
   const cue = state.voiceCue;
   const spirit = state.spiritFx;
   const cut = state.cutin;
   const up = state.upgradeFx;
-  const key = JSON.stringify({ cue, spirit: spirit?.at, cut: cut?.at, up: up?.at, bomb: state.bombFx?.at });
+  const key = JSON.stringify({ cue, spirit: spirit?.at, cut: cut?.at, up: up?.at, bomb: state.bombFx?.at, card: state.cardFx?.at });
   if (key === lastCueKey) return;
   lastCueKey = key;
   if (spirit?.line) {
@@ -382,6 +385,13 @@ function playCues() {
     lastBombAt = state.bombFx.at;
     ensureScene().playBombFx?.(state.bombFx);
     audio.play("boom");
+  }
+  if (state.cardFx?.at && state.cardFx.at !== lastCardAt) {
+    lastCardAt = state.cardFx.at;
+    const spec = CARDS[state.cardFx.id];
+    ui.showCutin("card", spec?.name || "道具卡", "镜头对准目标，看招！", cardArtUrl(state.cardFx.id));
+    ensureScene().playCardFx?.(state.cardFx);
+    audio.play("card");
   }
   if (cue?.kind === "payRent") ensureScene().reactRent?.(cue.playerId, false);
   if (state.pending?.type === "toll" && state.pending.to != null) ensureScene().reactRent?.(state.pending.to, true);
@@ -625,6 +635,7 @@ function bootSolo(next) {
   abortWaits();
   state = next;
   lastCutinAt = 0;
+  lastCardAt = 0;
   lastCueKey = "";
   ui.hideCutin();
   window.__DFW = {
@@ -640,6 +651,52 @@ function bootSolo(next) {
     hideCutin: () => ui.hideCutin(),
     cutinVisible: () => ui.cutinVisible(),
     bgm: () => audio.getBgmState(),
+    debugOpenShop() {
+      if (!state) return;
+      ui.hideCutin();
+      state.beganTurn = true;
+      state.players[state.current].points = 99;
+      state.shop = Object.keys(CARDS).map((id) => ({ id, sold: false }));
+      state.pending = { type: "shop" };
+      paint();
+    },
+    debugOpenLottery() {
+      if (!state) return;
+      ui.hideCutin();
+      state.beganTurn = true;
+      state.pending = {
+        type: "lottery",
+        plays: 0,
+        cost: 500,
+        tickets: [1208, 3341, 4580, 5622, 6719, 7834].map((serial) => ({ serial, sold: false })),
+      };
+      paint();
+    },
+    debugOpenMinigame(game = "coins") {
+      if (!state) return;
+      ui.hideCutin();
+      state.beganTurn = true;
+      state.pending = { type: "minigame", game, duration: 15000, playerId: state.current };
+      paint();
+    },
+    debugPlayCardVfx(id = "bomb", tile = 3) {
+      if (!state) return;
+      ui.hideCutin();
+      state.pending = null;
+      const player = state.players[state.current];
+      player.pos = tile;
+      state.items = [
+        { tile, kind: "bomb", ownerId: player.id },
+        { tile: Math.max(1, tile - 1), kind: "mine", ownerId: player.id },
+        { tile: tile + 1, kind: "roadblock", ownerId: player.id },
+      ];
+      state.cardFx = { id, playerId: player.id, tile, target: tile, at: Date.now() };
+      paint();
+      scene?.sync(state);
+      scene?.recenter?.(tile);
+      scene?.playCardFx?.(state.cardFx);
+      scene?.playCardFx?.({ id: "missile", playerId: player.id, tile: tile + 1, target: tile + 1 });
+    },
   };
   ui.showGame();
   ensureScene();
@@ -1034,7 +1091,6 @@ async function useFromHand(uid) {
   if (res.ok) {
     const sfx = { remote: "remote", block: "block", mine: "boom", bomb: "boom", monster: "monster", free: "shield", reverse: "reverse", banish: "banish", moto: "summon", car: "summon", turtle: "turtle", audit: "audit", equal: "equal", wreck: "wreck", buy: "deed" }[card.id] || "card";
     audio.play(sfx);
-    ensureScene().playCardFx?.({ id: card.id, playerId: player.id, tile: typeof target === "number" ? target : player.pos, face: card.id === "remote" ? target : 0 });
   }
   ui.toast(res.reason || (res.ok ? "已使用" : "用不了"));
   paint();

@@ -794,28 +794,125 @@ export function makeCartoonSpirit(id) {
 
 export function makeCartoonRoadblock() {
   const g = new THREE.Group();
-  put(g, CONE, gloss(0xff6b4a, { roughness: 0.3 }), 0, 0.42, 0, 0.28, 0.72, 0.28);
-  put(g, CYL, cartoonMats.white, 0, 0.28, 0, 0.22, 0.07, 0.22);
-  put(g, CYL, cartoonMats.white, 0, 0.48, 0, 0.16, 0.07, 0.16);
-  put(g, roundedGeom(0.7, 0.7, 0.08, 0.08), gloss(0x3a3a44), 0, 0.06, 0);
+  put(g, roundedGeom(0.92, 0.18, 0.08, 0.04), gloss(0x3a3a44), 0, 0.04, 0);
+  put(g, CYL, gloss(0xf4efe6), -0.32, 0.42, 0, 0.05, 0.72, 0.05);
+  put(g, CYL, gloss(0xf4efe6), 0.32, 0.42, 0, 0.05, 0.72, 0.05);
+  put(g, BOX, gloss(0xff6b4a), 0, 0.62, 0, 0.78, 0.16, 0.08);
+  put(g, BOX, gloss(0xfff8ec), -0.22, 0.62, 0.01, 0.16, 0.16, 0.09);
+  put(g, BOX, gloss(0xfff8ec), 0.22, 0.62, 0.01, 0.16, 0.16, 0.09);
+  put(g, BOX, gloss(0xff6b4a), 0, 0.38, 0, 0.78, 0.16, 0.08);
+  put(g, BOX, gloss(0xfff8ec), 0, 0.38, 0.01, 0.16, 0.16, 0.09);
   const lamp = put(g, SPHERE, gloss(0xff4a3a, { emissive: 0xff3a22, emissiveIntensity: 0.9 }), 0, 0.82, 0, 0.07, 0.07, 0.07);
   lamp.userData.blink = true;
   g.userData.drop = true;
+  g.userData.stripedBarrier = true;
   return g;
 }
 
 export function makeCartoonMine(bomb) {
+  if (bomb) return makeCartoonBomb();
   const g = new THREE.Group();
-  if (bomb) {
-    put(g, SPHERE, gloss(0x2a2e38, { metalness: 0.45, roughness: 0.28 }), 0, 0.26, 0, 0.24, 0.24, 0.24);
-    put(g, CYL, cartoonMats.gold, 0, 0.48, 0, 0.04, 0.12, 0.04);
-    const light = put(g, SPHERE, gloss(0xff3b30, { emissive: 0xff2a22, emissiveIntensity: 1.3 }), 0, 0.58, 0, 0.05, 0.05, 0.05);
-    light.userData.blink = true;
-  } else {
-    put(g, CYL, gloss(0x4a5560, { metalness: 0.5, roughness: 0.28 }), 0, 0.08, 0, 0.22, 0.08, 0.22);
-    const light = put(g, SPHERE, gloss(0xffcc4d, { emissive: 0xffb020, emissiveIntensity: 1.1 }), 0, 0.16, 0, 0.045, 0.045, 0.045);
-    light.userData.blink = true;
-  }
+  put(g, CYL, gloss(0x6a7380, { metalness: 0.72, roughness: 0.22 }), 0, 0.08, 0, 0.24, 0.09, 0.24);
+  put(g, CYL, gloss(0x8b95a3, { metalness: 0.65, roughness: 0.2 }), 0, 0.14, 0, 0.18, 0.05, 0.18);
+  const light = put(g, SPHERE, gloss(0xff3b30, { emissive: 0xff2a22, emissiveIntensity: 1.4 }), 0, 0.2, 0, 0.05, 0.05, 0.05);
+  light.userData.blink = true;
+  g.userData.kind = "mine";
+  return g;
+}
+
+export function makeCartoonBomb() {
+  const g = new THREE.Group();
+  put(g, SPHERE, gloss(0x2a2e38, { metalness: 0.35, roughness: 0.28 }), 0, 0.26, 0, 0.26, 0.26, 0.26);
+  put(g, CYL, cartoonMats.gold, 0, 0.5, 0, 0.045, 0.12, 0.045);
+  const fuse = put(g, CYL, gloss(0xf0c14a, { emissive: 0xff9a3a, emissiveIntensity: 0.8 }), 0.08, 0.62, 0, 0.02, 0.16, 0.02);
+  fuse.rotation.z = -0.7;
+  const spark = put(g, SPHERE, gloss(0xff9a3a, { emissive: 0xff6a22, emissiveIntensity: 1.5 }), 0.16, 0.72, 0, 0.045, 0.045, 0.045);
+  spark.userData.blink = true;
+  g.userData.kind = "bomb";
+  return g;
+}
+
+export function makeCartoonMissile() {
+  const g = new THREE.Group();
+  put(g, CYL, gloss(0xf4efe6, { roughness: 0.28 }), 0, 0.42, 0, 0.08, 0.55, 0.08);
+  put(g, CONE, gloss(0xe23b3b), 0, 0.78, 0, 0.09, 0.18, 0.09);
+  put(g, BOX, gloss(0x3a78b0), 0, 0.28, 0, 0.18, 0.06, 0.04);
+  g.userData.kind = "missile";
+  return g;
+}
+
+export function makeCartoonNuke() {
+  const g = new THREE.Group();
+  put(g, CYL, gloss(0xc5ced8, { metalness: 0.4 }), 0, 0.4, 0, 0.12, 0.5, 0.12);
+  put(g, CONE, gloss(0x8b93a0), 0, 0.74, 0, 0.13, 0.2, 0.13);
+  put(g, SPHERE, gloss(0xf0c14a, { emissive: 0xf0c14a, emissiveIntensity: 0.4 }), 0, 0.4, 0, 0.08, 0.08, 0.08);
+  return g;
+}
+
+export function makeCartoonDoll() {
+  const g = new THREE.Group();
+  put(g, SPHERE, gloss(0xffe0b0), 0, 0.62, 0, 0.16, 0.16, 0.16);
+  put(g, roundedGeom(0.28, 0.22, 0.28, 0.08), gloss(0x7ec8f8), 0, 0.38, 0);
+  put(g, SPHERE, gloss(0xf0c14a, { emissive: 0xf0c14a, emissiveIntensity: 0.4 }), 0, 0.8, 0, 0.05, 0.05, 0.05);
+  put(g, CYL, gloss(0x7ec8f8), -0.2, 0.4, 0, 0.05, 0.18, 0.05);
+  put(g, CYL, gloss(0x7ec8f8), 0.2, 0.4, 0, 0.05, 0.18, 0.05);
+  g.userData.kind = "doll";
+  return g;
+}
+
+export function makeCartoonWorker() {
+  const g = new THREE.Group();
+  put(g, SPHERE, gloss(0xffe0b0), 0, 0.58, 0, 0.14, 0.14, 0.14);
+  put(g, roundedGeom(0.26, 0.2, 0.26, 0.07), gloss(0xf0c14a), 0, 0.36, 0);
+  put(g, BOX, gloss(0x3a78b0), 0, 0.7, 0, 0.22, 0.06, 0.18);
+  put(g, CYL, cartoonMats.wood, 0.22, 0.7, 0, 0.03, 0.55, 0.03);
+  put(g, BOX, gloss(0xc5ced8, { metalness: 0.4 }), 0.34, 0.96, 0, 0.22, 0.06, 0.08);
+  g.userData.kind = "worker";
+  return g;
+}
+
+export function makeCartoonWreckBall() {
+  const g = new THREE.Group();
+  put(g, CYL, cartoonMats.wood, 0, 0.7, 0, 0.04, 1.1, 0.04);
+  put(g, SPHERE, gloss(0x8b93a0, { metalness: 0.55, roughness: 0.25 }), 0.28, 0.28, 0, 0.2, 0.2, 0.2);
+  g.userData.kind = "wreck";
+  return g;
+}
+
+export function makeCartoonPortal() {
+  const g = new THREE.Group();
+  const ring = put(g, TORUS, gloss(0x7ec8f8, { emissive: 0x3aa0e0, emissiveIntensity: 0.7, transparent: true, opacity: 0.85 }), 0, 0.7, 0, 0.42, 0.42, 0.42);
+  ring.rotation.x = Math.PI / 2;
+  const inner = put(g, TORUS, gloss(0xff9ec4, { emissive: 0xff6ba8, emissiveIntensity: 0.6, transparent: true, opacity: 0.8 }), 0, 0.7, 0, 0.28, 0.28, 0.28);
+  inner.rotation.x = Math.PI / 2;
+  g.userData.spin = true;
+  return g;
+}
+
+export function makeCartoonZzz() {
+  const g = new THREE.Group();
+  put(g, SPHERE, gloss(0xd8e4ff, { transparent: true, opacity: 0.75, emissive: 0xa0b8ff, emissiveIntensity: 0.35 }), 0.18, 1.35, 0, 0.12, 0.12, 0.12);
+  put(g, SPHERE, gloss(0xffe08a, { transparent: true, opacity: 0.7 }), 0.34, 1.58, 0.04, 0.08, 0.08, 0.08);
+  put(g, SPHERE, gloss(0xffd0e8, { transparent: true, opacity: 0.7 }), 0.46, 1.76, 0.02, 0.06, 0.06, 0.06);
+  g.userData.kind = "zzz";
+  return g;
+}
+
+export function makeCartoonShockwave() {
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(0.4, 0.05, 8, 28),
+    gloss(0xffe08a, { emissive: 0xffc14a, emissiveIntensity: 0.8, transparent: true, opacity: 0.8 }),
+  );
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = 0.12;
+  return ring;
+}
+
+export function makeCartoonMushroom() {
+  const g = new THREE.Group();
+  put(g, CYL, gloss(0xf0c14a, { transparent: true, opacity: 0.7 }), 0, 0.7, 0, 0.12, 1.1, 0.12);
+  put(g, SPHERE, gloss(0xff9a3a, { transparent: true, opacity: 0.78, emissive: 0xff6a22, emissiveIntensity: 0.35 }), 0, 1.4, 0, 0.55, 0.32, 0.55);
+  put(g, SPHERE, gloss(0xffe08a, { transparent: true, opacity: 0.7 }), 0, 1.62, 0, 0.32, 0.22, 0.32);
   return g;
 }
 
