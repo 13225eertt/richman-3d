@@ -23,6 +23,11 @@ export const SMALL_LOT_SIZE = 1.88;
 export const LARGE_LOT_SIZE = 3.76;
 export const SMALL_LOT_DIST = 1.92;
 export const LARGE_LOT_DIST = 2.86;
+export const CORNER_LARGE_LOT_DIST = 4.05;
+export const CORNER_SMALL_LOT_DIST = 2.62;
+export const ROAD_TILE_SIZE = 1.46;
+export const BRIDGE_WIDTH = 1.42;
+export const LOT_CLEAR_GAP = 0.08;
 
 function pointOnSquare(s, half) {
   const peri = half * 8;
@@ -54,6 +59,13 @@ export function isInner(index) {
   return index >= INNER_START;
 }
 
+export function isCornerTile(index) {
+  const i = ((index % PATH.length) + PATH.length) % PATH.length;
+  if (i < OUTER_LEN) return i % (OUTER_LEN / 4) === OUTER_LEN / 8;
+  const inner = i - INNER_START;
+  return inner % (INNER_LEN / 4) === INNER_LEN / 8;
+}
+
 export function tilePose(index) {
   const n = PATH.length;
   const i = ((index % n) + n) % n;
@@ -75,7 +87,8 @@ export function tilePose(index) {
     nz = -nz;
   }
   const large = !!TILES[i]?.large;
-  const dist = large ? LARGE_LOT_DIST : SMALL_LOT_DIST;
+  const corner = isCornerTile(i);
+  const dist = large ? (corner ? CORNER_LARGE_LOT_DIST : LARGE_LOT_DIST) : (corner ? CORNER_SMALL_LOT_DIST : SMALL_LOT_DIST);
   const hasLot = TILES[i]?.kind === "property" && !BRIDGES.has(i);
   return {
     x: p[0],
@@ -94,6 +107,53 @@ export function tilePose(index) {
     large,
     hasLot,
   };
+}
+
+export function xzBox(cx, cz, sizeX, sizeZ = sizeX) {
+  return {
+    minX: cx - sizeX / 2,
+    maxX: cx + sizeX / 2,
+    minZ: cz - sizeZ / 2,
+    maxZ: cz + sizeZ / 2,
+  };
+}
+
+export function boxesOverlap(a, b, gap = 0) {
+  return a.minX < b.maxX + gap && a.maxX + gap > b.minX && a.minZ < b.maxZ + gap && a.maxZ + gap > b.minZ;
+}
+
+export function lotFootprint(index) {
+  const pose = tilePose(index);
+  const tile = TILES[index];
+  if (!pose.hasLot) return null;
+  const size = tile?.large ? LARGE_LOT_SIZE : SMALL_LOT_SIZE;
+  return { index, large: !!tile?.large, x: pose.lotX, z: pose.lotZ, size, box: xzBox(pose.lotX, pose.lotZ, size) };
+}
+
+export function roadFootprint(index) {
+  const pose = tilePose(index);
+  return { index, x: pose.x, z: pose.z, size: ROAD_TILE_SIZE, box: xzBox(pose.x, pose.z, ROAD_TILE_SIZE) };
+}
+
+const BRIDGE_LINKS = [[0, 64], [16, 72], [32, 80], [48, 88]];
+
+export function bridgeFootprints() {
+  return BRIDGE_LINKS.map(([ia, ib]) => {
+    const a = tilePose(ia);
+    const b = tilePose(ib);
+    const minX = Math.min(a.x, b.x);
+    const maxX = Math.max(a.x, b.x);
+    const minZ = Math.min(a.z, b.z);
+    const maxZ = Math.max(a.z, b.z);
+    const horizontal = Math.abs(a.z - b.z) < 0.01;
+    return {
+      a: ia,
+      b: ib,
+      box: horizontal
+        ? { minX, maxX, minZ: a.z - BRIDGE_WIDTH / 2, maxZ: a.z + BRIDGE_WIDTH / 2 }
+        : { minX: a.x - BRIDGE_WIDTH / 2, maxX: a.x + BRIDGE_WIDTH / 2, minZ, maxZ },
+    };
+  });
 }
 
 export function buildingAnchor(index) {

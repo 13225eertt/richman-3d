@@ -1378,10 +1378,11 @@ export function settleLanding(state) {
       pushLog(state, `${player.name} 抽到命运「${fate.title}」。`);
       break;
     }
-    case "news": {
+    case "news":
+    case "chance": {
       const news = pick(state, NEWS);
       state.pending = { type: "news", newsId: news.id };
-      pushLog(state, `城市新闻：${news.title}。`);
+      pushLog(state, `${tile.kind === "chance" ? "机会" : "城市新闻"}：${news.title}。`);
       break;
     }
     case "bonus": {

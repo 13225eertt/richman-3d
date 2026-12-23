@@ -29,7 +29,7 @@ function checkBoard() {
   const larges = TILES.filter((t) => t.large);
   assert(larges.length === 4, `大地数量是 ${larges.length}`);
   const smalls = TILES.filter((t) => t.kind === "property" && !t.large);
-  assert(smalls.length >= 32, `小地数量是 ${smalls.length}`);
+  assert(smalls.length >= 28 && smalls.length <= 32, `小地数量是 ${smalls.length}`);
   const districts = new Set(TILES.map((t) => t.group));
   assert(districts.size === 4, "应该有四个街区");
   for (let i = 0; i < TILES.length; i++) {
@@ -41,7 +41,7 @@ function checkBoard() {
   assert(props.length >= 20, "地产太少");
   assert(!TILES.some((t) => t.kind === "jail" || t.kind === "hospital"), "医院和监狱不应再占路面格子");
   assert(LANDMARKS.hospital && LANDMARKS.jail, "缺少医院或监狱地标");
-  for (const kind of ["bonus", "penalty", "cardtile", "points", "magic", "minigame"]) {
+  for (const kind of ["bonus", "penalty", "cardtile", "points", "magic", "minigame", "chance", "news", "shop", "bank", "lottery"]) {
     assert(TILES.some((t) => t.kind === kind), `缺少${kind}格子`);
   }
 }

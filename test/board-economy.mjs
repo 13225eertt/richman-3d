@@ -1,6 +1,17 @@
 /** Square streets, bridge clearance, contiguous rent, and weekly price index. */
 import { CHARACTERS, TILES, LINKS } from "../js/data.js";
-import { PATH, tilePose, SMALL_LOT_SIZE, LARGE_LOT_SIZE, CELL_PITCH } from "../js/util.js";
+import {
+  PATH,
+  tilePose,
+  SMALL_LOT_SIZE,
+  LARGE_LOT_SIZE,
+  CELL_PITCH,
+  LOT_CLEAR_GAP,
+  lotFootprint,
+  roadFootprint,
+  bridgeFootprints,
+  boxesOverlap,
+} from "../js/util.js";
 import { chainInfo, computeToll, createGame, endTurn, streetMembers } from "../js/engine.js";
 
 function assert(cond, msg) {
@@ -15,8 +26,8 @@ function make(seed = 21) {
 const larges = TILES.filter((t) => t.large);
 assert(larges.length === 4, `大地数量应是 4，实际 ${larges.length}`);
 const smallLots = TILES.filter((t) => t.kind === "property" && !t.large);
-assert(smallLots.length >= 40, `小地太少：${smallLots.length}`);
-const need = { start: 1, bank: 1, shop: 4, fate: 2, news: 2, lottery: 2, tax: 1, stock: 1, bonus: 1, penalty: 1, cardtile: 1, points: 1, magic: 1, minigame: 1 };
+assert(smallLots.length >= 28 && smallLots.length <= 32, `小地数量应在 28–32，实际 ${smallLots.length}`);
+const need = { start: 1, bank: 1, shop: 4, fate: 2, news: 2, chance: 2, lottery: 2, tax: 1, stock: 1, bonus: 1, penalty: 1, cardtile: 1, points: 1, magic: 1, minigame: 1 };
 for (const [kind, count] of Object.entries(need)) {
   const got = TILES.filter((t) => t.kind === kind).length;
   assert(got >= count, `${kind} 特殊格少了：${got} < ${count}`);
@@ -65,15 +76,15 @@ for (let i = 0; i < TILES.length; i++) {
   if (street[0] !== i) continue;
   if (street.length >= 3) runs += 1;
 }
-assert(runs >= 5, `连续小地街道太少：${runs}`);
+assert(runs >= 4, `连续小地街道太少：${runs}`);
 const longRuns = [];
 for (let i = 0; i < TILES.length; i++) {
   if (TILES[i].kind !== "property" || TILES[i].large) continue;
   const run = streetMembers(i);
-  if (run[0] === i && run.length >= 4) longRuns.push(run.length);
+  if (run[0] === i && run.length >= 3) longRuns.push(run.length);
 }
-assert(longRuns.length >= 4, `4 格以上的连续街道太少：${longRuns.length}`);
-assert(longRuns.some((n) => n >= 5), "应有至少一条 5 连小地街");
+assert(longRuns.length >= 4, `3 格以上的连续街道太少：${longRuns.length}`);
+assert(longRuns.some((n) => n >= 3 && n <= 4), "应有 3 到 4 连的小地街");
 
 const street = streetMembers(1);
 assert(street.length >= 3, "起点旁应有连续小地");
@@ -118,4 +129,20 @@ for (let i = 0; i < 64; i++) {
 }
 assert(minPitch >= CELL_PITCH - 0.01, `直街格子间距应约为 ${CELL_PITCH}，实际最小 ${minPitch}`);
 
-console.log("直街地块、桥梁净空、连锁翻倍和每周物价检查通过");
+const lots = TILES.filter((t) => t.kind === "property").map((t) => lotFootprint(t.index));
+const roads = TILES.map((t) => roadFootprint(t.index));
+const bridgeBoxes = bridgeFootprints();
+assert(lots.every(Boolean), "每块地产都应有地块足迹");
+for (let i = 0; i < lots.length; i++) {
+  for (let j = i + 1; j < lots.length; j++) {
+    assert(!boxesOverlap(lots[i].box, lots[j].box, LOT_CLEAR_GAP), `地块 ${lots[i].index} 与 ${lots[j].index} 重叠或间隙不足`);
+  }
+  for (const road of roads) {
+    assert(!boxesOverlap(lots[i].box, road.box, 0.02), `地块 ${lots[i].index} 压到路面 ${road.index}`);
+  }
+  for (const bridge of bridgeBoxes) {
+    assert(!boxesOverlap(lots[i].box, bridge.box, 0.02), `地块 ${lots[i].index} 压到桥梁 ${bridge.a}-${bridge.b}`);
+  }
+}
+
+console.log("直街地块、桥梁净空、连锁翻倍、零重叠和物价检查通过");

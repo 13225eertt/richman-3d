@@ -125,7 +125,7 @@ function scoreStop(state, player, index) {
   if (tile.kind === "shop") return player.points >= 12 ? 12 : 1;
   if (tile.kind === "bank") return player.cash < reserveOf(player.persona) ? 14 : 6;
   if (tile.kind === "stock") return player.persona === "gambler" ? 11 : 4;
-  if (tile.kind === "fate" || tile.kind === "news" || tile.kind === "start") return 6;
+  if (tile.kind === "fate" || tile.kind === "news" || tile.kind === "chance" || tile.kind === "start") return 6;
   return 0;
 }
 

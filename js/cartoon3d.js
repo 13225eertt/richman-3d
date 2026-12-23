@@ -930,7 +930,7 @@ export function roadColorFor(tile) {
   if (tile.kind === "start") return MACARON.coral;
   if (tile.kind === "bank" || tile.kind === "lottery" || tile.kind === "bonus") return MACARON.butter;
   if (tile.kind === "shop" || tile.kind === "park" || tile.kind === "points") return MACARON.mint;
-  if (tile.kind === "fate" || tile.kind === "news" || tile.kind === "magic") return MACARON.lavender;
+  if (tile.kind === "fate" || tile.kind === "news" || tile.kind === "chance" || tile.kind === "magic") return MACARON.lavender;
   if (tile.kind === "penalty") return 0xc5c9d1;
   if (tile.kind === "cardtile") return 0x9ec4f5;
   if (tile.kind === "minigame") return 0xffc4a8;
@@ -947,6 +947,7 @@ export const ROAD_COLORS = {
   shop: MACARON.mint,
   fate: MACARON.lavender,
   news: MACARON.lavender,
+  chance: MACARON.lavender,
   park: MACARON.mint,
   hospital: MACARON.peach,
   jail: MACARON.peach,
