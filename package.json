@@ -5,10 +5,13 @@
   "scripts": {
     "start": "node server.js",
     "sim": "node js/sim.js",
-    "test": "node js/sim.js && node test/dice.mjs && node test/forks.mjs && node test/cards-range.mjs && node test/wave2.mjs && node test/board-economy.mjs && node test/multiplayer.mjs && node test/rooms.mjs && node test/cutin.mjs && node test/bgm.mjs && node test/bgm-browser.mjs"
+    "test": "node js/sim.js && node test/dice.mjs && node test/forks.mjs && node test/cards-range.mjs && node test/wave2.mjs && node test/board-economy.mjs && node test/vehicle-drive.mjs && node test/multiplayer.mjs && node test/rooms.mjs && node test/cutin.mjs && node test/bgm.mjs && node test/bgm-browser.mjs"
   },
   "dependencies": {
     "three": "^0.188.0",
     "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1"
   }
 }

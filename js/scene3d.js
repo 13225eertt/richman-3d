@@ -802,7 +802,7 @@ export function createCityScene(canvas, hooks = {}) {
   pond.position.set(0.15, 0.02, 0.1);
   pond.scale.setScalar(0.72);
   scene.add(pond);
-  const island = makeIslandPad(12.4, 12.4, 0xf2eeff, 0xb48cf2);
+  const island = makeIslandPad(16.8, 16.8, 0xf2eeff, 0xb48cf2);
   island.position.set(0, -0.08, 0);
   scene.add(island);
   function districtPlatform(indices) {
@@ -826,10 +826,10 @@ export function createCityScene(canvas, hooks = {}) {
     plat.position.set((minX + maxX) / 2, -0.1, (minZ + maxZ) / 2);
     scene.add(plat);
   }
-  districtPlatform(TILES.filter((t) => t.index <= 9).map((t) => t.index));
-  districtPlatform(TILES.filter((t) => t.index >= 10 && t.index <= 19).map((t) => t.index));
-  districtPlatform(TILES.filter((t) => t.index >= 20 && t.index <= 29).map((t) => t.index));
-  districtPlatform(TILES.filter((t) => t.index >= 30 && t.index <= 39).map((t) => t.index));
+  districtPlatform(TILES.filter((t) => t.index <= 11).map((t) => t.index));
+  districtPlatform(TILES.filter((t) => t.index >= 12 && t.index <= 23).map((t) => t.index));
+  districtPlatform(TILES.filter((t) => t.index >= 24 && t.index <= 35).map((t) => t.index));
+  districtPlatform(TILES.filter((t) => t.index >= 36 && t.index <= 47).map((t) => t.index));
   const willowLayer = new THREE.Group();
   scene.add(willowLayer);
   function plantWillows() {
@@ -878,7 +878,7 @@ export function createCityScene(canvas, hooks = {}) {
     spoke.rotation.z = (i / 8) * Math.PI;
     waterwheel.add(spoke);
   }
-  waterwheel.position.set(-14.6, 0.7, 14.2);
+  waterwheel.position.set(-18.4, 0.7, 17.6);
   waterwheel.rotation.y = 0.6;
   scene.add(waterwheel);
   const petals = [];
@@ -894,7 +894,7 @@ export function createCityScene(canvas, hooks = {}) {
   }
   function placeForkBridges() {
     const seen = new Set();
-        const cross = new Set(["0-40", "10-44", "20-48", "30-52"]);
+        const cross = new Set(["0-48", "12-54", "24-60", "36-66"]);
     for (const tile of TILES) {
       if (!tile.fork) continue;
       for (const nb of LINKS[tile.index] || []) {
@@ -1096,16 +1096,31 @@ export function createCityScene(canvas, hooks = {}) {
     cam.follow = true;
   }
 
-  function slotOffset(playerId) {
+  function slotOffset(playerId, vehicle = "foot") {
     const slot = playerId % 4;
+    const ride = vehicle === "moto" || vehicle === "car";
+    const span = ride ? 0.12 : 0.26;
+    const depth = ride ? 0.1 : 0.24;
     return {
-      ox: slot % 2 === 0 ? -0.26 : 0.26,
-      oz: slot < 2 ? -0.24 : 0.24,
+      ox: slot % 2 === 0 ? -span : span,
+      oz: slot < 2 ? -depth : depth,
     };
   }
 
   function standY(hop = 0) {
-    return TILE_TOP_Y + hop;
+    return TILE_TOP_Y + Math.max(0, hop);
+  }
+
+  function isBridgeStep(from, to) {
+    const a = TILES[from];
+    const b = TILES[to];
+    return !!(a?.fork && b?.fork && Math.abs(from - to) !== 1);
+  }
+
+  function driveY(from, to, u, hop) {
+    if (!isBridgeStep(from, to)) return standY(hop);
+    const arch = Math.sin(Math.min(1, Math.max(0, u)) * Math.PI) * 0.16;
+    return standY(hop + arch);
   }
 
   function shortestAngle(from, to) {
@@ -1131,7 +1146,7 @@ export function createCityScene(canvas, hooks = {}) {
     const vehicle = job.vehicle;
     if (pathIndex > 0) {
       sfx(vehicle === "moto" ? "moto" : vehicle === "car" ? "car" : "step");
-      bounceTile(index);
+      if (vehicle !== "moto" && vehicle !== "car") bounceTile(index);
     }
     const ev = (job.events || []).find((e) => e.at === pathIndex);
     if (ev && /炸|雷|爆/.test(ev.text)) {
@@ -1197,12 +1212,18 @@ export function createCityScene(canvas, hooks = {}) {
     walkA.set(a.x + job.ox, standY(0), a.z + job.oz);
     walkB.set(b.x + job.ox, standY(0), b.z + job.oz);
     const u = Math.min(1, job.u);
-    const hopH = job.vehicle === "foot" ? 0.34 : 0.1;
+    const hopH = job.vehicle === "foot" ? 0.34 : 0;
     const hop = Math.sin(u * Math.PI) * hopH;
     if (g) {
-      g.position.set(walkA.x + (walkB.x - walkA.x) * u, standY(hop), walkA.z + (walkB.z - walkA.z) * u);
+      g.position.set(
+        walkA.x + (walkB.x - walkA.x) * u,
+        job.vehicle === "foot" ? standY(hop) : driveY(from, to, u, 0),
+        walkA.z + (walkB.z - walkA.z) * u,
+      );
       const want = Math.atan2(walkB.x - walkA.x, walkB.z - walkA.z);
-      g.rotation.y += shortestAngle(g.rotation.y, want) * (1 - Math.exp(-14 * dt));
+      const turn = job.vehicle === "foot" ? 14 : 8;
+      g.rotation.y += shortestAngle(g.rotation.y, want) * (1 - Math.exp(-turn * dt));
+      g.userData.driveYaw = want;
       g.userData.moving = true;
       g.userData.movedAt = now;
       g.userData.moveDir = g.userData.moveDir || new THREE.Vector3();
@@ -1525,10 +1546,11 @@ export function createCityScene(canvas, hooks = {}) {
       }
     }
     const p = worldOf(index);
-    const slot = player.id % 4;
-    const ox = slot % 2 === 0 ? -0.26 : 0.26;
-    const oz = slot < 2 ? -0.24 : 0.24;
-    g.position.set(p.x + ox, standY(hop || 0), p.z + oz);
+    const off = slotOffset(player.id, player.vehicle);
+    g.position.set(p.x + off.ox, standY(hop || 0), p.z + off.oz);
+    if ((player.vehicle === "moto" || player.vehicle === "car") && g.userData.driveYaw != null) {
+      g.rotation.y = g.userData.driveYaw;
+    }
     g.visible = !player.bankrupt;
     if (g.userData.holdBadge) {
       g.remove(g.userData.holdBadge);
@@ -1618,7 +1640,7 @@ export function createCityScene(canvas, hooks = {}) {
     const vehicle = player?.vehicle || "foot";
     if (vehicle === "moto" || vehicle === "car") hooks.onEngine?.(vehicle);
     const g = player ? placeToken(player, move.path[0], 0) : null;
-    const off = slotOffset(player?.id ?? move.playerId ?? 0);
+    const off = slotOffset(player?.id ?? move.playerId ?? 0, vehicle);
     if (g && move.path.length > 1) {
       const a = worldOf(move.path[0]);
       const b = worldOf(move.path[1]);
@@ -2049,7 +2071,8 @@ export function createCityScene(canvas, hooks = {}) {
     }
     for (const actor of tokenMap.values()) {
       if (!actor.userData.moving) {
-        actor.position.y = standY(Math.sin(t * 2.2 + actor.position.x) * 0.035);
+        const riding = actor.userData.vehicle === "moto" || actor.userData.vehicle === "car";
+        actor.position.y = standY(riding ? 0 : Math.max(0, Math.sin(t * 2.2 + actor.position.x) * 0.035));
         if (actor.userData.reactUntil && performance.now() < actor.userData.reactUntil) {
           const happy = actor.userData.reactHappy;
           actor.position.y = standY((happy ? 0.22 : 0) + Math.sin(t * 2.2 + actor.position.x) * 0.035);
@@ -2067,9 +2090,13 @@ export function createCityScene(canvas, hooks = {}) {
     for (const actor of tokenMap.values()) {
       if (!walkJob) poseWalk(actor, t, !!actor.userData.moving);
       if (!actor.userData.moving) {
-        const dx = camera.position.x - actor.position.x;
-        const dz = camera.position.z - actor.position.z;
-        actor.rotation.y = Math.atan2(dx, dz);
+        const riding = actor.userData.vehicle === "moto" || actor.userData.vehicle === "car";
+        if (riding && actor.userData.driveYaw != null) actor.rotation.y = actor.userData.driveYaw;
+        else {
+          const dx = camera.position.x - actor.position.x;
+          const dz = camera.position.z - actor.position.z;
+          actor.rotation.y = Math.atan2(dx, dz);
+        }
       }
       if (actor.userData.spiritMesh) actor.userData.spiritMesh.position.y = 1.15 + Math.sin(t * 3 + actor.position.x) * 0.1;
     }
@@ -2185,6 +2212,18 @@ export function createCityScene(canvas, hooks = {}) {
     animateMove,
     animateDice,
     animateMonster,
+    actorPose(playerId) {
+      const g = tokenMap.get(playerId);
+      if (!g) return null;
+      return {
+        x: g.position.x,
+        y: g.position.y,
+        z: g.position.z,
+        yaw: g.rotation.y,
+        vehicle: g.userData.vehicle || "foot",
+        moving: !!g.userData.moving,
+      };
+    },
     burst,
     setPick,
     showForkGuides,
@@ -2356,7 +2395,7 @@ export function createCityScene(canvas, hooks = {}) {
       cam.follow = false;
       cam.tx = 0;
       cam.tz = 0;
-      cam.dist = 52;
+      cam.dist = 64;
       cam.pitch = 0.95;
       cam.yaw = 0.7;
     },

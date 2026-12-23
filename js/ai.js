@@ -1,6 +1,7 @@
 /** Heuristic opponents. Decisions are deterministic so a saved game stays stable. */
 
 import { BOARD_LEN, CARDS, GROUPS, LARGE_BUILDINGS, TILES, VEHICLES, landCost, maxLevelOf, neighborsOf, upgradeCost } from "./data.js";
+import { INNER_LEN, INNER_START, OUTER_LEN } from "./util.js";
 import {
   allowedDice,
   canPlayCards,
@@ -28,14 +29,14 @@ import {
 function cameFromTile(pos, from, dir) {
   const nbs = neighborsOf(pos);
   if (from != null && nbs.includes(from)) return from;
-  if (pos < 40) {
-    const prev = (pos + 39) % 40;
-    const next = (pos + 1) % 40;
+  if (pos < OUTER_LEN) {
+    const prev = (pos + OUTER_LEN - 1) % OUTER_LEN;
+    const next = (pos + 1) % OUTER_LEN;
     return dir < 0 ? next : prev;
   }
-  const i = pos - 40;
-  const prev = 40 + ((i + 15) % 16);
-  const next = 40 + ((i + 1) % 16);
+  const i = pos - INNER_START;
+  const prev = INNER_START + ((i + INNER_LEN - 1) % INNER_LEN);
+  const next = INNER_START + ((i + 1) % INNER_LEN);
   return dir < 0 ? next : prev;
 }
 
@@ -50,7 +51,7 @@ function walkDefault(pos, from, dir, steps) {
     else {
       const forward = nbs.filter((n) => n !== back);
       const opts = forward.length ? forward : nbs;
-      next = opts.find((n) => (p < 40 ? n < 40 : n >= 40)) ?? opts[0] ?? p;
+      next = opts.find((n) => (p < OUTER_LEN ? n < OUTER_LEN : n >= OUTER_LEN)) ?? opts[0] ?? p;
     }
     f = p;
     p = next;

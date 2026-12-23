@@ -22,12 +22,14 @@ function assert(cond, msg) {
 }
 
 function checkBoard() {
-  assert(TILES.length >= 56 && TILES.length <= 64, `格子数是 ${TILES.length}`);
+  assert(TILES.length >= 56 && TILES.length <= 80, `格子数是 ${TILES.length}`);
   assert(PATH.length === TILES.length, "路径和格子数量不一致");
   const forks = TILES.filter((t) => t.fork);
   assert(forks.length >= 4, "应该有岔路口");
   const larges = TILES.filter((t) => t.large);
-  assert(larges.length >= 4 && larges.length <= 5, `大地数量是 ${larges.length}`);
+  assert(larges.length === 4, `大地数量是 ${larges.length}`);
+  const smalls = TILES.filter((t) => t.kind === "property" && !t.large);
+  assert(smalls.length >= 32, `小地数量是 ${smalls.length}`);
   const districts = new Set(TILES.map((t) => t.group));
   assert(districts.size === 4, "应该有四个街区");
   for (let i = 0; i < TILES.length; i++) {
@@ -78,7 +80,7 @@ function resolveForks(state) {
 
 function scripted() {
   const state = make(7, 8, 2);
-  state.players[0].pos = 39;
+  state.players[0].pos = 47;
   state.players[0].from = 42;
   state.beganTurn = true;
   const before = state.players[0].cash;
@@ -143,12 +145,12 @@ function scripted() {
 
   const fork = make(5, 6, 2);
   fork.players[0].pos = 0;
-  fork.players[0].from = 39;
+  fork.players[0].from = 47;
   fork.beganTurn = true;
   rollAndMove(fork, 1);
   assert(fork.pending?.type === "fork" || fork.players[0].pos !== 0, "起点岔路应该能走出去");
   if (fork.pending?.type === "fork") {
-    const pick = fork.pending.options.includes(40) ? 40 : fork.pending.options[0];
+    const pick = fork.pending.options.includes(48) ? 48 : fork.pending.options[0];
     applyDecision(fork, { act: "fork", next: pick });
     assert(fork.players[0].pos === pick, "岔路选择没有生效");
   }

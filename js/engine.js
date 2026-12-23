@@ -41,7 +41,7 @@ import {
   upgradeCost,
   vehicleOf,
 } from "./data.js";
-import { pick, rand, randInt } from "./util.js";
+import { INNER_LEN, INNER_START, OUTER_LEN, pick, rand, randInt } from "./util.js";
 
 const TOLL_MULT = [0.55, 1.15, 2.4, 4.2, 6.4];
 
@@ -64,7 +64,7 @@ export function createGame(opts) {
       deposit: 0,
       points: START_POINTS,
       pos: 0,
-      from: 39,
+      from: OUTER_LEN - 1,
       dir: 1,
       detained: 0,
       detainWhere: null,
@@ -730,7 +730,7 @@ function defaultNext(pos, from, dir, reverseFirst = false) {
   const opts = nextCandidates(pos, from, dir, reverseFirst);
   if (!opts.length) return pos;
   if (opts.length === 1) return opts[0];
-  const stay = opts.find((n) => (pos < 40 ? n < 40 : n >= 40));
+  const stay = opts.find((n) => (pos < OUTER_LEN ? n < OUTER_LEN : n >= OUTER_LEN));
   return stay ?? opts[0];
 }
 
@@ -738,14 +738,14 @@ function defaultNext(pos, from, dir, reverseFirst = false) {
 export function cameFromTile(pos, from, dir) {
   const nbs = neighborsOf(pos);
   if (from != null && nbs.includes(from)) return from;
-  if (pos < 40) {
-    const prev = (pos + 39) % 40;
-    const next = (pos + 1) % 40;
+  if (pos < OUTER_LEN) {
+    const prev = (pos + OUTER_LEN - 1) % OUTER_LEN;
+    const next = (pos + 1) % OUTER_LEN;
     return dir < 0 ? next : prev;
   }
-  const i = pos - 40;
-  const prev = 40 + ((i + 15) % 16);
-  const next = 40 + ((i + 1) % 16);
+  const i = pos - INNER_START;
+  const prev = INNER_START + ((i + INNER_LEN - 1) % INNER_LEN);
+  const next = INNER_START + ((i + 1) % INNER_LEN);
   return dir < 0 ? next : prev;
 }
 

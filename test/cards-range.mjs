@@ -34,16 +34,16 @@ function bfs(from, maxSteps) {
 
 const fromStart = tilesWithinSteps(0, 5);
 assert(fromStart.includes(0), "起点应算在 0 步内");
-assert(fromStart.includes(5), "起点向前 5 步应能走到转角");
+assert(fromStart.includes(5), "起点向前 5 步应能走到街尾");
 assert(!fromStart.includes(6), "起点向前 6 步不应进入范围");
-assert(fromStart.includes(40), "岔路应能走进内岛");
-assert(fromStart.includes(39), "起点向后也应能走 1 步");
+assert(fromStart.includes(48), "岔路应能走进内岛");
+assert(fromStart.includes(47), "起点向后也应能走 1 步");
 assert(JSON.stringify(fromStart.slice().sort((a, b) => a - b)) === JSON.stringify(bfs(0, 5).slice().sort((a, b) => a - b)), "BFS 结果应与独立实现一致");
 
-const fromFork = tilesWithinSteps(10, 5);
-assert(fromFork.includes(44), "从西桥岔路应能走到内岛 44");
-assert(LINKS[10].includes(44), "10 应连着 44");
-assert(fromFork.includes(5) && fromFork.includes(15), "岔路前后都应计入步数");
+const fromFork = tilesWithinSteps(12, 5);
+assert(fromFork.includes(54), "从西桥岔路应能走到内岛 54");
+assert(LINKS[12].includes(54), "12 应连着 54");
+assert(fromFork.includes(7) && fromFork.includes(17), "岔路前后都应计入步数");
 
 for (const id of ["angel", "wealth", "fortune", "earth", "poverty", "badluck", "confusion"]) {
   const spec = SPIRITS[id];
@@ -54,7 +54,7 @@ for (const id of ["angel", "wealth", "fortune", "earth", "poverty", "badluck", "
 const state = make(3);
 state.beganTurn = true;
 state.players[0].pos = 0;
-state.players[0].from = 39;
+state.players[0].from = 47;
 state.players[0].cards = [
   { uid: "bomb-1", id: "bomb" },
   { uid: "mine-1", id: "mine" },
@@ -87,12 +87,12 @@ assert(!mineFar.ok, "远处地雷应被拒绝");
 const blockOk = useCard(state, "block-1", 1);
 assert(blockOk.ok, blockOk.reason);
 
-state.players[0].pos = 10;
+state.players[0].pos = 12;
 state.players[0].cards = [{ uid: "mine-2", id: "mine" }];
 state.cardsUsed = 0;
 const inner = listTargets(state, "mine").map((t) => t.value);
-assert(inner.includes(44), "站在岔路时应能把地雷放到内岛入口");
-const placed = useCard(state, "mine-2", 44);
+assert(inner.includes(54), "站在岔路时应能把地雷放到内岛入口");
+const placed = useCard(state, "mine-2", 54);
 assert(placed.ok, placed.reason);
 
 console.log("5 步放置范围、越界拒绝和神仙说明检查通过");

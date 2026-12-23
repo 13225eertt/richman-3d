@@ -12,10 +12,11 @@ export function mod(n, len) {
 
 export const CELL_PITCH = 2;
 export const TILE_TOP_Y = 0.57;
-export const OUTER_HALF = 10;
-export const INNER_HALF = 4;
-export const OUTER_LEN = 40;
-export const INNER_START = 40;
+export const OUTER_HALF = 12;
+export const INNER_HALF = 6;
+export const OUTER_LEN = 48;
+export const INNER_LEN = 24;
+export const INNER_START = 48;
 export const SMALL_LOT_SIZE = 1.88;
 export const LARGE_LOT_SIZE = 3.76;
 export const SMALL_LOT_DIST = 1.92;
@@ -42,10 +43,10 @@ function squareLoop(count, half) {
   return pts;
 }
 
-/** Outer square loop (0-39) then inner square island (40-55). [x, z] */
-export const PATH = [...squareLoop(OUTER_LEN, OUTER_HALF), ...squareLoop(16, INNER_HALF)];
+/** Outer square loop (0-47) then inner square island (48-71). [x, z] */
+export const PATH = [...squareLoop(OUTER_LEN, OUTER_HALF), ...squareLoop(INNER_LEN, INNER_HALF)];
 
-const BRIDGES = new Set([0, 10, 20, 30, 40, 44, 48, 52]);
+const BRIDGES = new Set([0, 12, 24, 36, 48, 54, 60, 66]);
 
 export function isInner(index) {
   return index >= INNER_START;
@@ -56,8 +57,8 @@ export function tilePose(index) {
   const i = ((index % n) + n) % n;
   const p = PATH[i];
   const links = LINKS[i] || [];
-  const next = links.find((nb) => (i < OUTER_LEN ? nb === (i + 1) % OUTER_LEN : nb === INNER_START + ((i - INNER_START + 1) % 16))) ?? links[0] ?? i;
-  const prev = links.find((nb) => (i < OUTER_LEN ? nb === (i + OUTER_LEN - 1) % OUTER_LEN : nb === INNER_START + ((i - INNER_START + 15) % 16))) ?? links[0] ?? i;
+  const next = links.find((nb) => (i < OUTER_LEN ? nb === (i + 1) % OUTER_LEN : nb === INNER_START + ((i - INNER_START + 1) % INNER_LEN))) ?? links[0] ?? i;
+  const prev = links.find((nb) => (i < OUTER_LEN ? nb === (i + OUTER_LEN - 1) % OUTER_LEN : nb === INNER_START + ((i - INNER_START + INNER_LEN - 1) % INNER_LEN))) ?? links[0] ?? i;
   const a = PATH[prev] || p;
   const b = PATH[next] || p;
   const dx = b[0] - a[0];

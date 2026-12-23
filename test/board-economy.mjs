@@ -13,7 +13,14 @@ function make(seed = 21) {
 }
 
 const larges = TILES.filter((t) => t.large);
-assert(larges.length >= 4 && larges.length <= 5, `大地数量应是 4 或 5，实际 ${larges.length}`);
+assert(larges.length === 4, `大地数量应是 4，实际 ${larges.length}`);
+const smallLots = TILES.filter((t) => t.kind === "property" && !t.large);
+assert(smallLots.length >= 40, `小地太少：${smallLots.length}`);
+const need = { start: 1, bank: 1, shop: 4, fate: 3, news: 3, lottery: 2, tax: 1, hospital: 1, jail: 1, stock: 1 };
+for (const [kind, count] of Object.entries(need)) {
+  const got = TILES.filter((t) => t.kind === kind).length;
+  assert(got >= count, `${kind} 特殊格少了：${got} < ${count}`);
+}
 
 const bridges = TILES.filter((t) => t.fork).map((t) => t.index);
 assert(bridges.length >= 4, "应有桥梁岔路");
@@ -58,7 +65,15 @@ for (let i = 0; i < TILES.length; i++) {
   if (street[0] !== i) continue;
   if (street.length >= 3) runs += 1;
 }
-assert(runs >= 4, `连续小地街道太少：${runs}`);
+assert(runs >= 5, `连续小地街道太少：${runs}`);
+const longRuns = [];
+for (let i = 0; i < TILES.length; i++) {
+  if (TILES[i].kind !== "property" || TILES[i].large) continue;
+  const run = streetMembers(i);
+  if (run[0] === i && run.length >= 4) longRuns.push(run.length);
+}
+assert(longRuns.length >= 4, `4 格以上的连续街道太少：${longRuns.length}`);
+assert(longRuns.some((n) => n >= 5), "应有至少一条 5 连小地街");
 
 const street = streetMembers(1);
 assert(street.length >= 3, "起点旁应有连续小地");
@@ -96,9 +111,9 @@ const toll2 = computeToll(week, 1, 1, 0);
 assert(toll2 === toll1 * 2, `物价 ×2 应让过路费翻倍，${toll1} -> ${toll2}`);
 
 let minPitch = Infinity;
-for (let i = 0; i < 40; i++) {
+for (let i = 0; i < 48; i++) {
   const a = PATH[i];
-  const b = PATH[(i + 1) % 40];
+  const b = PATH[(i + 1) % 48];
   minPitch = Math.min(minPitch, Math.hypot(b[0] - a[0], b[1] - a[1]));
 }
 assert(minPitch >= CELL_PITCH - 0.01, `直街格子间距应约为 ${CELL_PITCH}，实际最小 ${minPitch}`);
