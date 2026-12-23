@@ -50,6 +50,9 @@ let state = null;
 let generation = 0;
 let decisionWait = null;
 let rollWait = null;
+let drainingGen = -1;
+let lastOnlineAnimId = 0;
+let rollPending = false;
 let endWait = null;
 let targetWait = null;
 let scene = null;
@@ -535,45 +538,51 @@ function resolveAmounts(decision) {
 }
 
 async function drain(gen) {
-  let guard = 0;
-  while (guard++ < 36 && alive(gen) && state.beganTurn && !state.over) {
-    if (state.lastMove) {
-      const mv = state.lastMove;
-      state.lastMove = null;
-      ui.suppress(true);
-      await ensureScene().animateMove(mv, session.fast);
-      ui.suppress(false);
-      if (!alive(gen)) return;
+  if (drainingGen === gen) return;
+  drainingGen = gen;
+  try {
+    let guard = 0;
+    while (guard++ < 36 && alive(gen) && state.beganTurn && !state.over) {
+      if (state.lastMove) {
+        const mv = state.lastMove;
+        state.lastMove = null;
+        ui.suppress(true);
+        await ensureScene().animateMove(mv, session.fast);
+        ui.suppress(false);
+        if (!alive(gen)) return;
+        paint();
+      }
+      if (state.needLanding && !state.pending) {
+        await wait(session.fast ? 40 : 350);
+        if (!alive(gen)) return;
+        settleLanding(state);
+        paint();
+      }
+      if (!state.pending) break;
+      let decision;
+      if (decisionIsHuman()) {
+        paint();
+        decision = await new Promise((res) => { decisionWait = res; });
+        decisionWait = null;
+      } else {
+        paint();
+        await wait(thinkTime(state.pending.type));
+        if (!alive(gen) || !state.pending) return;
+        decision = decide(state);
+      }
+      if (!decision || decision.aborted || !alive(gen)) return;
+      resolveAmounts(decision);
+      applyDecision(state, decision);
+      if (state.toast) {
+        ui.toast(state.toast);
+        state.toast = "";
+      }
       paint();
+      wakeIfTurnFinished();
+      if (!state.beganTurn || state.over) break;
     }
-    if (state.needLanding && !state.pending) {
-      await wait(session.fast ? 40 : 350);
-      if (!alive(gen)) return;
-      settleLanding(state);
-      paint();
-    }
-    if (!state.pending) break;
-    let decision;
-    if (decisionIsHuman()) {
-      paint();
-      decision = await new Promise((res) => { decisionWait = res; });
-      decisionWait = null;
-    } else {
-      paint();
-      await wait(thinkTime(state.pending.type));
-      if (!alive(gen) || !state.pending) return;
-      decision = decide(state);
-    }
-    if (!decision || decision.aborted || !alive(gen)) return;
-    resolveAmounts(decision);
-    applyDecision(state, decision);
-    if (state.toast) {
-      ui.toast(state.toast);
-      state.toast = "";
-    }
-    paint();
-    wakeIfTurnFinished();
-    if (!state.beganTurn || state.over) break;
+  } finally {
+    if (drainingGen === gen) drainingGen = -1;
   }
 }
 function wakeIfTurnFinished() {
@@ -656,8 +665,10 @@ async function playOneTurn(gen) {
       }
     }
     if (state.diceFaces?.length) {
+      const faces = state.diceFaces;
+      state.diceFaces = null;
       ui.suppress(true);
-      await ensureScene().animateDice(state.diceFaces, session.fast);
+      await ensureScene().animateDice(faces, session.fast);
       ui.suppress(false);
     }
     if (!alive(gen)) return;
@@ -995,6 +1006,8 @@ function onNet(msg) {
     lobby = msg.lobby;
     net.you = msg.you;
     session.online = true;
+    lastOnlineAnimId = 0;
+    rollPending = false;
     renderLobby();
     ui.showScreen("screen-lobby");
     applyIncomingBgm(msg.roomBgm || msg.lobby?.roomBgm, false);
@@ -1016,14 +1029,25 @@ function onNet(msg) {
     session.autoplay = false;
     applyIncomingBgm(msg.roomBgm, false);
     const incoming = msg.state;
+    rollPending = false;
+    const anim = msg.anim;
+    const freshAnim = anim && (anim.id == null || anim.id > lastOnlineAnimId);
+    if (freshAnim && anim.id != null) lastOnlineAnimId = anim.id;
     animChain = animChain.then(async () => {
       state = incoming;
       ui.showGame();
       ensureScene();
-      if (msg.anim?.dice) await scene.animateDice(msg.anim.dice, session.fast);
-      if (msg.anim?.monster) await scene.animateMonster(msg.anim.monster, session.fast);
-      if (msg.anim?.move) await scene.animateMove(msg.anim.move, session.fast);
-      if (msg.anim?.move) await wait(session.fast ? 40 : 350);
+      if (freshAnim) {
+        ui.suppress(true);
+        try {
+          if (anim?.dice) await scene.animateDice(anim.dice, session.fast);
+          if (anim?.monster) await scene.animateMonster(anim.monster, session.fast);
+          if (anim?.move) await scene.animateMove(anim.move, session.fast);
+        } finally {
+          ui.suppress(false);
+        }
+      }
+      if (anim?.move) await wait(session.fast ? 40 : 350);
       paint();
     }).catch((err) => ui.toast(err.message || "同步失败"));
   }
@@ -1323,7 +1347,9 @@ function onRollClick() {
   audio.play("ui");
   if (session.online) {
     if (canEnd(state) && current(state).id === session.you) send({ type: "action", action: { kind: "end" } });
-    else if (canRoll(state) && current(state).id === session.you) {
+    else if (canRoll(state) && current(state).id === session.you && !rollPending) {
+      rollPending = true;
+      setTimeout(() => { rollPending = false; }, 1500);
       send({ type: "action", action: { kind: "roll", dice: myPlayer()?.dicePick || 1 } });
     }
     return;
@@ -1332,7 +1358,7 @@ function onRollClick() {
     if (endWait) { const r = endWait; endWait = null; r("end"); }
     return;
   }
-  if (!canRoll(state)) return;
+  if (!canRoll(state) || !rollWait) return;
   rollAndMove(state, state.forcedRoll);
   if (navigator.vibrate) navigator.vibrate(12);
   if (rollWait) { const r = rollWait; rollWait = null; r("rolled"); }
