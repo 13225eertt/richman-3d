@@ -405,6 +405,62 @@ export const PUBLIC_CARD_IDS = [
   "summon", "sleepwalk",
 ];
 
+/** Shop rarity. Research-only cards stay out of the shop unless noted. */
+export const CARD_RARITY = {
+  block: "common",
+  turtle: "common",
+  reverse: "common",
+  remote: "common",
+  free: "common",
+  doll: "common",
+  mine: "common",
+  bomb: "common",
+  stay: "common",
+  equal: "uncommon",
+  audit: "uncommon",
+  buy: "uncommon",
+  wreck: "uncommon",
+  summon: "uncommon",
+  banish: "uncommon",
+  sleep: "uncommon",
+  sleepwalk: "uncommon",
+  monster: "uncommon",
+  missile: "rare",
+  teleport: "rare",
+  car: "rare",
+  moto: "rare",
+  worker: "exclusive",
+  nuke: "exclusive",
+  repay: "exclusive",
+};
+
+export const SHOP_RARITY_WEIGHT = {
+  common: 11,
+  uncommon: 6,
+  rare: 2,
+  exclusive: 0,
+};
+
+export const RARITY_LABEL = {
+  common: "普通",
+  uncommon: "稀有",
+  rare: "珍稀",
+  exclusive: "研究所",
+};
+
+export function cardRarity(id) {
+  return CARD_RARITY[id] || "uncommon";
+}
+
+export function shopWeightOf(id) {
+  return SHOP_RARITY_WEIGHT[cardRarity(id)] || 0;
+}
+
+export const BOARD_PLACE_CARDS = [
+  "block", "mine", "bomb", "missile", "nuke", "monster", "wreck", "doll",
+  "worker", "teleport", "buy",
+];
+
 export const SPIRITS = {
   angel: { id: "angel", name: "小天使", emoji: "👼", good: true, turns: 5, line: "小天使庇佑，平安顺遂！", desc: "走过自己未抵押且未满级的房产时免费升一级，持续 5 回合。" },
   wealth: { id: "wealth", name: "财神", emoji: "💰", good: true, turns: 5, line: "财神附体，财源滚滚来！", desc: "自己免付过路费，名下小地过路费提高 50%，持续 5 回合。" },

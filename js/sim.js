@@ -71,10 +71,12 @@ function checkInvariants(state) {
     assert(["foot", "moto", "car"].includes(p.vehicle || "foot"), "载具损坏");
     for (const card of p.cards) assert(card.uid && card.id, "卡牌损坏");
   }
-  for (const prop of state.props) {
+  for (let i = 0; i < state.props.length; i++) {
+    const prop = state.props[i];
     if (!prop || prop.owner == null) continue;
     assert(state.players[prop.owner], "地主不存在");
-    assert(prop.level >= 0 && prop.level <= 4, "等级异常");
+    const cap = TILES[i]?.large ? 5 : 4;
+    assert(prop.level >= 0 && prop.level <= cap, "等级异常");
   }
   JSON.parse(JSON.stringify(state));
 }

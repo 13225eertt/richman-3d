@@ -1083,6 +1083,8 @@ export function createCityScene(canvas, hooks = {}) {
   scene.add(items);
   const spiritLayer = new THREE.Group();
   scene.add(spiritLayer);
+  const placeLayer = new THREE.Group();
+  scene.add(placeLayer);
   const fx = new THREE.Group();
   scene.add(fx);
   const cardAnims = [];
@@ -1122,6 +1124,9 @@ export function createCityScene(canvas, hooks = {}) {
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
   let pick = null;
+  let placeMode = null;
+  const boardPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -TILE_TOP_Y);
+  const boardHit = new THREE.Vector3();
   let animLock = false;
   const tokenMap = new Map();
   let monsterMesh = null;
@@ -1444,6 +1449,97 @@ export function createCityScene(canvas, hooks = {}) {
         paintLot(slot, owner ? new THREE.Color(owner.color).getHex() : 0xaca69e, !!owner);
       }
     }
+  }
+
+  function makePlaceGhost(cardId) {
+    const g = new THREE.Group();
+    if (cardId === "block") g.add(makeRoadblock());
+    else if (cardId === "mine") g.add(makeCartoonMine(false));
+    else if (cardId === "bomb") g.add(makeCartoonBomb());
+    else if (cardId === "missile") {
+      g.add(makeCartoonMissile());
+      const ring = makeCartoonShockwave();
+      g.add(ring);
+    } else if (cardId === "nuke") g.add(makeCartoonNuke());
+    else if (cardId === "monster") g.add(makeMonster());
+    else if (cardId === "doll") g.add(makeCartoonDoll());
+    else if (cardId === "worker") g.add(makeCartoonWorker());
+    else if (cardId === "wreck") g.add(makeCartoonWreckBall());
+    else if (cardId === "teleport") g.add(makeCartoonPortal());
+    else if (cardId === "buy") {
+      addBox(g, 0xe0b84a, 0.55, 0.04, 0.38, 0, 0.7, 0, { metalness: 0.4, roughness: 0.3 });
+    } else g.add(makeCartoonShockwave());
+    g.traverse((obj) => {
+      if (!obj.material) return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      const cloned = mats.map((m) => {
+        const next = m.clone();
+        next.transparent = true;
+        next.opacity = Math.min(next.opacity ?? 1, 0.92);
+        next.depthWrite = false;
+        return next;
+      });
+      obj.material = Array.isArray(obj.material) ? cloned : cloned[0];
+    });
+    g.userData.placeGhost = true;
+    g.scale.setScalar(1.35);
+    return g;
+  }
+
+  function clearPlaceGhost() {
+    while (placeLayer.children.length) placeLayer.remove(placeLayer.children[0]);
+  }
+
+  function setPlaceTile(tile) {
+    if (!placeMode || tile == null || !placeMode.tiles.has(tile)) return;
+    placeMode.tile = tile;
+    const p = worldOf(tile);
+    if (placeMode.ghost) placeMode.ghost.position.set(p.x, TILE_TOP_Y, p.z);
+    hooks.onPlaceSelect?.(tile);
+  }
+
+  function nearestPlaceTile(e) {
+    if (!placeMode) return null;
+    const rect = canvas.getBoundingClientRect();
+    pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(pointer, camera);
+    if (!raycaster.ray.intersectPlane(boardPlane, boardHit)) return placeMode.tile;
+    let best = placeMode.tile;
+    let bestD = Infinity;
+    for (const id of placeMode.tiles) {
+      const p = worldOf(id);
+      const d = (p.x - boardHit.x) ** 2 + (p.z - boardHit.z) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = id;
+      }
+    }
+    return best;
+  }
+
+  function beginPlaceMode(opts = {}) {
+    endPlaceMode();
+    const tiles = new Set(opts.tiles || []);
+    if (!tiles.size) return;
+    const start = tiles.has(opts.tile) ? opts.tile : [...tiles][0];
+    placeMode = {
+      cardId: opts.cardId || "block",
+      tiles,
+      tile: start,
+      dragging: false,
+      ghost: makePlaceGhost(opts.cardId || "block"),
+    };
+    placeLayer.add(placeMode.ghost);
+    setPick([...tiles]);
+    setPlaceTile(start);
+    canvas.style.touchAction = "none";
+  }
+
+  function endPlaceMode() {
+    placeMode = null;
+    clearPlaceGhost();
+    canvas.style.touchAction = "";
   }
 
   function rebuildTile(slot, state, tile) {
@@ -2034,6 +2130,13 @@ export function createCityScene(canvas, hooks = {}) {
     canvas.setPointerCapture?.(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     pendingForkHit = hitForkArrow(e);
+    if (placeMode) {
+      placeMode.dragging = true;
+      const tile = nearestPlaceTile(e);
+      if (tile != null) setPlaceTile(tile);
+      canvas.dataset.dragged = "0";
+      return;
+    }
     if (pointers.size === 2) {
       const pts = [...pointers.values()];
       pinch = { dist: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y), yaw: cam.yaw, ang: Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x) };
@@ -2043,6 +2146,12 @@ export function createCityScene(canvas, hooks = {}) {
     if (!pointers.has(e.pointerId)) return;
     const prev = pointers.get(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (placeMode?.dragging) {
+      const tile = nearestPlaceTile(e);
+      if (tile != null) setPlaceTile(tile);
+      canvas.dataset.dragged = "1";
+      return;
+    }
     if (pointers.size === 2 && pinch) {
       const pts = [...pointers.values()];
       const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
@@ -2075,6 +2184,13 @@ export function createCityScene(canvas, hooks = {}) {
     if (!start) return;
     const moved = Math.hypot(e.clientX - start.x, e.clientY - start.y) > 8 || canvas.dataset.dragged === "1";
     canvas.dataset.dragged = "0";
+    if (placeMode) {
+      placeMode.dragging = false;
+      const tile = nearestPlaceTile(e);
+      if (tile != null) setPlaceTile(tile);
+      pendingForkHit = null;
+      return;
+    }
     if (moved || !hooks.onTile) {
       pendingForkHit = null;
       return;
@@ -2120,6 +2236,10 @@ export function createCityScene(canvas, hooks = {}) {
     const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameAt) / 1000));
     lastFrameAt = now;
     const t = (now - startedAt) / 1000;
+    if (placeMode?.ghost) {
+      placeMode.ghost.position.y = TILE_TOP_Y + Math.sin(now / 220) * 0.06;
+      placeMode.ghost.rotation.y += dt * 0.8;
+    }
     if (walkJob) stepWalk(dt, now);
     else if (cam.follow && lastState && !animLock) {
       const cur = lastState.players[lastState.current];
@@ -2335,6 +2455,12 @@ export function createCityScene(canvas, hooks = {}) {
     },
     burst,
     setPick,
+    beginPlaceMode,
+    endPlaceMode,
+    setPlaceTile,
+    placeTile() {
+      return placeMode?.tile ?? null;
+    },
     showForkGuides,
     clearForkGuides,
     forkChoiceMeta,

@@ -20,6 +20,8 @@ import {
   RESEARCH_CARDS,
   RESEARCH_ONLY_CARDS,
   PUBLIC_CARD_IDS,
+  cardRarity,
+  shopWeightOf,
   SALARY,
   SMALL_MAX_LEVEL,
   START_CASH,
@@ -293,6 +295,48 @@ function possess(state, player, id) {
   const line = `${player.name} 被${spec.name}附身，持续 ${spec.turns} 回合。`;
   pushLog(state, line);
   state.toast = line;
+}
+
+/** HUD snapshot for the attached spirit. Empty once the spirit has left. */
+export function spiritHudState(player) {
+  const spec = player?.spirit ? SPIRITS[player.spirit] : null;
+  if (!spec) return { id: null, name: null, desc: null, line: null, left: 0, good: null };
+  return {
+    id: spec.id,
+    name: spec.name,
+    desc: spec.desc,
+    line: spec.line,
+    left: Math.max(0, player.spiritLeft || 0),
+    good: spec.good,
+  };
+}
+
+export function clearDepartedSpiritFx(state) {
+  const fx = state?.spiritFx;
+  if (!fx) return;
+  const player = state.players?.[fx.playerId];
+  if (fx.banish) {
+    if (!player?.spirit) return;
+    state.spiritFx = null;
+    return;
+  }
+  if (!player?.spirit || player.spirit !== fx.id) state.spiritFx = null;
+}
+
+function releaseSpirit(state, player) {
+  if (!player) return;
+  player.spirit = null;
+  player.spiritLeft = 0;
+  if (state.spiritFx && state.spiritFx.playerId === player.id) state.spiritFx = null;
+}
+
+/** Map spirits attach only when movement stops on their tile. */
+export function tryAttachBoardSpirit(state, player, pos) {
+  const spirit = (state.boardSpirits || []).find((s) => s.tile === pos);
+  if (!spirit) return null;
+  dismissBoardSpirit(state, spirit);
+  possess(state, player, spirit.id);
+  return spirit;
 }
 
 function markUpgrade(state, tileIndex, level, building) {
@@ -913,10 +957,10 @@ export function endTurn(state) {
     if (leaving.spiritLeft <= 0) {
       const spec = SPIRITS[leaving.spirit];
       pushLog(state, `${spec?.name || "神明"}离开了${leaving.name}。`);
-      leaving.spirit = null;
-      leaving.spiritLeft = 0;
+      releaseSpirit(state, leaving);
     }
   }
+  clearDepartedSpiritFx(state);
   state.turnsInDay += 1;
   if (state.turnsInDay >= countLiving(state)) {
     state.turnsInDay = 0;
@@ -1031,6 +1075,7 @@ export function startTurn(state) {
   state.resume = null;
   const monster = state.monster ? moveMonster(state) : null;
   const player = current(state);
+  clearDepartedSpiritFx(state);
   tickResearch(state, player);
   tickSecurities(state, player);
   tickSpawnRespawns(state);
@@ -1200,8 +1245,7 @@ function cleanseIfPark(state, player, tileIndex) {
   if (!tile?.large || !prop || (prop.building !== "temple" && prop.building !== "park") || prop.owner !== player.id || prop.mortgaged) return;
   if (BAD_SPIRITS.includes(player.spirit)) {
     const spec = SPIRITS[player.spirit];
-    player.spirit = null;
-    player.spiritLeft = 0;
+    releaseSpirit(state, player);
     const line = `土地庙驱散了${player.name}身上的${spec?.name || "恶神"}。`;
     pushLog(state, line);
     state.toast = line;
@@ -1218,10 +1262,8 @@ function applyStepEffects(state, player, pos, dir, path, events, landed) {
     pushLog(state, `${player.name} 经过起点，领取薪水 ${SALARY.toLocaleString("zh-CN")} 元并存入银行，点券 +5。`);
   }
   if (landed) {
-    const spirit = (state.boardSpirits || []).find((s) => s.tile === pos);
+    const spirit = tryAttachBoardSpirit(state, player, pos);
     if (spirit) {
-      dismissBoardSpirit(state, spirit);
-      possess(state, player, spirit.id);
       const spec = SPIRITS[spirit.id];
       events.push({ at: path.length - 1, text: spec.name, kind: spec.good ? "good" : "bad" });
     }
@@ -1431,15 +1473,23 @@ export function rollAndMove(state, forced, dicePick) {
   return move;
 }
 
-function rollShop(state) {
-  const ids = PUBLIC_CARD_IDS.filter((id) => id !== "moto" && id !== "car");
-  const bag = [...ids];
-  const out = [
-    { id: "moto", sold: false },
-    { id: "car", sold: false },
-  ];
-  while (out.length < 6 && bag.length) {
-    out.push({ id: bag.splice(randInt(state, bag.length), 1)[0], sold: false });
+export function rollShop(state) {
+  const bag = Object.keys(CARDS).filter((id) => shopWeightOf(id) > 0);
+  const count = Math.min(bag.length, 6 + randInt(state, 3));
+  const out = [];
+  while (out.length < count && bag.length) {
+    const total = bag.reduce((sum, id) => sum + shopWeightOf(id), 0);
+    let roll = rand(state) * total;
+    let chosen = bag[bag.length - 1];
+    for (const id of bag) {
+      roll -= shopWeightOf(id);
+      if (roll <= 0) {
+        chosen = id;
+        break;
+      }
+    }
+    out.push({ id: chosen, sold: false, rarity: cardRarity(chosen) });
+    bag.splice(bag.indexOf(chosen), 1);
   }
   return out;
 }
@@ -2146,6 +2196,9 @@ function validateTarget(state, cardId, target, player) {
   }
   if (cardId === "monster") {
     if (state.monster) return "城里已经有一只怪兽了";
+    if (target == null) return "";
+    if (typeof target !== "number" || target < 0 || target >= BOARD_LEN) return "要选一个格子";
+    if (!tilesWithinSteps(player.pos, 8).includes(target)) return "只能把怪兽放到身边 8 步以内";
     return "";
   }
   if (cardId === "moto" || cardId === "car" || cardId === "stay" || cardId === "doll" || cardId === "summon") return "";
@@ -2256,13 +2309,13 @@ export function useCard(state, uid, target) {
     const now = state.players[target].dir === 1 ? "顺时针" : "逆时针";
     extra = `${state.players[target].name}改为${now}行走。`;
   } else if (cardId === "monster") {
-    state.monster = { pos: player.pos, dir: player.dir || 1, left: 4, ownerId: player.id };
-    extra = "怪兽将在之后的回合里沿街拆房子。";
+    const start = typeof target === "number" ? target : player.pos;
+    state.monster = { pos: start, dir: player.dir || 1, left: 4, ownerId: player.id };
+    extra = `怪兽出现在${tileLabel(TILES[start])}，之后会沿街拆房子。`;
   } else if (cardId === "banish") {
     const other = state.players[target];
     const spec = SPIRITS[other.spirit];
-    other.spirit = null;
-    other.spiritLeft = 0;
+    releaseSpirit(state, other);
     state.spiritFx = { playerId: other.id, id: "banish", good: true, banish: true, at: state.log.length };
     state.voiceCue = { playerId: player.id, kind: "banish" };
     extra = `${spec?.name || "恶神"}离开了${other.name}。`;
@@ -2322,6 +2375,8 @@ export function useCard(state, uid, target) {
     other.from = other.pos;
     other.pos = tile;
     extra = `${other.name} 被传送到${tileLabel(TILES[tile])}。`;
+    const landedSpirit = tryAttachBoardSpirit(state, other, tile);
+    if (landedSpirit) extra += `正好停在${SPIRITS[landedSpirit.id].name}身边，被附身了。`;
   } else if (cardId === "nuke") {
     const radius = tilesWithinSteps(target, 2);
     const hitLots = new Set();
@@ -2810,6 +2865,22 @@ export function listTargets(state, cardId) {
     for (let i = 0; i < BOARD_LEN; i++) out.push({ value: i, label: tileLabel(TILES[i]) });
     return out;
   }
+  if (cardId === "monster") {
+    if (state.monster) return [];
+    return tilesWithinSteps(player.pos, 8).map((i) => ({ value: i, label: tileLabel(TILES[i]) }));
+  }
+  if (cardId === "doll") {
+    const path = [];
+    let pos = player.pos;
+    let from = player.from;
+    for (let i = 0; i < 10; i++) {
+      const next = defaultNext(pos, from, player.dir || 1);
+      from = pos;
+      pos = next;
+      path.push({ value: pos, label: tileLabel(TILES[pos]) });
+    }
+    return path;
+  }
   if (cardId === "worker") {
     const out = [];
     for (let i = 0; i < BOARD_LEN; i++) {
@@ -2854,6 +2925,36 @@ export function listTargets(state, cardId) {
       });
     }
     return out;
+  }
+  return [];
+}
+
+/** Tiles the 3D drag-to-place UI should highlight for a card. */
+export function boardPlaceTiles(state, cardId) {
+  const player = current(state);
+  if (!player) return [];
+  if (cardId === "missile") {
+    return livingPlayers(state).filter((p) => p.id !== player.id).map((p) => p.pos);
+  }
+  if (cardId === "teleport") {
+    const out = [];
+    for (let i = 0; i < BOARD_LEN; i++) out.push(i);
+    return out;
+  }
+  if (cardId === "doll" || cardId === "monster" || cardId === "nuke") {
+    return listTargets(state, cardId).map((t) => t.value);
+  }
+  const spec = CARDS[cardId];
+  if (!spec) return [];
+  if (spec.target === "tile" || spec.target === "lot" || spec.target === "building" || spec.target === "ownlot") {
+    const ids = listTargets(state, cardId).map((t) => t.value);
+    const extra = [];
+    for (const id of ids) {
+      extra.push(id);
+      const pair = TILES[id]?.lotPair;
+      if (pair) extra.push(...pair);
+    }
+    return [...new Set(extra)];
   }
   return [];
 }

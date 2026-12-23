@@ -10,8 +10,10 @@ import {
   LOTTERY_COST,
   MAGIC_SPELLS,
   NEWS,
+  RARITY_LABEL,
   STOCKS,
   TILES,
+  cardRarity,
   isLotAnchor,
   SPIRITS,
   VEHICLES,
@@ -42,6 +44,7 @@ import {
   current,
   lotProp,
   shopCost,
+  spiritHudState,
   liquidationOptions,
   setProgress,
   totalAssets,
@@ -250,9 +253,9 @@ export function render(state, session = {}) {
     .map((p) => {
       const assets = totalAssets(state, p);
       const face = faceSrc(p);
-      const spec = p.spirit ? SPIRITS[p.spirit] : null;
+      const hud = spiritHudState(p);
       return `<button type="button" class="pchip${p.id === state.current && !state.over ? " now" : ""}${p.bankrupt ? " out" : ""}" data-player="${p.id}">
-        <span class="chip-main">${face ? `<img class="chip-face" src="${esc(face)}" alt="">` : p.emoji}<b>${esc(p.name)}</b>${spec ? `<span class="chip-spirit" data-spirit-player="${p.id}" role="button" tabindex="0" aria-label="${esc(spec.name)}"><img src="${spiritArtUrl(p.spirit)}" alt="${esc(spec.name)}"></span>` : ""}</span>
+        <span class="chip-main">${face ? `<img class="chip-face" src="${esc(face)}" alt="">` : p.emoji}<b>${esc(p.name)}</b>${hud.id ? `<span class="chip-spirit" data-spirit-player="${p.id}" role="button" tabindex="0" aria-label="${esc(hud.name)}"><img src="${spiritArtUrl(hud.id)}" alt="${esc(hud.name)}"></span>` : ""}</span>
         <em>${p.bankrupt ? "破产" : `¥${formatCompact(p.cash)} · 存${formatCompact(p.deposit)}`}</em>
       </button>`;
     })
@@ -301,11 +304,25 @@ export function render(state, session = {}) {
   }
   if (portraitLv) portraitLv.textContent = String(Math.max(1, state.day));
   const spiritBadge = $("portrait-spirit");
+  const myHud = spiritHudState(me);
   if (spiritBadge) {
-    const spec = me.spirit ? SPIRITS[me.spirit] : null;
-    spiritBadge.hidden = !spec;
-    spiritBadge.innerHTML = spec ? `<img src="${spiritArtUrl(me.spirit)}" alt="${esc(spec.name)}"><b>${me.spiritLeft}</b>` : "";
+    spiritBadge.hidden = !myHud.id;
+    spiritBadge.innerHTML = myHud.id ? `<img src="${spiritArtUrl(myHud.id)}" alt="${esc(myHud.name)}"><b>${myHud.left}</b>` : "";
+    spiritBadge.onclick = myHud.id
+      ? (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        showSpiritPop(state, me.id);
+      }
+      : null;
   }
+  const pop = $("spirit-pop");
+  if (pop && !pop.hidden) {
+    const pid = Number(pop.dataset.playerId);
+    const who = Number.isInteger(pid) ? state.players[pid] : me;
+    if (!spiritHudState(who).id) hideSpiritPop();
+  }
+  if (!myHud.id) hideSpiritBanner();
   const fan = $("hand-fan");
   if (fan) fan.hidden = true;
   const pick = $("dice-pick");
@@ -890,7 +907,9 @@ function shopHTML(state, player) {
     .map((item) => {
       const spec = CARDS[item.id];
       const cost = shopCost(player, spec);
-      return `<button type="button" class="shop-card" data-act="buy" data-card="${item.id}"${item.sold || player.points < cost ? " disabled" : ""}>
+      const rarity = item.rarity || cardRarity(item.id);
+      return `<button type="button" class="shop-card rarity-${esc(rarity)}" data-act="buy" data-card="${item.id}"${item.sold || player.points < cost ? " disabled" : ""}>
+        <span class="rarity-pill ${esc(rarity)}">${esc(RARITY_LABEL[rarity] || "普通")}</span>
         <img src="${cardArtUrl(item.id)}" alt="">
         <b>${esc(spec.name)}</b>
         <small>${cost} 点券${item.sold ? " · 售出" : ""}</small>
@@ -906,7 +925,7 @@ function shopHTML(state, player) {
     .join("");
   return sheet(
     "道具店",
-    `<p>你有 <b>${player.points}</b> 点券，手牌 ${player.cards.length}/8。</p>
+    `<p>你有 <b>${player.points}</b> 点券，手牌 ${player.cards.length}/8。货架每次随机上新，普通卡更常见。</p>
      <div class="shop-grid">${goods}</div>
      ${hand ? `<h3 style="margin-top:12px">卖回手牌</h3>${hand}` : ""}`,
     `<button type="button" class="btn primary" data-act="done">离开</button>`,
@@ -1068,7 +1087,7 @@ export function rulesHTML() {
     <p>小地可以盖到聚宝阁。大地可升到 5 级，买下后可选商业中心、研究所、石油公司、大饭店、土地庙或证券中心。同一条街上相邻小地会连锁加租，整街买齐后过路费翻倍。每周物价指数上涨，过路费和地价一起提高。</p>
     <p>现金和银行存款分开。路过或停在银行可以存取。付账先用现金，不够再自动取存款。</p>
     <p>道具店可以买机车卡和汽车卡。打出卡片才会召唤载具。只有正好停在神明格子上才会附身，路过不会收走。踩中大牢或医馆要休息。</p>
-    <p>路障、地雷、炸弹只能放在自己身边 5 步以内。购地卡、拆屋卡和放置卡都直接点棋盘上的高亮格子。</p>
+    <p>路障、地雷、炸弹只能放在自己身边 5 步以内。放置类卡片可以在棋盘上拖动 3D 预览，再点「确认布置」。路过神明不会附身，只有正好踩中才会附身。</p>
     <p>银行可存取。存款每天计息，但有上限。点券在道具店买卡，也能把卡卖回一半点券。</p>
     <p>付不起钱时可以卖楼、抵押、抛股票。抵押期间不收租，赎回要多付两成。仍然不够就破产，地产收回。</p>
     <p>选了天数就在那天结束时比总资产（现金、存款、地产、股票）。选无限则玩到只剩一人。</p>
@@ -1105,12 +1124,50 @@ export function showBubble(text) {
   }, 2600);
 }
 
+let spiritBannerTimer = 0;
+export function hideSpiritBanner() {
+  const el = $("spirit-banner");
+  if (el) {
+    el.hidden = true;
+    el.innerHTML = "";
+  }
+  clearTimeout(spiritBannerTimer);
+  spiritBannerTimer = 0;
+}
+
 export function showSpiritBanner(text, desc) {
   const el = $("spirit-banner");
   if (!el) return;
-  el.hidden = !text;
-  el.innerHTML = text ? `<b>${esc(text)}</b>${desc ? `<small>${esc(desc)}</small>` : ""}` : "";
-  if (text) setTimeout(() => { el.hidden = true; }, 2800);
+  if (!text) {
+    hideSpiritBanner();
+    return;
+  }
+  el.hidden = false;
+  el.innerHTML = `<b>${esc(text)}</b>${desc ? `<small>${esc(desc)}</small>` : ""}`;
+  clearTimeout(spiritBannerTimer);
+  spiritBannerTimer = setTimeout(() => {
+    hideSpiritBanner();
+  }, 2400);
+}
+
+export function showPlaceBar(text) {
+  const el = $("place-bar");
+  const label = $("place-bar-text");
+  if (label) label.textContent = text || "拖动棋盘上的道具，放到高亮格子";
+  if (el) el.hidden = false;
+  hidePickBanner();
+}
+
+export function hidePlaceBar() {
+  const el = $("place-bar");
+  if (el) el.hidden = true;
+}
+
+export function bindPlaceBar(onConfirm, onCancel) {
+  const ok = $("place-confirm");
+  const cancel = $("place-cancel");
+  if (ok) ok.onclick = onConfirm;
+  if (cancel) cancel.onclick = onCancel;
 }
 
 export function showPickBanner(text) {
@@ -1145,6 +1202,8 @@ export function showSpiritPop(state, playerId) {
     return;
   }
   el.hidden = false;
+  el.dataset.spiritId = player.spirit;
+  el.dataset.playerId = String(player.id);
   el.innerHTML = `<img class="spirit-pop-art" src="${spiritArtUrl(player.spirit)}" alt="">
     <h3>${esc(spec.name)} <span class="tag ${spec.good ? "good" : "bad"}">${spec.good ? "吉神" : "恶神"}</span></h3>
     <p>${esc(spec.desc || "")}</p>
