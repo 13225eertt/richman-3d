@@ -18,6 +18,7 @@ import {
   clearDepartedSpiritFx,
   createGame,
   current,
+  emitSpeech,
   endTurn,
   listTargets,
   manageAsset,
@@ -32,7 +33,7 @@ import {
 } from "./engine.js";
 import { createCityScene } from "./scene3d.js";
 import { wait } from "./util.js";
-import { AI_CARD_LINGER_MS, TOAST_MS, aiEventPauseMs } from "./timing.js";
+import { AI_CARD_LINGER_MS, SPEECH_COOLDOWN_MS, TOAST_MS, aiEventPauseMs } from "./timing.js";
 import * as ui from "./ui.js";
 
 const SAVE_KEY = "dushi-dafuweng-v1";
@@ -239,10 +240,12 @@ function sfxForPending(state) {
   if (!p || key === lastSfxKey) return;
   lastSfxKey = key;
   if (p.type === "buy" || p.type === "upgrade") audio.play(p.type === "buy" ? "buy" : "build");
-  else if (p.type === "toll" || p.type === "tax") audio.play("toll");
+  else if (p.type === "toll") audio.play("rent");
+  else if (p.type === "tax") audio.play("fine");
   else if (p.type === "bank" || p.type === "stock") audio.play("bank");
   else if (p.type === "lottery" || p.type === "lotteryResult") audio.play("lottery");
   else if (p.type === "fate" || p.type === "news") audio.play("news");
+  else if (p.whereKey === "jail" || p.type === "detain" && /牢|监狱/.test(p.where || p.title || "")) audio.play("clang");
   else if (p.type === "detain" || p.whereKey === "hospital" || p.whereKey === "jail") audio.play("siren");
   else if (p.type === "info" && /医院|监狱/.test(p.title || "")) audio.play("siren");
   else if (p.type === "info" && p.tone === "bad" && /破产/.test(p.title || "")) audio.play("bankrupt");
@@ -273,8 +276,11 @@ function loadGame() {
       if (!p.dicePick) p.dicePick = 1;
       if (!("spirit" in p)) p.spirit = null;
       if (!p.spiritLeft) p.spiritLeft = 0;
+      if (p.turtleTurns == null) p.turtleTurns = p.turtle || 0;
+      if (p.turtle == null) p.turtle = p.turtleTurns || 0;
     }
     if (!Array.isArray(data.boardSpirits)) data.boardSpirits = [];
+    if (!data.lottery) data.lottery = { pool: 10000, sold: {}, nextDrawDay: 30, lastDraw: null };
     if (!Array.isArray(data.spawnQueue)) data.spawnQueue = [];
     if (data.needLanding && !data.pending && !data.over) settleLanding(data);
     return data;
@@ -359,9 +365,32 @@ let lastCutinAt = 0;
 let lastBombAt = 0;
 let lastCardAt = 0;
 let lastSpiritFxAt = 0;
+let lastSpeechSeq = 0;
+let speechBusyUntil = 0;
+const speechCoolUntil = new Map();
+function playCharacterSpeech() {
+  if (!state) return;
+  const list = state.speeches || (state.speech ? [state.speech] : []);
+  const fresh = list.filter((ev) => ev && ev.seq > lastSpeechSeq);
+  if (!fresh.length) return;
+  lastSpeechSeq = Math.max(lastSpeechSeq, ...fresh.map((ev) => ev.seq));
+  const now = Date.now();
+  const ev = [...fresh].reverse().find((item) => (speechCoolUntil.get(item.playerId) || 0) <= now) || fresh[fresh.length - 1];
+  if (!ev) return;
+  if (now < speechBusyUntil && (speechCoolUntil.get(ev.playerId) || 0) > now) return;
+  const who = state.players[ev.playerId];
+  const screen = ensureScene().actorScreen?.(ev.playerId);
+  ui.showBubble(ev.text, { name: who?.name, playerId: ev.playerId, x: screen?.x, y: screen?.y });
+  audio.play("pop");
+  if (who) speak(who, ev.kind, { line: ev.text, bubble: false });
+  ensureScene().showEmote?.(ev.playerId, ev.text);
+  speechCoolUntil.set(ev.playerId, now + SPEECH_COOLDOWN_MS);
+  speechBusyUntil = now + SPEECH_COOLDOWN_MS;
+}
 function playCues() {
   if (!state) return;
   clearDepartedSpiritFx(state);
+  playCharacterSpeech();
   const cue = state.voiceCue;
   const spirit = state.spiritFx;
   const cut = state.cutin;
@@ -396,8 +425,6 @@ function playCues() {
     const text = cut.text || (cut.kind === "jail" ? "铁栏落下，先在牢里歇着。" : cut.kind === "hotel" ? "对手的饭店留你休息。" : "药香升起，先去医馆歇一歇。");
     ui.showCutin(cut.kind, title, text);
     audio.play(cut.kind === "jail" ? "gong" : "bell");
-    const who = state.players[cut.playerId];
-    if (who) speak(who, cut.kind === "jail" ? "jail" : "hospital");
   }
   if (state.bombFx?.at && state.bombFx.at !== lastBombAt) {
     lastBombAt = state.bombFx.at;
@@ -409,6 +436,7 @@ function playCues() {
     const spec = CARDS[state.cardFx.id];
     ui.showCutin("card", spec?.name || "道具卡", "镜头对准目标，看招！", cardArtUrl(state.cardFx.id));
     ensureScene().playCardFx?.(state.cardFx);
+    audio.play("whoosh");
     audio.play("card");
   }
   if (cue?.kind === "payRent") ensureScene().reactRent?.(cue.playerId, false);
@@ -416,13 +444,7 @@ function playCues() {
   if (up) {
     audio.play("upgrade");
     ensureScene().playUpgradeFx?.(up);
-    const who = state.players[state.current];
-    if (who) speak(who, "upgrade", { level: up.level, large: TILES[up.tile]?.large });
     ui.toast(`Lv.${up.level} 升级成功! ${up.name || ""}`);
-  }
-  if (cue && !cut && !up && !spirit?.line) {
-    const who = state.players[cue.playerId];
-    if (who) speak(who, cue.kind, cue);
   }
   state.voiceCue = null;
 }
@@ -668,6 +690,9 @@ function bootSolo(next) {
   lastCardAt = 0;
   lastCueKey = "";
   lastSpiritFxAt = 0;
+  lastSpeechSeq = 0;
+  speechBusyUntil = 0;
+  speechCoolUntil.clear();
   ui.hideCutin();
   window.__DFW = {
     get state() { return state; },
@@ -691,6 +716,28 @@ function bootSolo(next) {
       state.pending = { type: "shop" };
       paint();
     },
+    debugSpeak(kind = "buyBuild") {
+      if (!state) return null;
+      ui.hideCutin();
+      state.pending = null;
+      const player = state.players[state.current];
+      const ev = emitSpeech(state, player, kind);
+      paint();
+      scene?.sync(state);
+      scene?.recenter?.(player.pos);
+      return ev;
+    },
+    debugShowTurtle() {
+      if (!state) return;
+      ui.hideCutin();
+      state.pending = null;
+      const player = state.players[state.current];
+      player.turtleTurns = 3;
+      player.turtle = 3;
+      paint();
+      scene?.sync(state);
+      scene?.recenter?.(player.pos);
+    },
     debugBeginPlace(cardId = "block") {
       if (!state) return null;
       ui.hideCutin();
@@ -713,12 +760,8 @@ function bootSolo(next) {
       if (!state) return;
       ui.hideCutin();
       state.beganTurn = true;
-      state.pending = {
-        type: "lottery",
-        plays: 0,
-        cost: 500,
-        tickets: [1208, 3341, 4580, 5622, 6719, 7834].map((serial) => ({ serial, sold: false })),
-      };
+      state.lottery = state.lottery || { pool: 10000, sold: { 3: 1 }, nextDrawDay: 30, lastDraw: null };
+      state.pending = { type: "lottery", playerId: state.current };
       paint();
     },
     debugOpenMinigame(game = "coins") {
@@ -1138,7 +1181,7 @@ async function useFromHand(uid) {
   }
   const res = useCard(state, uid, target);
   if (res.ok) {
-    const sfx = { remote: "remote", block: "block", mine: "boom", bomb: "boom", monster: "monster", free: "shield", reverse: "reverse", banish: "banish", moto: "summon", car: "summon", turtle: "turtle", audit: "audit", equal: "equal", wreck: "wreck", buy: "deed" }[card.id] || "card";
+    const sfx = { remote: "remote", block: "block", mine: "boom", bomb: "boom", monster: "monster", free: "shield", reverse: "reverse", banish: "banish", moto: "summon", car: "summon", turtle: "turtle", audit: "audit", equal: "equal", wreck: "wreck", buy: "deed", missile: "boom", nuke: "boom", teleport: "teleport" }[card.id] || "whoosh";
     audio.play(sfx);
   }
   ui.toast(res.reason || (res.ok ? "已使用" : "用不了"));
@@ -1156,8 +1199,8 @@ function finishPlaceMode() {
 
 function engineTargetFromTile(cardId, tile) {
   if (tile == null) return null;
-  if (cardId === "missile") {
-    const victim = state.players.find((p) => !p.bankrupt && p.pos === tile && p.id !== current(state).id);
+  if (["missile", "audit", "repay", "sleep", "turtle", "reverse", "sleepwalk"].includes(cardId)) {
+    const victim = state.players.find((p) => !p.bankrupt && p.pos === tile && (cardId === "turtle" || cardId === "reverse" || cardId === "sleep" || p.id !== current(state).id));
     return victim ? victim.id : null;
   }
   if (cardId === "buy" || cardId === "wreck" || cardId === "worker") return lotIndexOf(tile);

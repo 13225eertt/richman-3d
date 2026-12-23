@@ -135,6 +135,8 @@ assert(lotProp(buyB, LARGE_LOT_PAIRS[0][0]).owner === 0 && lotProp(buyB, LARGE_L
 const owned = make(5);
 owned.beganTurn = true;
 owned.props[LARGE_LOT_PAIRS[1][0]] = { owner: 0, level: 1, mortgaged: false, loan: 0, building: "lab", researchLeft: 6 };
+owned.players[0].pos = LARGE_LOT_PAIRS[1][0];
+owned.players[0].from = LARGE_LOT_PAIRS[1][0] - 1;
 owned.players[0].cards = [{ uid: "w", id: "worker" }];
 const workerTargets = listTargets(owned, "worker").map((t) => t.value);
 assert(workerTargets.includes(LARGE_LOT_PAIRS[1][0]), "机器工人应能选大地锚点");

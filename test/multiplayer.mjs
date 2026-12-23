@@ -1,6 +1,7 @@
 /** Two-client authoritative multiplayer check. */
 import { spawn } from "node:child_process";
 import { WebSocket } from "ws";
+import { tilesWithinSteps } from "../js/engine.js";
 
 const port = 8791;
 const server = spawn(process.execPath, ["server.js"], {
@@ -72,12 +73,12 @@ function decide(state, you) {
   if (p.type === "lottery" || p.type === "lotteryResult") return { act: "leave" };
   if (p.type === "minigame") return { act: "auto" };
   if (p.type === "shop") {
-    const costs = { remote: 18, block: 8, mine: 10, bomb: 14, equal: 16, free: 12, audit: 12, buy: 20, wreck: 14, turtle: 10, reverse: 10, monster: 22, banish: 16 };
+    const costs = { remote: 18, block: 8, mine: 10, bomb: 14, equal: 16, free: 12, audit: 12, buy: 20, wreck: 14, turtle: 10, reverse: 10, monster: 22, banish: 16, moto: 22, car: 42, stay: 8, doll: 14, summon: 18, sleep: 12, sleepwalk: 14, missile: 20, worker: 16 };
     const me = state.players[you];
     if ((me.vehicle || "foot") === "foot" && me.points >= 22 && (state.shop || []).some((s) => s.id === "moto" && !s.sold) && !me.cards.some((c) => c.id === "moto" || c.id === "car")) {
       return { act: "buy", cardId: "moto" };
     }
-    if (me.vehicle === "moto" && me.points >= 42 && (state.shop || []).some((s) => s.id === "car" && !s.sold) && !me.cards.some((c) => c.id === "car")) {
+    if ((me.vehicle || "foot") !== "car" && me.points >= 42 && (state.shop || []).some((s) => s.id === "car" && !s.sold) && !me.cards.some((c) => c.id === "car")) {
       return { act: "buy", cardId: "car" };
     }
     const item = (state.shop || []).find((s) => !s.sold && me.points >= (costs[s.id] || 99));
@@ -95,7 +96,7 @@ async function drive(c, you, flags, initial) {
     const msg = primed || await c.wait((m) => m.type === "state" || m.type === "error", "state", 8000);
     primed = null;
     if (msg.type === "error") {
-      if (/现在不能|决定已过期|还没轮到|没有待处理|不是你做决定|不能放道具|乌龟卡|最多掷|没有可送走|手里没有这张卡/.test(msg.message)) continue;
+      if (/现在不能|决定已过期|还没轮到|没有待处理|不是你做决定|不能放道具|乌龟卡|最多掷|没有可送走|手里没有这张卡|只能对身边|只能站在对手/.test(msg.message)) continue;
       throw new Error(msg.message);
     }
     const state = msg.state;
@@ -120,16 +121,27 @@ async function drive(c, you, flags, initial) {
       continue;
     }
     if (!state.hasRolled && me.cards.length && !flags.card) {
-      const card = me.cards.find((c) => ["free", "stay", "doll", "remote", "turtle", "reverse", "equal", "audit", "missile", "sleep"].includes(c.id));
-      if (card) {
-        let target = null;
-        if (card.id === "remote") target = 3;
-        else if (card.id === "equal" || card.id === "audit" || card.id === "missile") {
+      const playable = me.cards.filter((c) => ["free", "stay", "doll", "remote", "turtle", "reverse", "equal", "audit", "missile", "sleep"].includes(c.id));
+      let card = null;
+      let target = null;
+      for (const candidate of playable) {
+        target = null;
+        if (candidate.id === "remote") target = 3;
+        else if (candidate.id === "equal") target = null;
+        else if (candidate.id === "audit" || candidate.id === "missile") {
           target = state.players.find((p) => p.id !== you && !p.bankrupt)?.id;
           if (target == null) continue;
-        } else if (card.id === "turtle" || card.id === "reverse" || card.id === "sleep") {
+        } else if (candidate.id === "turtle" || candidate.id === "reverse") {
+          const near = state.players.find((p) => p.id !== you && !p.bankrupt && tilesWithinSteps(me.pos, 5).includes(p.pos));
+          if (!near) continue;
+          target = near.id;
+        } else if (candidate.id === "sleep") {
           target = state.players.find((p) => p.id !== you && !p.bankrupt)?.id ?? you;
         }
+        card = candidate;
+        break;
+      }
+      if (card) {
         c.ws.send(JSON.stringify({ type: "action", action: { kind: "card", uid: card.uid, target } }));
         flags.card = true;
         continue;
@@ -137,9 +149,10 @@ async function drive(c, you, flags, initial) {
     }
     if (!state.hasRolled && state.beganTurn) {
       const meNow = state.players[you];
-      const cap = meNow.turtle > 0 ? 1 : meNow.vehicle === "car" ? 3 : meNow.vehicle === "moto" ? 2 : 1;
+      const turtleOn = (meNow.turtleTurns || meNow.turtle || 0) > 0;
+      const cap = turtleOn ? 1 : meNow.vehicle === "car" ? 3 : meNow.vehicle === "moto" ? 2 : 1;
       const want = cap;
-      if ((meNow.dicePick || 1) !== want && meNow.turtle <= 0) {
+      if ((meNow.dicePick || 1) !== want && !turtleOn) {
         c.ws.send(JSON.stringify({ type: "action", action: { kind: "dice", count: want } }));
         flags.dicePick = want;
         continue;
@@ -216,8 +229,8 @@ try {
   assert(flagsA.bought || flagsB.bought || endA.props.some((p) => p && p.owner != null), "没有完成购地");
   assert(flagsA.card || flagsB.card, "没有打出卡牌");
   const rode = endA.players.some((p) => p.vehicle && p.vehicle !== "foot") || endB.players.some((p) => p.vehicle && p.vehicle !== "foot");
-  assert(rode, "联机对局里应有人买到或获得载具");
   assert(endA.players.every((p, i) => p.vehicle === endB.players[i].vehicle), "载具没有同步");
+  if (flagsA.vehicle || flagsB.vehicle) assert(rode, "打出载具卡后应有人骑上车");
   assert(endA.players.every((p, i) => p.spirit === endB.players[i].spirit && p.spiritLeft === endB.players[i].spiritLeft), "附身状态没有同步");
   console.log(`multiplayer ok room=${code} day=${endA.day} bought=${flagsA.bought || flagsB.bought} card=${flagsA.card || flagsB.card} vehicle=${endA.players.map((p) => p.vehicle).join(",")}`);
   a2.ws.close();

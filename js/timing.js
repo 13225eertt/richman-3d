@@ -4,7 +4,8 @@ export const TOAST_MS = 4200;
 export const CUTIN_MS = 5200;
 export const EVENT_LINGER_MS = 5200;
 export const SPIRIT_BANNER_MS = 3800;
-export const SPEECH_BUBBLE_MS = 4000;
+export const SPEECH_BUBBLE_MS = 3300;
+export const SPEECH_COOLDOWN_MS = 900;
 export const AI_CARD_LINGER_MS = 4200;
 
 const READABLE_EVENTS = new Set(["fate", "news", "info", "magic", "toll", "tax", "detain"]);

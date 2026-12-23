@@ -517,7 +517,7 @@ function setActorVehicle(actor, vehicle) {
   if (actor.userData.moto) actor.userData.moto.visible = kind === "moto";
   if (actor.userData.car) actor.userData.car.visible = kind === "car";
   const body = actor.userData.body;
-  if (!body) return;
+  if (!body || !actor.userData.legL || !actor.userData.legR || !actor.userData.armL || !actor.userData.armR) return;
   if (kind === "moto") {
     body.position.set(0, 0.42, -0.04);
     body.scale.setScalar(0.92);
@@ -543,7 +543,8 @@ function setActorVehicle(actor, vehicle) {
 }
 
 function poseWalk(actor, t, moving) {
-  if (actor.userData.standee) return;
+  if (actor.userData.standee || actor.userData.turtlePawn) return;
+  if (!actor.userData.legL || !actor.userData.legR || !actor.userData.armL || !actor.userData.armR) return;
   const kind = actor.userData.vehicle;
   if (kind === "moto" || kind === "car") {
     const ride = kind === "moto" ? actor.userData.moto : actor.userData.car;
@@ -1314,7 +1315,8 @@ export function createCityScene(canvas, hooks = {}) {
       g.userData.fast = job.fastRun;
       poseWalk(g, now / 1000, true);
       if (g.userData.body) {
-        const squash = job.vehicle === "foot" ? 1 + Math.sin(u * Math.PI) * 0.08 : 1;
+        const land = u > 0.86 ? 0.86 : 1;
+        const squash = job.vehicle === "foot" ? (u < 0.18 ? 0.88 : 1 + Math.sin(u * Math.PI) * 0.12) * land : 1;
         g.userData.body.scale.set(1 / squash, squash, 1 / squash);
         g.userData.body.rotation.z = job.vehicle === "foot" ? 0 : Math.sin(u * Math.PI * 2) * 0.06;
       }
@@ -1695,16 +1697,19 @@ export function createCityScene(canvas, hooks = {}) {
 
   function placeToken(player, index, hop) {
     const sprite = player.sprite || "";
-    const key = `c:${player.look}:${sprite.length}:${sprite.slice(-18)}:${LOOK_ART[player.look] || ""}`;
+    const turtleOn = Math.max(0, player.turtleTurns || player.turtle || 0) > 0;
+    const key = `c:${player.look}:${sprite.length}:${sprite.slice(-18)}:${LOOK_ART[player.look] || ""}:t${turtleOn ? 1 : 0}`;
     let g = tokenMap.get(player.id);
     if (!g || g.userData.key !== key) {
       if (g) actors.remove(g);
-      g = makeStandee(player);
+      g = turtleOn ? makeCartoonTurtle() : makeStandee(player);
+      if (turtleOn) g.scale.setScalar(1.55);
       g.userData.key = key;
+      g.userData.turtlePawn = turtleOn;
       tokenMap.set(player.id, g);
       actors.add(g);
     }
-    setActorVehicle(g, player.vehicle);
+    setActorVehicle(g, turtleOn ? "foot" : player.vehicle);
     if (g.userData.summonPop) {
       g.userData.summonPop = false;
       burst(index, 0xffd76a);
@@ -1801,21 +1806,27 @@ export function createCityScene(canvas, hooks = {}) {
 
   function burst(index, color) {
     const p = worldOf(index);
-    for (let i = 0; i < 6; i++) {
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(0.28, 0.035, 8, 24),
+      new THREE.MeshBasicMaterial({ color: color || 0xffe7a0, transparent: true, opacity: 0.7, depthWrite: false }),
+    );
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(p.x, 0.62, p.z);
+    fx.add(ring);
+    bursts.push({ m: ring, vx: 0, vy: 0.02, vz: 0, life: 1, ring: true });
+    for (let i = 0; i < 10; i++) {
       const spark = new THREE.Mesh(
         geo.sphere,
-        new THREE.MeshBasicMaterial({ color: 0xffe7a0, transparent: true, opacity: 0.38, depthWrite: false }),
+        new THREE.MeshBasicMaterial({ color: color || 0xffe7a0, transparent: true, opacity: 0.55, depthWrite: false }),
       );
-      spark.scale.setScalar(0.035);
+      spark.scale.setScalar(0.04);
       spark.position.set(p.x, 0.55, p.z);
-      const m = spark;
-      void color;
-      fx.add(m);
+      fx.add(spark);
       bursts.push({
-        m,
-        vx: (Math.random() - 0.5) * 0.12,
-        vy: 0.08 + Math.random() * 0.1,
-        vz: (Math.random() - 0.5) * 0.12,
+        m: spark,
+        vx: (Math.random() - 0.5) * 0.16,
+        vy: 0.1 + Math.random() * 0.12,
+        vz: (Math.random() - 0.5) * 0.16,
         life: 1,
       });
     }
@@ -2286,6 +2297,13 @@ export function createCityScene(canvas, hooks = {}) {
       if (!actor.userData.moving) {
         const riding = actor.userData.vehicle === "moto" || actor.userData.vehicle === "car";
         actor.position.y = standY(riding ? 0 : Math.max(0, Math.sin(t * 2.2 + actor.position.x) * 0.035));
+        if (actor.userData.turtlePawn) {
+          actor.position.y = standY(Math.abs(Math.sin(t * 3.4)) * 0.05);
+          actor.rotation.z = Math.sin(t * 6.2) * 0.06;
+          actor.children.forEach((part, i) => {
+            if (i >= 5 && i <= 8 && part.rotation) part.rotation.x = Math.sin(t * 8 + i) * 0.35;
+          });
+        }
         if (actor.userData.reactUntil && performance.now() < actor.userData.reactUntil) {
           const happy = actor.userData.reactHappy;
           actor.position.y = standY((happy ? 0.22 : 0) + Math.sin(t * 2.2 + actor.position.x) * 0.035);
@@ -2394,6 +2412,7 @@ export function createCityScene(canvas, hooks = {}) {
     });
     for (let i = bursts.length - 1; i >= 0; i--) {
       const b = bursts[i];
+      if (b.ring) b.m.scale.setScalar(1 + (1 - b.life) * 2.4);
       b.life -= b.fx ? 0.018 : 0.03;
       if (b.fx) {
         if (b.m.userData.spin) b.m.userData.spin.rotation.y += 0.14;
@@ -2452,6 +2471,11 @@ export function createCityScene(canvas, hooks = {}) {
         vehicle: g.userData.vehicle || "foot",
         moving: !!g.userData.moving,
       };
+    },
+    actorScreen(playerId) {
+      const g = tokenMap.get(playerId);
+      if (!g) return null;
+      return projectWorld(g.position.x, g.position.y + 2.35, g.position.z);
     },
     burst,
     setPick,
@@ -2545,23 +2569,28 @@ export function createCityScene(canvas, hooks = {}) {
       const actor = tokenMap.get(playerId);
       if (!actor || !text) return;
       if (actor.userData.emote) actor.remove(actor.userData.emote);
-      const tex = canvasTex(256, 80, (g) => {
-        g.clearRect(0, 0, 256, 80);
-        g.fillStyle = "rgba(255,248,236,.94)";
-        roundRect(g, 8, 10, 240, 60, 18);
+      const line = String(text).slice(0, 16);
+      const tex = canvasTex(384, 96, (g) => {
+        g.clearRect(0, 0, 384, 96);
+        g.fillStyle = "rgba(255,248,236,.96)";
+        roundRect(g, 8, 10, 368, 70, 20);
         g.fill();
+        g.strokeStyle = "#e4b65a";
+        g.lineWidth = 4;
+        roundRect(g, 8, 10, 368, 70, 20);
+        g.stroke();
         g.fillStyle = "#3a250f";
         g.font = "800 28px sans-serif";
         g.textAlign = "center";
         g.textBaseline = "middle";
-        g.fillText(String(text).slice(0, 10), 128, 42);
+        g.fillText(line, 192, 46);
       });
       const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
-      sprite.scale.set(1.8, 0.56, 1);
-      sprite.position.set(0, 2.15, 0);
+      sprite.scale.set(2.35, 0.62, 1);
+      sprite.position.set(0, 2.28, 0);
       actor.add(sprite);
       actor.userData.emote = sprite;
-      actor.userData.emoteUntil = performance.now() + 2200;
+      actor.userData.emoteUntil = performance.now() + 3300;
     },
     playBanishFx(playerId) {
       const player = lastState?.players?.[playerId];

@@ -174,8 +174,9 @@ function scripted() {
   jail.beganTurn = true;
   jail.players[0].cards = [{ uid: "walk", id: "sleepwalk" }];
   jail.players[0].pos = 3;
-  assert(useCard(jail, "walk", 0).ok, "梦游卡应能对自己使用");
-  jail.players[0].sleepwalk = 0;
+  jail.players[1].pos = 4;
+  assert(useCard(jail, "walk", 1).ok, "梦游卡应能对身边其他玩家使用");
+  jail.players[1].sleepwalk = 0;
   jail.players[0].cards = [{ uid: "sum", id: "summon" }];
   jail.cardsUsed = 0;
   jail.boardSpirits = [{ id: "angel", tile: 4 }];
@@ -210,7 +211,7 @@ function scripted() {
   state4.players[0].cash = 1000;
   state4.players[1].cash = 9000;
   state4.beganTurn = true;
-  const used = useCard(state4, "t1", 1);
+  const used = useCard(state4, "t1", null);
   assert(used.ok, used.reason);
   assert(state4.players[0].cash + state4.players[1].cash === 10000, "均富后总额变了");
 

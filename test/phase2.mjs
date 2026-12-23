@@ -66,18 +66,17 @@ lottery.players[0].cash = 4000;
 lottery.players[0].deposit = 1000;
 lottery.needLanding = true;
 settleLanding(lottery);
-assert(lottery.pending?.type === "lottery", "踩彩票应打开选票");
-assert(Array.isArray(lottery.pending.tickets) && lottery.pending.tickets.length === 6, "应展示 6 张编号彩票");
+assert(lottery.pending?.type === "lottery", "踩彩票应打开选号");
+assert(lottery.lottery && lottery.lottery.pool >= 10000, "开局应有彩票奖池");
 const cashBefore = lottery.players[0].cash;
 const depBefore = lottery.players[0].deposit;
-const serial = lottery.pending.tickets[0].serial;
-applyDecision(lottery, { act: "buy", serial });
-assert(lottery.pending?.type === "lotteryResult", "买票后应开奖");
+applyDecision(lottery, { act: "buy", number: 7 });
+assert(lottery.pending?.type === "lottery", "买号后应继续留在选号界面");
 assert(lottery.players[0].cash === cashBefore - 500, "买彩票应只扣现金");
-assert(lottery.players[0].deposit >= depBefore, "中奖奖金应进入存款，未中奖存款不变");
-if (lottery.pending.prize) {
-  assert(lottery.players[0].deposit === depBefore + lottery.pending.prize, "彩票奖金必须进银行存款");
-}
+assert(lottery.lottery.sold["7"] === 0, "买下的号码应记在当前玩家名下");
+assert(lottery.lottery.pool === 11000, "每卖出一注奖池应增加 1000");
+assert(lottery.players[0].deposit === depBefore, "买号当下不应立刻开奖");
+applyDecision(lottery, { act: "leave" });
 
 const mini = make(4);
 mini.beganTurn = true;

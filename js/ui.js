@@ -17,6 +17,7 @@ import {
   isLotAnchor,
   SPIRITS,
   VEHICLES,
+  cardScopeLabel,
   landCost,
   levelName,
   tileLabel,
@@ -50,6 +51,7 @@ import {
   totalAssets,
 } from "./engine.js";
 import { BOARD_PX, TILE, esc, formatCompact, formatMoney, tileXY, wait } from "./util.js";
+import * as audio from "./audio.js";
 import { CUTIN_MS, SPEECH_BUBBLE_MS, SPIRIT_BANNER_MS, TOAST_MS } from "./timing.js";
 
 const PIPS = {
@@ -604,6 +606,7 @@ function mountMiniGame(state, watch) {
   miniHandle = startMinigame(canvas, pnd.game, {
     duration: pnd.duration || 15000,
     onDone: (score) => onDecision({ act: "finish", score }),
+    onSfx: (name, extra) => audio.play(name, extra),
   });
 }
 
@@ -819,11 +822,8 @@ function modalHTML(state) {
     ).join("");
     return sheet("魔法屋", `<p>选一道咒语。命运会随机点中一位还在场上的玩家。</p>${opts}`, "");
   }
-  if (pnd.type === "lottery") {
-    return lotteryHTML(state, player, pnd, false);
-  }
-  if (pnd.type === "lotteryResult") {
-    return lotteryHTML(state, player, pnd, true);
+  if (pnd.type === "lottery" || pnd.type === "lotteryResult") {
+    return lotteryHTML(state, player);
   }
   if (pnd.type === "minigame") {
     return `<div class="card-modal minigame-modal">
@@ -848,26 +848,33 @@ function eventModal(kind, title, headline, text, actions) {
   </div>`;
 }
 
-function lotteryHTML(state, player, pnd, revealed) {
-  const tickets = (pnd.tickets || []).map((ticket) => {
-    const selected = revealed && ticket.serial === pnd.serial;
-    return `<button type="button" class="lottery-ticket${ticket.sold ? " sold" : ""}${selected ? " picked" : ""}" data-act="${revealed ? "again" : "buy"}" data-serial="${ticket.serial}"${ticket.sold || (revealed && pnd.plays >= 3) ? " disabled" : ""}>
-      <img src="${lotteryTicketUrl(ticket.serial, selected || ticket.sold)}" alt="彩票 ${ticket.serial}">
-      <b>No.${String(ticket.serial).padStart(4, "0")}</b>
-      <small>${ticket.sold ? "已开奖" : `${formatMoney(pnd.cost || LOTTERY_COST)} 现金`}</small>
-    </button>`;
-  }).join("");
-  const reveal = revealed
-    ? `<div class="lottery-reveal ${pnd.prize ? "win" : ""}">
-        <img src="${lotteryTicketUrl(pnd.serial || 0, true)}" alt="">
-        <h3>${esc(pnd.label)}</h3>
-        <p>${pnd.prize ? `奖金 ${formatMoney(pnd.prize)} 元已存入银行` : "这张没有中奖"} · 已买 ${pnd.plays} 张</p>
-      </div>`
-    : `<p class="muted">点一张彩票，用现金 ${formatMoney(pnd.cost || LOTTERY_COST)} 元购买。奖金存入银行。</p>`;
+function lotteryHTML(state, player) {
+  const lot = state.lottery || { pool: 10000, sold: {}, nextDrawDay: 30 };
+  const sold = lot.sold || {};
+  const mine = [];
+  const buttons = [];
+  for (let n = 1; n <= 30; n++) {
+    const ownerId = sold[String(n)];
+    const owner = ownerId != null ? state.players[ownerId] : null;
+    const minePick = ownerId === player.id;
+    if (minePick) mine.push(String(n).padStart(2, "0"));
+    const cls = minePick ? "mine" : owner ? "sold" : "";
+    const disabled = owner ? " disabled" : player.cash < LOTTERY_COST ? " disabled" : "";
+    buttons.push(`<button type="button" class="lottery-num ${cls}" data-act="buy" data-number="${n}"${disabled} style="${owner ? `--owner:${owner.color}` : ""}">
+      <b>${String(n).padStart(2, "0")}</b>
+      <small>${minePick ? "我的" : owner ? esc(owner.name) : `${LOTTERY_COST}`}</small>
+    </button>`);
+  }
+  const left = Math.max(0, (lot.nextDrawDay || 30) - (state.day || 1));
   return `<div class="card-modal lottery-modal">
-    <h3>彩票摊</h3>
-    ${reveal}
-    <div class="lottery-grid">${tickets}</div>
+    <h3>江南彩票</h3>
+    <div class="lottery-banner">
+      <b>本期奖池 ${formatMoney(lot.pool || 10000)}</b>
+      <span>距月底开奖还剩 ${left} 天</span>
+    </div>
+    <p class="muted">选 01–30 号，每注 ${formatMoney(LOTTERY_COST)} 现金。同一号码本期只能一人购买。中奖奖金进入银行存款。</p>
+    <div class="lottery-nums">${buttons.join("")}</div>
+    <p class="lottery-mine">我的本期号码：${mine.length ? mine.join("、") : "还没有"}</p>
     <p class="muted">现金 ${formatMoney(player.cash)} · 存款 ${formatMoney(player.deposit)}</p>
     <div class="row"><button type="button" class="btn primary" data-act="leave">离开</button></div>
   </div>`;
@@ -917,6 +924,7 @@ function shopHTML(state, player) {
         <span class="rarity-pill ${esc(rarity)}">${esc(RARITY_LABEL[rarity] || "普通")}</span>
         <img src="${cardArtUrl(item.id)}" alt="">
         <b>${esc(spec.name)}</b>
+        <em class="scope-tag">${esc(cardScopeLabel(item.id))}</em>
         <small>${cost} 点券${item.sold ? " · 售出" : ""}</small>
       </button>`;
     })
@@ -995,6 +1003,7 @@ export function handHTML(state) {
       return `<button type="button" class="illust-card k-${esc(c.id)}" data-d="card" data-uid="${esc(c.uid)}" style="--rot:${rot}deg">
         <img src="${cardArtUrl(c.id)}" alt="">
         <b>${esc(spec.name)}</b>
+        <em class="scope-tag">${esc(cardScopeLabel(c.id))}</em>
         <small>${esc(spec.desc)}</small>
         <span class="cnt">x${counts[c.id]}</span>
       </button>`;
@@ -1114,18 +1123,50 @@ export function spiritsHTML() {
     <div class="row"><button type="button" class="btn primary" data-close="1">知道了</button></div></div>`;
 }
 
-export function showBubble(text) {
+export function showBubble(text, opts = {}) {
   const el = $("speech-bubble");
   if (!el) return;
   if (!text) {
     el.hidden = true;
+    el.classList.remove("anchored", "speaking");
     return;
   }
   el.hidden = false;
-  el.textContent = text;
+  el.classList.toggle("anchored", opts.x != null && opts.y != null);
+  el.classList.add("speaking");
+  if (opts.name) {
+    el.innerHTML = `<b>${esc(opts.name)}</b><span>${esc(text)}</span>`;
+  } else {
+    el.textContent = text;
+  }
+  if (opts.x != null && opts.y != null) {
+    const canvas = $("city");
+    const box = canvas?.getBoundingClientRect();
+    const pad = 18;
+    const w = el.offsetWidth || 220;
+    const maxX = Math.max(pad, (window.innerWidth || 390) - w / 2 - pad);
+    const minX = Math.min(maxX, w / 2 + pad);
+    const x = Math.max(minX, Math.min(maxX, (box?.left || 0) + opts.x));
+    const y = Math.max(118, Math.min((window.innerHeight || 844) - 168, (box?.top || 0) + opts.y));
+    el.style.position = "fixed";
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
+    el.style.zIndex = "42";
+  } else {
+    el.style.position = "";
+    el.style.left = "";
+    el.style.top = "";
+    el.style.zIndex = "";
+  }
+  document.querySelectorAll(".pchip.speaking").forEach((chip) => chip.classList.remove("speaking"));
+  if (opts.playerId != null) {
+    document.querySelector(`.pchip[data-player="${opts.playerId}"]`)?.classList.add("speaking");
+  }
   clearTimeout(showBubble.timer);
   showBubble.timer = setTimeout(() => {
     el.hidden = true;
+    el.classList.remove("anchored", "speaking");
+    document.querySelectorAll(".pchip.speaking").forEach((chip) => chip.classList.remove("speaking"));
   }, SPEECH_BUBBLE_MS);
 }
 

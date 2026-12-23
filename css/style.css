@@ -179,6 +179,7 @@ button { cursor: pointer; }
   border-radius: 0;
   box-shadow: none;
   background: #9ad4f4;
+  z-index: 1;
 }
 #city { width: 100%; height: 100%; display: block; touch-action: none; }
 .hud, .player-strip, .log-peek, .turn-banner, #actions, .chat-bar {
@@ -255,20 +256,59 @@ button { cursor: pointer; }
 .auto-btn.on { background: #d4b06a; color: #3a250f; }
 .speech-bubble, .spirit-banner, .cutin {
   position: absolute;
-  z-index: 20;
+  z-index: 36;
   left: 50%;
   transform: translateX(-50%);
   pointer-events: none;
 }
 .speech-bubble {
   top: calc(168px + var(--safe-t));
-  max-width: min(320px, calc(100% - 24px));
-  padding: 8px 14px;
-  border-radius: 16px;
-  background: #fff8ec;
+  max-width: min(280px, calc(100% - 24px));
+  padding: 8px 14px 10px;
+  border-radius: 18px 18px 18px 8px;
+  background:
+    linear-gradient(180deg, rgba(255,255,255,.72), transparent 42%),
+    linear-gradient(180deg, #fffdf6, #ffe9b8);
   color: #3a250f;
-  font-weight: 700;
-  box-shadow: 0 8px 20px rgba(0,0,0,.22);
+  font-weight: 800;
+  border: 2px solid #e4b65a;
+  box-shadow:
+    0 10px 22px rgba(58, 28, 8, .22),
+    inset 0 1px 0 rgba(255,255,255,.85);
+  opacity: 1;
+  line-height: 1.25;
+}
+.speech-bubble b {
+  display: block;
+  font-size: 11px;
+  color: #9d2430;
+  margin-bottom: 2px;
+}
+.speech-bubble span { display: block; font-size: 14px; }
+.speech-bubble.anchored {
+  position: fixed;
+  transform: translate(-50%, -118%);
+  z-index: 42;
+}
+.speech-bubble::after {
+  content: "";
+  position: absolute;
+  left: 22px;
+  bottom: -8px;
+  width: 14px;
+  height: 14px;
+  background: #ffe9b8;
+  border-right: 2px solid #e4b65a;
+  border-bottom: 2px solid #e4b65a;
+  transform: rotate(45deg);
+}
+.speech-bubble.anchored::after { left: calc(50% - 7px); }
+.pchip.speaking {
+  box-shadow: 0 0 0 3px rgba(228, 182, 90, .85), 0 8px 16px rgba(40, 110, 160, .18);
+}
+@keyframes speechPop {
+  from { transform: translateX(-50%) translateY(8px) scale(.86); }
+  to { transform: translateX(-50%); }
 }
 .spirit-banner {
   top: calc(128px + var(--safe-t));
@@ -1132,19 +1172,42 @@ button { cursor: pointer; }
   width: min(520px, 100%);
   max-height: min(82vh, 760px);
   overflow: auto;
-  background: var(--paper);
+  background:
+    linear-gradient(180deg, rgba(255,255,255,.55), transparent 28%),
+    linear-gradient(180deg, #fffaf1, #f6e6c8);
   color: var(--ink);
+  border: 2px solid #e4b65a;
   border-radius: 22px 22px 0 0;
   padding: 14px 16px calc(16px + var(--safe-b));
-  box-shadow: 0 -12px 40px rgba(0, 0, 0, .35);
+  box-shadow:
+    0 -12px 40px rgba(0, 0, 0, .28),
+    inset 0 1px 0 rgba(255,255,255,.7),
+    0 0 0 4px rgba(157, 36, 48, .08);
+  animation: panelSpring .42s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .card-modal {
   width: min(400px, calc(100% - 8px));
-  border-radius: 20px;
+  border-radius: 22px;
   padding: 18px 16px 16px;
   text-align: center;
 }
-.sheet h3, .card-modal h3 { margin: 0 0 6px; font-size: 20px; }
+.sheet h3, .card-modal h3 {
+  margin: 0 0 6px;
+  font-size: 20px;
+  letter-spacing: .02em;
+}
+.sheet h3::before, .card-modal h3::before {
+  content: "◆";
+  display: inline-block;
+  margin-right: 6px;
+  color: #c49212;
+  font-size: 12px;
+  vertical-align: 2px;
+}
+@keyframes panelSpring {
+  from { transform: translateY(18px) scale(.96); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
 .lead { margin: 0 0 8px; font-size: 15px; }
 .muted { color: var(--muted); font-size: 13px; }
 .toll-list { list-style: none; padding: 0; margin: 8px 0; }
@@ -1258,16 +1321,32 @@ button { cursor: pointer; }
   position: relative;
   border: 2px solid #e0b84a;
   border-radius: 16px;
-  background: linear-gradient(180deg, #fffaf1, #f4e4c8);
+  background:
+    linear-gradient(180deg, rgba(255,255,255,.62), transparent 34%),
+    linear-gradient(180deg, #fffaf1, #f4e4c8);
   padding: 6px;
   text-align: center;
   color: var(--ink);
   min-height: 148px;
+  box-shadow: 0 6px 14px rgba(90, 50, 20, .12), inset 0 1px 0 rgba(255,255,255,.75);
+  transition: transform .22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow .22s ease;
 }
+.shop-card:active { transform: scale(.98); }
 .shop-card.rarity-uncommon { border-color: #6aa7e8; }
 .shop-card.rarity-rare { border-color: #c084fc; background: linear-gradient(180deg, #fbf6ff, #f0e0ff); }
 .shop-card img { width: 100%; height: 92px; object-fit: contain; display: block; }
-.shop-card b, .shop-card small { display: block; }
+.shop-card b, .shop-card small, .shop-card .scope-tag, .illust-card .scope-tag { display: block; }
+.scope-tag {
+  display: inline-block;
+  margin: 3px auto 0;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #efe2c4;
+  color: #6a4a18;
+  font-size: 10px;
+  font-weight: 800;
+  font-style: normal;
+}
 .shop-card small { color: var(--muted); font-size: 12px; }
 .shop-card:disabled { opacity: .45; }
 .rarity-pill {
@@ -1306,6 +1385,42 @@ button { cursor: pointer; }
   padding: 4px;
   color: var(--ink);
 }
+.lottery-banner {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-radius: 14px;
+  background: #fff1c9;
+  color: #6a3a08;
+  font-weight: 800;
+  font-size: 13px;
+}
+.lottery-nums {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+  margin: 8px 0;
+}
+.lottery-num {
+  border: 2px solid #e0b84a;
+  border-radius: 12px;
+  background:
+    linear-gradient(180deg, rgba(255,255,255,.7), transparent 40%),
+    #fffaf1;
+  min-height: 46px;
+  padding: 4px 2px;
+  color: var(--ink);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.8), 0 3px 8px rgba(90, 50, 20, .1);
+  transition: transform .2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.lottery-num:active { transform: scale(.96); }
+.lottery-num b, .lottery-num small { display: block; }
+.lottery-num small { font-size: 10px; color: var(--muted); }
+.lottery-num.mine { background: #d8f5c8; border-color: #1f7a38; }
+.lottery-num.sold { opacity: .7; border-color: var(--owner, #aca69e); background: #f3eee4; }
+.lottery-mine { font-weight: 800; margin: 6px 0; }
 .lottery-ticket img { width: 100%; height: auto; display: block; border-radius: 10px; }
 .lottery-ticket.picked { box-shadow: 0 0 0 3px #9d2430; transform: scale(1.02); }
 .lottery-ticket.sold { opacity: .55; }
