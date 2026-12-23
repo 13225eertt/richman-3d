@@ -759,6 +759,7 @@ function readAct(btn) {
   if (btn.dataset.vehicle) decision.vehicle = btn.dataset.vehicle;
   if (btn.dataset.uid) decision.uid = btn.dataset.uid;
   if (btn.dataset.serial) decision.serial = Number(btn.dataset.serial);
+  if (btn.dataset.number) decision.number = Number(btn.dataset.number);
   if (btn.dataset.score) decision.score = Number(btn.dataset.score);
   if (btn.dataset.liq != null && btn.dataset.liq !== "") decision.liqIndex = Number(btn.dataset.liq);
   return decision;
