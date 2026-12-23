@@ -1,6 +1,15 @@
 /** Phase 3: exact-land spirits, spirit HUD cleanup, weighted shop, board place tiles. */
 import { CARDS, CARD_RARITY, CHARACTERS, cardRarity, shopWeightOf } from "../js/data.js";
 import {
+  AI_CARD_LINGER_MS,
+  CUTIN_MS,
+  EVENT_LINGER_MS,
+  SPEECH_BUBBLE_MS,
+  SPIRIT_BANNER_MS,
+  TOAST_MS,
+  aiEventPauseMs,
+} from "../js/timing.js";
+import {
   boardPlaceTiles,
   clearDepartedSpiritFx,
   createGame,
@@ -116,4 +125,15 @@ assert(!blockTiles.includes(20), "路障不应高亮 5 步以外的格子");
 assert(boardPlaceTiles(place, "nuke").length > 20, "核弹应有更宽的棋盘范围");
 assert(boardPlaceTiles(place, "doll").length === 10, "机器娃娃应预览前方 10 步");
 
-console.log("Phase 3 踩中附身、神仙 HUD 清理、加权商店和放置范围检查通过");
+assert(TOAST_MS >= 3800 && TOAST_MS <= 4800, `提示条停留应在 3.8–4.8 秒，实际 ${TOAST_MS}`);
+assert(CUTIN_MS >= 4500 && CUTIN_MS <= 6000, `切入停留应在 4.5–6.0 秒，实际 ${CUTIN_MS}`);
+assert(EVENT_LINGER_MS >= 4500 && EVENT_LINGER_MS <= 6000, `事件停留应在 4.5–6.0 秒，实际 ${EVENT_LINGER_MS}`);
+assert(AI_CARD_LINGER_MS >= 3800 && AI_CARD_LINGER_MS <= 4800, `出牌提示停留应在 3.8–4.8 秒，实际 ${AI_CARD_LINGER_MS}`);
+assert(SPEECH_BUBBLE_MS >= 3800 && SPEECH_BUBBLE_MS <= 4800, `气泡停留应在 3.8–4.8 秒，实际 ${SPEECH_BUBBLE_MS}`);
+assert(SPIRIT_BANNER_MS >= 2400 && SPIRIT_BANNER_MS <= 4800, `神仙附身说明应短暂停留后消失，实际 ${SPIRIT_BANNER_MS}`);
+for (const type of ["fate", "news", "info", "magic", "toll", "tax"]) {
+  assert(aiEventPauseMs(type) >= 4500 && aiEventPauseMs(type) <= 6000, `${type} 的电脑停留应方便读完`);
+  assert(aiEventPauseMs(type, true) <= 100, `${type} 在快速模式下应保持短暂停顿`);
+}
+
+console.log("Phase 3 踩中附身、神仙 HUD 清理、加权商店、放置范围和事件停留检查通过");

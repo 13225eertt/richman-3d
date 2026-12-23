@@ -17,6 +17,7 @@ import {
   upgradeOwned,
   useCard,
 } from "./engine.js";
+import { AI_CARD_LINGER_MS, aiEventPauseMs } from "./timing.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -107,7 +108,7 @@ export function createRoomLoop(room, api) {
       const who = actorIndex(state);
       let decision;
       if (controlledByAI(room, who)) {
-        await pause(room.fast ? 0 : 420);
+        await pause(room.fast ? 0 : aiEventPauseMs(state.pending?.type));
         decision = decide(state);
       } else {
         await push(null);
@@ -131,7 +132,7 @@ export function createRoomLoop(room, api) {
       if (!pick) return;
       useCard(room.state, pick.uid, pick.target);
       await push(null);
-      await pause(360);
+      await pause(room.fast ? 0 : AI_CARD_LINGER_MS);
       await drain();
     }
   }

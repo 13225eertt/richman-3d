@@ -32,6 +32,7 @@ import {
 } from "./engine.js";
 import { createCityScene } from "./scene3d.js";
 import { wait } from "./util.js";
+import { AI_CARD_LINGER_MS, TOAST_MS, aiEventPauseMs } from "./timing.js";
 import * as ui from "./ui.js";
 
 const SAVE_KEY = "dushi-dafuweng-v1";
@@ -328,11 +329,7 @@ function bindSeg(id, key, parse) {
 }
 
 function thinkTime(type) {
-  if (session.fast) return 70;
-  if (type === "fate" || type === "news" || type === "info") return 700;
-  if (type === "minigame") return 480;
-  if (type === "buy" || type === "upgrade" || type === "toll" || type === "raise") return 480;
-  return 320;
+  return aiEventPauseMs(type, session.fast);
 }
 function alive(gen) {
   return gen === generation && state && !session.online;
@@ -468,6 +465,10 @@ function paint() {
   ui.render(state, session);
   sfxForPending(state);
   playCues();
+  if (session.online && state.toast) {
+    ui.toast(state.toast);
+    state.toast = "";
+  }
 }
 function resolveAmounts(decision) {
   if (!state?.pending) return;
@@ -517,7 +518,11 @@ async function drain(gen) {
     if (!decision || decision.aborted || !alive(gen)) return;
     resolveAmounts(decision);
     applyDecision(state, decision);
-    if (state.toast) { ui.toast(state.toast); state.toast = ""; }
+    if (state.toast) {
+      ui.toast(state.toast);
+      state.toast = "";
+      if (!session.fast) await wait(TOAST_MS);
+    }
     paint();
     wakeIfTurnFinished();
     if (!state.beganTurn || state.over) break;
@@ -536,7 +541,7 @@ async function aiPrelude(gen) {
     const res = useCard(state, pick.uid, pick.target);
     ui.toast(res.reason || "");
     paint();
-    await wait(session.fast ? 90 : 420);
+    await wait(session.fast ? 90 : AI_CARD_LINGER_MS);
     if (state.pending || state.lastMove || state.needLanding) await drain(gen);
   }
 }
@@ -627,6 +632,10 @@ async function playOneTurn(gen) {
     } else await waitEnd(gen);
   } else if (state.beganTurn && state.hasRolled && !state.pending && !state.needLanding && !state.over) {
     endTurn(state);
+  }
+  if (!session.fast) {
+    const left = ui.cutinRemainingMs?.() || 0;
+    if (left > 0) await wait(left);
   }
   ui.hideCutin();
   paint();

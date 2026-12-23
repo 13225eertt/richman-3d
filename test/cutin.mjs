@@ -118,7 +118,7 @@ try {
     throw new Error(`大牢切入没有出现: ${JSON.stringify(shown)}`);
   }
   let gone = null;
-  const hideDeadline = Date.now() + 5000;
+  const hideDeadline = Date.now() + 8000;
   while (Date.now() < hideDeadline) {
     gone = await evaluate(
       client,

@@ -50,6 +50,7 @@ import {
   totalAssets,
 } from "./engine.js";
 import { BOARD_PX, TILE, esc, formatCompact, formatMoney, tileXY, wait } from "./util.js";
+import { CUTIN_MS, SPEECH_BUBBLE_MS, SPIRIT_BANNER_MS, TOAST_MS } from "./timing.js";
 
 const PIPS = {
   1: [4],
@@ -136,7 +137,11 @@ export function toast(msg) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     el.hidden = true;
-  }, 2200);
+  }, TOAST_MS);
+}
+
+export function toastDurationMs() {
+  return TOAST_MS;
 }
 
 function blip(freq, dur = 0.07) {
@@ -666,16 +671,16 @@ function modalHTML(state) {
   const pnd = state.pending;
   const player = state.players[pnd.playerId != null ? pnd.playerId : state.current];
   if (pnd.type === "info") {
-    return card(pnd.title, `<p>${esc(pnd.text)}</p>`, `<button type="button" class="btn primary" data-act="ack">知道了</button>`, pnd.tone);
+    return card(pnd.title, `<p>${esc(pnd.text)}</p><p class="muted">看完后点继续。</p>`, `<button type="button" class="btn primary" data-act="ack">继续 / 知道了</button>`, pnd.tone);
   }
   if (pnd.type === "fate") {
     const fate = FATES.find((f) => f.id === pnd.fateId);
-    return eventModal("fate", "命运", fate.title, fate.text, `<button type="button" class="btn primary" data-act="ack">接受</button>`);
+    return eventModal("fate", "命运", fate.title, fate.text, `<button type="button" class="btn primary" data-act="ack">继续 / 知道了</button>`);
   }
   if (pnd.type === "news") {
     const news = NEWS.find((f) => f.id === pnd.newsId);
     const kind = pnd.tileKind === "chance" ? "chance" : "news";
-    return eventModal(kind, kind === "chance" ? "机会" : "城市新闻", news.title, news.text, `<button type="button" class="btn primary" data-act="ack">知道了</button>`);
+    return eventModal(kind, kind === "chance" ? "机会" : "城市新闻", news.title, news.text, `<button type="button" class="btn primary" data-act="ack">继续 / 知道了</button>`);
   }
   if (pnd.type === "fork") {
     const opts = (pnd.options || []).map((idx, i) => {
@@ -768,14 +773,14 @@ function modalHTML(state) {
        <p>这是${owner.emoji}${esc(owner.name)}的${levelName(TILES[pnd.tile], prop.level, prop.building)}。</p>
        ${pnd.chain ? `<p class="muted">${pnd.mono ? "整街翻倍 ×2" : "连锁加租"}生效。</p>` : ""}
        <p>应付 <b>${formatMoney(pnd.amount)}</b> 元。现金不够时会先取存款，还不够就要变卖资产。</p>`,
-      `<button type="button" class="btn primary" data-act="pay">支付 ${formatMoney(pnd.amount)}</button>`,
+      `<button type="button" class="btn primary" data-act="pay">继续 / 支付 ${formatMoney(pnd.amount)}</button>`,
     );
   }
   if (pnd.type === "tax") {
     return sheet(
       "税务局",
       `<p>根据现金和存款，这次要缴 <b>${formatMoney(pnd.amount)}</b> 元。</p>`,
-      `<button type="button" class="btn primary" data-act="pay">缴税</button>`,
+      `<button type="button" class="btn primary" data-act="pay">继续 / 缴税</button>`,
     );
   }
   if (pnd.type === "detain") {
@@ -1121,7 +1126,7 @@ export function showBubble(text) {
   clearTimeout(showBubble.timer);
   showBubble.timer = setTimeout(() => {
     el.hidden = true;
-  }, 2600);
+  }, SPEECH_BUBBLE_MS);
 }
 
 let spiritBannerTimer = 0;
@@ -1147,7 +1152,7 @@ export function showSpiritBanner(text, desc) {
   clearTimeout(spiritBannerTimer);
   spiritBannerTimer = setTimeout(() => {
     hideSpiritBanner();
-  }, 2400);
+  }, SPIRIT_BANNER_MS);
 }
 
 export function showPlaceBar(text) {
@@ -1252,8 +1257,8 @@ export function showCutin(kind, title, text, artUrl = "") {
   el.className = `cutin on ${kind}`;
   el.innerHTML = `<div class="panel">${artUrl ? `<img class="cutin-art" src="${esc(artUrl)}" alt="">` : ""}<div>${esc(title)}</div><p>${esc(text)}</p></div>`;
   el.onclick = () => hideCutin();
-  cutinDeadline = Date.now() + 2000;
-  cutinTimer = setTimeout(() => hideCutin(), 2000);
+  cutinDeadline = Date.now() + CUTIN_MS;
+  cutinTimer = setTimeout(() => hideCutin(), CUTIN_MS);
   if (cutinWatch) clearInterval(cutinWatch);
   cutinWatch = setInterval(() => {
     if (cutinDeadline && Date.now() >= cutinDeadline) hideCutin();
@@ -1262,6 +1267,15 @@ export function showCutin(kind, title, text, artUrl = "") {
 
 export function tickCutin() {
   if (cutinDeadline && Date.now() >= cutinDeadline) hideCutin();
+}
+
+export function cutinRemainingMs() {
+  if (!cutinDeadline) return 0;
+  return Math.max(0, cutinDeadline - Date.now());
+}
+
+export function cutinDurationMs() {
+  return CUTIN_MS;
 }
 
 export function liqOption(state, index) {
