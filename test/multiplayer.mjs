@@ -1,7 +1,7 @@
 /** Two-client authoritative multiplayer check. */
 import { spawn } from "node:child_process";
 import { WebSocket } from "ws";
-import { tilesWithinSteps } from "../js/engine.js";
+import { diceRange, tilesWithinSteps } from "../js/engine.js";
 
 const port = 8791;
 const server = spawn(process.execPath, ["server.js"], {
@@ -96,7 +96,7 @@ async function drive(c, you, flags, initial) {
     const msg = primed || await c.wait((m) => m.type === "state" || m.type === "error", "state", 8000);
     primed = null;
     if (msg.type === "error") {
-      if (/现在不能|决定已过期|还没轮到|没有待处理|不是你做决定|不能放道具|乌龟卡|最多掷|没有可送走|手里没有这张卡|只能对身边|只能站在对手/.test(msg.message)) continue;
+      if (/现在不能|决定已过期|还没轮到|没有待处理|不是你做决定|不能放道具|乌龟卡|最多掷|没有可送走|手里没有这张卡|只能对身边|只能站在对手|点数不在可掷范围内/.test(msg.message)) continue;
       throw new Error(msg.message);
     }
     const state = msg.state;
@@ -126,7 +126,7 @@ async function drive(c, you, flags, initial) {
       let target = null;
       for (const candidate of playable) {
         target = null;
-        if (candidate.id === "remote") target = 3;
+        if (candidate.id === "remote") target = diceRange(state, me).min;
         else if (candidate.id === "equal") target = null;
         else if (candidate.id === "audit" || candidate.id === "missile") {
           target = state.players.find((p) => p.id !== you && !p.bankrupt)?.id;
