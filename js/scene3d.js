@@ -1876,6 +1876,9 @@ export function createCityScene(canvas, hooks = {}) {
   }
 
   async function animateDice(faces, fast) {
+    const prevLock = animLock;
+    animLock = true;
+    try {
     zoomPulse();
     const shown = faces && faces.length ? faces : [1];
     dice.forEach((d, i) => {
@@ -1936,6 +1939,9 @@ export function createCityScene(canvas, hooks = {}) {
     dice.forEach((d) => {
       d.visible = false;
     });
+    } finally {
+      animLock = prevLock;
+    }
   }
 
   function clearPathGlow() {

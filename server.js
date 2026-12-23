@@ -459,7 +459,12 @@ const server = http.createServer((req, res) => {
       res.end("not found");
       return;
     }
-    res.writeHead(200, { "content-type": mime[path.extname(file)] || "application/octet-stream" });
+    const ext = path.extname(file);
+    const headers = { "content-type": mime[ext] || "application/octet-stream" };
+    if (ext === ".html" || ext === ".js" || ext === ".css") {
+      headers["cache-control"] = "no-store, must-revalidate";
+    }
+    res.writeHead(200, headers);
     res.end(data);
   });
 });
