@@ -2082,22 +2082,31 @@ function settleLargeVisit(state, player, index) {
     const skip = LARGE_BUILDINGS.hotel.skip[lv] || 1;
     const rawFee = LARGE_BUILDINGS.hotel.fee[lv] || 300;
     noteTollSpirits(state, player, owner, rawFee);
-    const fee = payerToll(player, rawFee);
+    let fee = payerToll(player, rawFee);
+    let waivedByFree = false;
+    if (fee > 0 && player.freeTolls > 0) {
+      player.freeTolls -= 1;
+      fee = 0;
+      waivedByFree = true;
+      pushLog(state, `${player.name} 用免费卡抵消了${owner.name}大饭店的住宿费。`);
+    }
     player.detained = skip;
     player.detainWhere = "hotel";
-    if (fee > 0) tryPay(state, player, fee, owner.id);
+    let payResult = "paid";
+    if (fee > 0) payResult = tryPay(state, player, fee, owner.id);
     emitSpeech(state, player, "payRent");
-    if (fee > 0) emitSpeech(state, owner, "collectRent");
+    if (fee > 0 && payResult === "paid") emitSpeech(state, owner, "collectRent");
     state.cutin = { kind: "hotel", playerId: player.id, at: Date.now() };
     pushLog(state, fee > 0
       ? `${player.name} 住进${owner.name}的大饭店，支付 ${fee.toLocaleString("zh-CN")} 元并休息 ${skip} 回合。`
-      : `${player.name} 住进${owner.name}的大饭店，财神护体免掉住宿费，仍要休息 ${skip} 回合。`);
+      : `${player.name} 住进${owner.name}的大饭店，${waivedByFree ? "免费卡" : player.spirit === "wealth" ? "财神护体" : "本次"}免掉住宿费，仍要休息 ${skip} 回合。`);
+    if (payResult === "raise" || player.bankrupt) return;
     state.pending = {
       type: "info",
       title: "大饭店",
       text: fee > 0
         ? `住宿费 ${fee.toLocaleString("zh-CN")} 元。你得在饭店休息 ${skip} 回合。`
-        : `财神护体，这次免掉住宿费。你仍得在饭店休息 ${skip} 回合。`,
+        : `${waivedByFree ? "免费卡" : "财神护体"}，这次免掉住宿费。你仍得在饭店休息 ${skip} 回合。`,
       tone: fee > 0 ? "neutral" : "good",
       then: "post",
     };
@@ -2109,19 +2118,28 @@ function settleLargeVisit(state, player, index) {
     const wheel = [2, 3, 4, 5, 6, 8][randInt(state, 6)];
     const rawAmount = base * wheel;
     noteTollSpirits(state, player, owner, rawAmount);
-    const amount = payerToll(player, rawAmount);
-    if (amount > 0) tryPay(state, player, amount, owner.id);
+    let amount = payerToll(player, rawAmount);
+    let waivedByFree = false;
+    if (amount > 0 && player.freeTolls > 0) {
+      player.freeTolls -= 1;
+      amount = 0;
+      waivedByFree = true;
+      pushLog(state, `${player.name} 用免费卡抵消了${owner.name}商业中心的租金。`);
+    }
+    let payResult = "paid";
+    if (amount > 0) payResult = tryPay(state, player, amount, owner.id);
     emitSpeech(state, player, "payRent");
-    if (amount > 0) emitSpeech(state, owner, "collectRent");
+    if (amount > 0 && payResult === "paid") emitSpeech(state, owner, "collectRent");
     pushLog(state, amount > 0
       ? `${player.name} 在${owner.name}的商业中心转到 ${wheel} 倍，支付 ${amount.toLocaleString("zh-CN")} 元。`
-      : `${player.name} 在${owner.name}的商业中心转到 ${wheel} 倍，财神护体免付租金。`);
+      : `${player.name} 在${owner.name}的商业中心转到 ${wheel} 倍，${waivedByFree ? "免费卡" : "财神护体"}免付租金。`);
+    if (payResult === "raise" || player.bankrupt) return;
     state.pending = {
       type: "info",
       title: "商业中心",
       text: amount > 0
         ? `轮盘转到 ${wheel} 倍，应付 ${amount.toLocaleString("zh-CN")} 元。`
-        : `轮盘转到 ${wheel} 倍，财神护体，这次不用付租金。`,
+        : `轮盘转到 ${wheel} 倍，${waivedByFree ? "免费卡" : "财神护体"}，这次不用付租金。`,
       tone: amount > 0 ? "bad" : "good",
       then: "post",
     };

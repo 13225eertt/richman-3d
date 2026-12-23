@@ -794,4 +794,71 @@ turtleGame.players[0].cards = [{ uid: "tu-9", id: "turtle" }];
 turtleGame.players[1].pos = 2;
 assert(useCard(turtleGame, "tu-9", 1).ok && turtleTurnsOf(turtleGame.players[1]) === 3, "乌龟卡应让目标连续 3 回合只能走 1 步");
 
+const wealthMall = make(501);
+wealthMall.beganTurn = true;
+wealthMall.players[0].spirit = "wealth";
+wealthMall.players[0].spiritLeft = 5;
+wealthMall.players[0].pos = largeAnchor;
+wealthMall.players[0].cash = 20000;
+wealthMall.props[largeAnchor] = { owner: 1, level: 1, mortgaged: false, loan: 0, building: "mall", researchLeft: 0 };
+const wealthMallCash = wealthMall.players[0].cash;
+settleLanding(wealthMall);
+assert(wealthMall.players[0].cash === wealthMallCash, "财神踩商业中心应免付租金");
+assert(wealthMall.pending?.type !== "raise", "财神免租后不应进入筹钱");
+assert(/财神/.test(wealthMall.pending?.text || wealthMall.toast || wealthMall.spiritTriggerFx?.toast || ""), "商业中心免租应提示财神");
+
+const wealthHotel = make(502);
+wealthHotel.beganTurn = true;
+wealthHotel.players[0].spirit = "wealth";
+wealthHotel.players[0].spiritLeft = 5;
+wealthHotel.players[0].pos = largeAnchor;
+wealthHotel.players[0].cash = 20000;
+wealthHotel.props[largeAnchor] = { owner: 1, level: 1, mortgaged: false, loan: 0, building: "hotel", researchLeft: 0 };
+const wealthHotelCash = wealthHotel.players[0].cash;
+settleLanding(wealthHotel);
+assert(wealthHotel.players[0].cash === wealthHotelCash, "财神踩大饭店应免付住宿费");
+assert(wealthHotel.players[0].detainWhere === "hotel", "财神免住宿费后仍要按大饭店休息");
+
+const freeMall = make(503);
+freeMall.beganTurn = true;
+freeMall.players[0].freeTolls = 1;
+freeMall.players[0].pos = largeAnchor;
+freeMall.players[0].cash = 20000;
+freeMall.props[largeAnchor] = { owner: 1, level: 1, mortgaged: false, loan: 0, building: "mall", researchLeft: 0 };
+const freeMallCash = freeMall.players[0].cash;
+settleLanding(freeMall);
+assert(freeMall.players[0].cash === freeMallCash, "免费卡应抵消商业中心租金");
+assert(freeMall.players[0].freeTolls === 0, "免费卡抵消大地租金后应消耗 1 次");
+
+const mallRaise = make(504);
+mallRaise.beganTurn = true;
+mallRaise.players[0].pos = largeAnchor;
+mallRaise.players[0].cash = 0;
+mallRaise.players[0].deposit = 0;
+mallRaise.props[largeAnchor] = { owner: 1, level: 1, mortgaged: false, loan: 0, building: "mall", researchLeft: 0 };
+settleLanding(mallRaise);
+assert(mallRaise.pending?.type === "raise", "商业中心现金不足时应保留筹钱窗口，不能被说明弹窗覆盖");
+
+const hotelRaise = make(505);
+hotelRaise.beganTurn = true;
+hotelRaise.players[0].pos = largeAnchor;
+hotelRaise.players[0].cash = 0;
+hotelRaise.players[0].deposit = 0;
+hotelRaise.props[largeAnchor] = { owner: 1, level: 1, mortgaged: false, loan: 0, building: "hotel", researchLeft: 0 };
+settleLanding(hotelRaise);
+assert(hotelRaise.pending?.type === "raise", "大饭店现金不足时应保留筹钱窗口，不能被说明弹窗覆盖");
+
+const povertyMall = make(506);
+povertyMall.beganTurn = true;
+povertyMall.players[0].spirit = "poverty";
+povertyMall.players[0].spiritLeft = 5;
+povertyMall.players[0].pos = largeAnchor;
+povertyMall.players[0].cash = 50000;
+povertyMall.players[0].deposit = 50000;
+povertyMall.props[largeAnchor] = { owner: 1, level: 1, mortgaged: false, loan: 0, building: "mall", researchLeft: 0 };
+const povertyCash = povertyMall.players[0].cash;
+settleLanding(povertyMall);
+assert(povertyMall.players[0].cash < povertyCash, "穷神踩商业中心仍应付租金");
+assert(povertyMall.spiritTriggerFx?.id === "poverty" || /穷神/.test(povertyMall.toast || ""), "穷神大地租金应有提示");
+
 console.log("Phase 3 踩中附身、神仙 HUD、加权商店、放置范围、事件停留、乌龟卡、全卡效果、小游戏、音效和角色台词检查通过");
