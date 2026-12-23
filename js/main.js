@@ -377,15 +377,15 @@ let lastSpeechSeq = 0;
 let speechBusyUntil = 0;
 const speechCoolUntil = new Map();
 function playCharacterSpeech() {
-  if (!state) return;
+  if (!state) return false;
   const list = state.speeches || (state.speech ? [state.speech] : []);
   const fresh = list.filter((ev) => ev && ev.seq > lastSpeechSeq);
-  if (!fresh.length) return;
+  if (!fresh.length) return false;
   lastSpeechSeq = Math.max(lastSpeechSeq, ...fresh.map((ev) => ev.seq));
   const now = Date.now();
   const ev = [...fresh].reverse().find((item) => (speechCoolUntil.get(item.playerId) || 0) <= now) || fresh[fresh.length - 1];
-  if (!ev) return;
-  if (now < speechBusyUntil && (speechCoolUntil.get(ev.playerId) || 0) > now) return;
+  if (!ev) return false;
+  if (now < speechBusyUntil && (speechCoolUntil.get(ev.playerId) || 0) > now) return false;
   const who = state.players[ev.playerId];
   const screen = ensureScene().actorScreen?.(ev.playerId);
   ui.showBubble(ev.text, { name: who?.name, playerId: ev.playerId, x: screen?.x, y: screen?.y });
@@ -393,11 +393,12 @@ function playCharacterSpeech() {
   if (who) speak(who, ev.kind, { line: ev.text, bubble: false });
   speechCoolUntil.set(ev.playerId, now + SPEECH_COOLDOWN_MS);
   speechBusyUntil = now + SPEECH_COOLDOWN_MS;
+  return true;
 }
 function playCues() {
   if (!state) return;
   clearDepartedSpiritFx(state);
-  playCharacterSpeech();
+  const spokeSpeech = playCharacterSpeech();
   const cue = state.voiceCue;
   const spirit = state.spiritFx;
   const trigger = state.spiritTriggerFx;
@@ -406,10 +407,12 @@ function playCues() {
   const key = JSON.stringify({ cue, spirit: spirit?.at, trigger: trigger?.at, cut: cut?.at, up: up?.at, bomb: state.bombFx?.at, card: state.cardFx?.at });
   if (key === lastCueKey) return;
   lastCueKey = key;
+  let spokeSpirit = false;
   if (spirit?.line && spirit.at !== lastSpiritFxAt) {
     lastSpiritFxAt = spirit.at;
     ui.showSpiritBanner(spirit.line, spirit.desc || SPIRITS[spirit.id]?.desc);
     speakSpirit(spirit.line, spirit.id);
+    spokeSpirit = true;
     audio.play(spirit.good === false ? "spiritBad" : "spiritGood");
     ensureScene().playSpiritFx?.(spirit);
     ensureScene().zoomPulse?.();
@@ -419,6 +422,7 @@ function playCues() {
     ui.toast(trigger.toast || trigger.line);
     ui.showSpiritBanner(trigger.line, SPIRITS[trigger.id]?.name || "");
     speakSpirit(trigger.line, trigger.id);
+    spokeSpirit = true;
     audio.play(trigger.good === false ? "spiritBad" : "spiritGood");
     ensureScene().playSpiritFx?.(trigger);
   }
@@ -460,6 +464,10 @@ function playCues() {
     audio.play("card");
   }
   if (cue?.kind === "payRent") ensureScene().reactRent?.(cue.playerId, false);
+  if (cue && cue.playerId != null && !spokeSpeech && !spokeSpirit) {
+    const actor = state.players[cue.playerId];
+    if (actor) speak(actor, cue.kind, { ...cue, bubble: false });
+  }
   if (state.pending?.type === "toll" && state.pending.to != null) ensureScene().reactRent?.(state.pending.to, true);
   if (up) {
     audio.play("upgrade");
