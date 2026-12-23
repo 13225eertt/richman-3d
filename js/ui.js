@@ -8,6 +8,7 @@ import {
   CHARACTERS,
   LEVEL_NAMES,
   LOTTERY_COST,
+  MAGIC_SPELLS,
   NEWS,
   STOCKS,
   TILES,
@@ -585,6 +586,7 @@ function readAct(btn) {
   if (btn.dataset.stock) decision.stockId = btn.dataset.stock;
   if (btn.dataset.qty) decision.qty = Number(btn.dataset.qty);
   if (btn.dataset.card) decision.cardId = btn.dataset.card;
+  if (btn.dataset.spell) decision.spell = btn.dataset.spell;
   if (btn.dataset.vehicle) decision.vehicle = btn.dataset.vehicle;
   if (btn.dataset.uid) decision.uid = btn.dataset.uid;
   if (btn.dataset.liq != null && btn.dataset.liq !== "") decision.liqIndex = Number(btn.dataset.liq);
@@ -661,7 +663,7 @@ function modalHTML(state) {
         `<p class="lead">${esc(tileLabel(tile))}</p>
          <p class="muted">${esc(g.name)} · 地价 ${formatMoney(pnd.price)} 元 · 本街 ${set.n}/${set.total}${set.chain ? " · 连锁加租" : ""}${set.mono ? " · 整街翻倍 ×2" : ""}</p>
          <ul class="toll-list">${rows}</ul>
-         <p class="muted">可用 ${formatMoney(player.cash + player.deposit)} 元（含存款）</p>`,
+         <p class="muted">现金 ${formatMoney(player.cash)} 元。现金不够时请先到银行取款。</p>`,
         `<button type="button" class="btn ghost" data-act="no">放弃</button>
          <button type="button" class="btn primary" data-act="yes"${afford ? "" : " disabled"}>买入</button>`,
       );
@@ -734,6 +736,12 @@ function modalHTML(state) {
     return moneyHTML(state, player, pnd.type);
   }
   if (pnd.type === "shop") return shopHTML(state, player);
+  if (pnd.type === "magic") {
+    const opts = MAGIC_SPELLS.map((spell) =>
+      `<button type="button" class="choice" data-act="cast" data-spell="${spell.id}"><b>${esc(spell.name)}</b><small>${esc(spell.text)} 会随机落到一名在场玩家身上，也可能是自己。</small></button>`,
+    ).join("");
+    return sheet("魔法屋", `<p>选一道咒语。命运会随机点中一位还在场上的玩家。</p>${opts}`, "");
+  }
   if (pnd.type === "lottery") {
     return sheet(
       "彩票",
@@ -784,7 +792,7 @@ function moneyHTML(state, player, type) {
            <button type="button" class="btn" data-act="withdraw" data-amt="half">取一半</button>
            <button type="button" class="btn" data-act="withdraw" data-amt="all">全部取出</button>
          </div>
-         <p class="muted">存款日终计息，单日有上限。查税和均富只看现金，过路费不够时会自动取款。</p>`
+         <p class="muted">收入进银行，花钱用现金。存款日终计息。过路费、税款和罚款在现金不够时才会动用存款。</p>`
       : `<p class="muted">红涨绿跌。想存取现金，请走到银行。</p>`;
   return sheet(type === "bank" ? "银行" : "证券交易所", `${bankBits}<h3 style="margin-top:14px">股票</h3>${stocks}`, `<button type="button" class="btn primary" data-act="done">离开</button>`);
 }

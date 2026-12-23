@@ -118,12 +118,14 @@ function scoreStop(state, player, index) {
     return -tollOf(state, index) / 90;
   }
   if (tile.kind === "tax") return -16;
-  if (tile.kind === "hospital" || tile.kind === "jail") return -8;
+  if (tile.kind === "penalty") return -10;
+  if (tile.kind === "bonus" || tile.kind === "cardtile" || tile.kind === "points" || tile.kind === "minigame") return 10;
+  if (tile.kind === "magic") return 4;
   if (tile.kind === "lottery") return player.persona === "gambler" ? 14 : -3;
   if (tile.kind === "shop") return player.points >= 12 ? 12 : 1;
-  if (tile.kind === "bank") return player.cash > reserveOf(player.persona) ? 10 : 2;
+  if (tile.kind === "bank") return player.cash < reserveOf(player.persona) ? 14 : 6;
   if (tile.kind === "stock") return player.persona === "gambler" ? 11 : 4;
-  if (tile.kind === "fate" || tile.kind === "news" || tile.kind === "park" || tile.kind === "start") return 6;
+  if (tile.kind === "fate" || tile.kind === "news" || tile.kind === "start") return 6;
   return 0;
 }
 
@@ -425,9 +427,10 @@ function decideMoneyPlace(state, player, pnd) {
   }
   if (pnd.type === "bank") {
     const reserve = reserveOf(player.persona);
-    if (player.cash > reserve + 1500) return { act: "deposit", amount: player.cash - reserve };
-    if (player.cash < 1200 && player.deposit > 0) {
-      return { act: "withdraw", amount: Math.min(player.deposit, Math.max(500, reserve - player.cash)) };
+    const targetCash = Math.max(reserve, 8000);
+    if (player.cash > targetCash + 4000) return { act: "deposit", amount: player.cash - targetCash };
+    if (player.cash < targetCash && player.deposit > 0) {
+      return { act: "withdraw", amount: Math.min(player.deposit, Math.max(1000, targetCash - player.cash)) };
     }
   }
   return { act: "done" };
@@ -447,7 +450,7 @@ export function decide(state) {
 
   switch (pnd.type) {
     case "detain":
-      if (funds(player) >= pnd.bail + Math.min(4000, reserveOf(player.persona))) return { act: "bail" };
+      if (player.cash >= pnd.bail + Math.min(4000, reserveOf(player.persona))) return { act: "bail" };
       return { act: "serve" };
     case "buy":
     case "buyLarge":
@@ -476,6 +479,12 @@ export function decide(state) {
     case "fate":
     case "news":
       return { act: pnd.type === "toll" || pnd.type === "tax" ? "pay" : "ack" };
+    case "magic": {
+      const good = ["gainCards", "goodSpirit"];
+      const bad = ["jail", "bankAll", "halfHand", "badSpirit"];
+      const pool = player.persona === "aggressive" ? bad : good;
+      return { act: "cast", spell: pool[Math.abs(player.id + (state.day || 1)) % pool.length] };
+    }
     case "raise": {
       if (player.cash >= pnd.amount) return { act: "pay" };
       const gap = pnd.amount - player.cash;
@@ -532,6 +541,8 @@ export function decide(state) {
       if (pnd.plays >= 3) return { act: "leave" };
       if (player.persona === "gambler" && pnd.plays < 3 && player.cash > 4000) return { act: "again" };
       return { act: "leave" };
+    case "magic":
+      return { act: "cast", spell: "gainCards" };
     default:
       return { act: "ack" };
   }

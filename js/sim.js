@@ -1,8 +1,8 @@
 /** Headless rules check. Run: node js/sim.js */
 import fs from "node:fs";
-import { CHARACTERS, GROUPS, SALARY, TILES, LINKS } from "./data.js";
+import { CHARACTERS, GROUPS, LANDMARKS, SALARY, TILES, LINKS } from "./data.js";
 import { keyOut } from "./chroma.js";
-import { PATH, tileXY } from "./util.js";
+import { INNER_START, OUTER_LEN, PATH, tileXY } from "./util.js";
 import {
   applyDecision,
   createGame,
@@ -22,7 +22,7 @@ function assert(cond, msg) {
 }
 
 function checkBoard() {
-  assert(TILES.length >= 56 && TILES.length <= 80, `格子数是 ${TILES.length}`);
+  assert(TILES.length >= 80 && TILES.length <= 120, `格子数是 ${TILES.length}`);
   assert(PATH.length === TILES.length, "路径和格子数量不一致");
   const forks = TILES.filter((t) => t.fork);
   assert(forks.length >= 4, "应该有岔路口");
@@ -39,8 +39,11 @@ function checkBoard() {
   }
   const props = TILES.filter((t) => t.kind === "property");
   assert(props.length >= 20, "地产太少");
-  assert(TILES.some((t) => t.kind === "jail"), "缺少大牢");
-  assert(TILES.some((t) => t.kind === "hospital"), "缺少医馆");
+  assert(!TILES.some((t) => t.kind === "jail" || t.kind === "hospital"), "医院和监狱不应再占路面格子");
+  assert(LANDMARKS.hospital && LANDMARKS.jail, "缺少医院或监狱地标");
+  for (const kind of ["bonus", "penalty", "cardtile", "points", "magic", "minigame"]) {
+    assert(TILES.some((t) => t.kind === kind), `缺少${kind}格子`);
+  }
 }
 
 function make(seed, days = 12, n = 4) {
@@ -80,14 +83,16 @@ function resolveForks(state) {
 
 function scripted() {
   const state = make(7, 8, 2);
-  state.players[0].pos = 47;
-  state.players[0].from = 42;
+  state.players[0].pos = OUTER_LEN - 1;
+  state.players[0].from = OUTER_LEN - 2;
   state.beganTurn = true;
-  const before = state.players[0].cash;
+  const beforeCash = state.players[0].cash;
+  const beforeDep = state.players[0].deposit;
   rollAndMove(state, 1);
   resolveForks(state);
   assert(state.players[0].pos === 0, `没有停在起点，停在 ${state.players[0].pos}`);
-  assert(state.players[0].cash === before + SALARY, "经过起点没有发薪水");
+  assert(state.players[0].cash === beforeCash, "薪水不应进入现金");
+  assert(state.players[0].deposit === beforeDep + SALARY, "经过起点没有把薪水存进银行");
 
   const state2 = make(3, 8, 2);
   state2.players[0].pos = 1;
@@ -106,9 +111,10 @@ function scripted() {
   settleLanding(state3);
   assert(state3.pending?.type === "buy", "空地应该可以买");
   const price = state3.pending.price;
+  const cashBeforeBuy = state3.players[0].cash;
   applyDecision(state3, { act: "yes" });
   assert(state3.props[1].owner === 0, "购买失败");
-  assert(state3.players[0].cash === 18000 - price, "买地扣款不对");
+  assert(state3.players[0].cash === cashBeforeBuy - price, "买地扣款不对");
 
   state3.props[1].level = 1;
   state3.players[1].pos = 1;
@@ -121,9 +127,11 @@ function scripted() {
   assert(state3.pending?.type === "toll", "应该收过路费");
   const due = state3.pending.amount;
   assert(due === tollOf(state3, 1), "过路费计算不一致");
+  const payerCash = state3.players[1].cash;
+  const ownerDep = state3.players[0].deposit;
   applyDecision(state3, { act: "pay" });
-  assert(state3.players[1].cash === 18000 - due, "过路费没扣");
-  assert(state3.players[0].cash === 18000 - price + due, "过路费没进账");
+  assert(state3.players[1].cash === payerCash - due, "过路费没扣");
+  assert(state3.players[0].deposit === ownerDep + due, "过路费应进入地主存款");
 
   const large = make(12, 6, 2);
   const largeTile = TILES.findIndex((t) => t.large);
@@ -145,42 +153,50 @@ function scripted() {
 
   const fork = make(5, 6, 2);
   fork.players[0].pos = 0;
-  fork.players[0].from = 47;
+  fork.players[0].from = OUTER_LEN - 1;
   fork.beganTurn = true;
   rollAndMove(fork, 1);
   assert(fork.pending?.type === "fork" || fork.players[0].pos !== 0, "起点岔路应该能走出去");
   if (fork.pending?.type === "fork") {
-    const pick = fork.pending.options.includes(48) ? 48 : fork.pending.options[0];
+    const pick = fork.pending.options.includes(INNER_START) ? INNER_START : fork.pending.options[0];
     applyDecision(fork, { act: "fork", next: pick });
     assert(fork.players[0].pos === pick, "岔路选择没有生效");
   }
 
   const jail = make(6, 6, 2);
-  jail.players[0].pos = TILES.findIndex((t) => t.kind === "jail");
   jail.beganTurn = true;
-  jail.needLanding = true;
-  settleLanding(jail);
-  assert(jail.players[0].detainWhere === "jail" && jail.players[0].detained > 0, "踩大牢应被关押");
-  assert(jail.cutin?.kind === "jail", "踩大牢应触发一次关押切入");
-  const jailCutAt = jail.cutin.at;
-  jail.beganTurn = false;
-  jail.pending = null;
-  startTurn(jail);
-  assert(jail.pending?.type === "detain", "关押回合应进入休息决策");
-  assert(jail.cutin?.at === jailCutAt, "关在牢里休息时不应反复刷新切入");
+  jail.players[0].cards = [{ uid: "walk", id: "sleepwalk" }];
+  jail.players[0].pos = 3;
+  assert(useCard(jail, "walk", 0).ok, "梦游卡应能对自己使用");
+  jail.players[0].sleepwalk = 0;
+  jail.players[0].cards = [{ uid: "sum", id: "summon" }];
+  jail.cardsUsed = 0;
+  jail.boardSpirits = [{ id: "angel", tile: 4 }];
+  assert(useCard(jail, "sum", null).ok && jail.players[0].spirit === "angel", "请神卡应召来好神仙");
 
   const hosp = make(8, 6, 2);
-  hosp.players[0].pos = TILES.findIndex((t) => t.kind === "hospital");
   hosp.beganTurn = true;
-  hosp.needLanding = true;
-  settleLanding(hosp);
-  assert(hosp.players[0].detainWhere === "hospital" && hosp.players[0].detained > 0, "踩医馆应休息");
-  assert(hosp.cutin?.kind === "hospital", "踩医馆应触发一次休息切入");
+  hosp.players[0].pos = 5;
+  hosp.players[0].from = 4;
+  hosp.players[0].vehicle = "car";
+  hosp.items = [{ tile: 5, kind: "bomb", ownerId: 1 }];
+  hosp.needLanding = false;
+  hosp.hasRolled = true;
+  hosp.moveState = null;
+  hosp.players[0].pos = 4;
+  hosp.dog = { pos: 20, dir: 1 };
+  rollAndMove(hosp, 1);
+  resolveForks(hosp);
+  assert(hosp.players[0].detainWhere === "hospital" && hosp.players[0].detained > 0, "踩炸弹应进医院");
+  assert(hosp.players[0].vehicle === "foot", "炸弹应毁掉载具");
+  assert(hosp.players[0].pos === LANDMARKS.hospital.entry, "住院应回到医院入口格");
+  assert(hosp.cutin?.kind === "hospital", "住院应触发一次休息切入");
   const hospCutAt = hosp.cutin.at;
   hosp.beganTurn = false;
   hosp.pending = null;
   startTurn(hosp);
-  assert(hosp.cutin?.at === hospCutAt, "在医馆休息时不应反复刷新切入");
+  assert(hosp.pending?.type === "detain", "住院回合应进入休息决策");
+  assert(hosp.cutin?.at === hospCutAt, "在医院休息时不应反复刷新切入");
 
   const state4 = make(11, 6, 2);
   state4.players[0].cards.push({ uid: "t1", id: "equal" });

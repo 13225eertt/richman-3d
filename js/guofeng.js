@@ -38,6 +38,8 @@ const CARD_LOOK = {
   turtle: { bg: ["#1d3a28", "#2f7a4a"], ink: "#d8ffd8", mark: "龟" },
   reverse: { bg: ["#2a1d3a", "#6a3a8a"], ink: "#f0d8ff", mark: "转" },
   monster: { bg: ["#24142a", "#5a2d6a"], ink: "#f0d8ff", mark: "兽" },
+  summon: { bg: ["#3a2a12", "#c4a046"], ink: "#fff4c8", mark: "神" },
+  sleepwalk: { bg: ["#1d243a", "#3a4a8a"], ink: "#d8e4ff", mark: "梦" },
 };
 
 const cardArtCache = new Map();

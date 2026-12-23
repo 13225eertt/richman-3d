@@ -16,7 +16,7 @@ const larges = TILES.filter((t) => t.large);
 assert(larges.length === 4, `大地数量应是 4，实际 ${larges.length}`);
 const smallLots = TILES.filter((t) => t.kind === "property" && !t.large);
 assert(smallLots.length >= 40, `小地太少：${smallLots.length}`);
-const need = { start: 1, bank: 1, shop: 4, fate: 3, news: 3, lottery: 2, tax: 1, hospital: 1, jail: 1, stock: 1 };
+const need = { start: 1, bank: 1, shop: 4, fate: 2, news: 2, lottery: 2, tax: 1, stock: 1, bonus: 1, penalty: 1, cardtile: 1, points: 1, magic: 1, minigame: 1 };
 for (const [kind, count] of Object.entries(need)) {
   const got = TILES.filter((t) => t.kind === kind).length;
   assert(got >= count, `${kind} 特殊格少了：${got} < ${count}`);
@@ -103,17 +103,17 @@ function finishDay(state) {
     endTurn(state);
   }
 }
-for (let d = 0; d < 7; d++) finishDay(week);
-assert(week.day === 8, `第 7 天结束后应进入第 8 日，实际 ${week.day}`);
-assert(week.priceIndex === 2, `第 2 周物价应为 ×2，实际 ${week.priceIndex}`);
-assert(/物价指数上涨至 ×2/.test(week.log.map((x) => x.text).join("\n")), "新的一周应公告物价上涨");
+for (let d = 0; d < 15; d++) finishDay(week);
+assert(week.day === 16, `第 15 天结束后应进入第 16 日，实际 ${week.day}`);
+assert(week.priceIndex === 2, `第 16 日物价应为 ×2，实际 ${week.priceIndex}`);
+assert(/物价指数上涨至 ×2/.test(week.log.map((x) => x.text).join("\n")), "满 15 日应公告物价上涨");
 const toll2 = computeToll(week, 1, 1, 0);
 assert(toll2 === toll1 * 2, `物价 ×2 应让过路费翻倍，${toll1} -> ${toll2}`);
 
 let minPitch = Infinity;
-for (let i = 0; i < 48; i++) {
+for (let i = 0; i < 64; i++) {
   const a = PATH[i];
-  const b = PATH[(i + 1) % 48];
+  const b = PATH[(i + 1) % 64];
   minPitch = Math.min(minPitch, Math.hypot(b[0] - a[0], b[1] - a[1]));
 }
 assert(minPitch >= CELL_PITCH - 0.01, `直街格子间距应约为 ${CELL_PITCH}，实际最小 ${minPitch}`);

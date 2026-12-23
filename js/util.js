@@ -12,11 +12,13 @@ export function mod(n, len) {
 
 export const CELL_PITCH = 2;
 export const TILE_TOP_Y = 0.57;
-export const OUTER_HALF = 12;
-export const INNER_HALF = 6;
-export const OUTER_LEN = 48;
-export const INNER_LEN = 24;
-export const INNER_START = 48;
+export const LOT_PAD_Y = 0.3;
+export const LOT_FLOOR_Y = 0.34;
+export const OUTER_HALF = 16;
+export const INNER_HALF = 8;
+export const OUTER_LEN = 64;
+export const INNER_LEN = 32;
+export const INNER_START = 64;
 export const SMALL_LOT_SIZE = 1.88;
 export const LARGE_LOT_SIZE = 3.76;
 export const SMALL_LOT_DIST = 1.92;
@@ -43,10 +45,10 @@ function squareLoop(count, half) {
   return pts;
 }
 
-/** Outer square loop (0-47) then inner square island (48-71). [x, z] */
+/** Outer square loop (0-63) then inner square island (64-95). [x, z] */
 export const PATH = [...squareLoop(OUTER_LEN, OUTER_HALF), ...squareLoop(INNER_LEN, INNER_HALF)];
 
-const BRIDGES = new Set([0, 12, 24, 36, 48, 54, 60, 66]);
+const BRIDGES = new Set([0, 16, 32, 48, 64, 72, 80, 88]);
 
 export function isInner(index) {
   return index >= INNER_START;
@@ -83,6 +85,7 @@ export function tilePose(index) {
     yaw: Math.atan2(dx, dz),
     lotX: hasLot ? p[0] + nx * dist : p[0],
     lotZ: hasLot ? p[1] + nz * dist : p[1],
+    lotFloorY: LOT_FLOOR_Y,
     nx,
     nz,
     bridge: BRIDGES.has(i),
@@ -91,6 +94,11 @@ export function tilePose(index) {
     large,
     hasLot,
   };
+}
+
+export function buildingAnchor(index) {
+  const pose = tilePose(index);
+  return { x: pose.lotX, y: LOT_FLOOR_Y, z: pose.lotZ, lotX: pose.lotX, lotZ: pose.lotZ, lotFloorY: LOT_FLOOR_Y };
 }
 
 export function tileXY(index) {

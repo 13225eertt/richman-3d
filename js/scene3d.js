@@ -1,9 +1,9 @@
 /** Pure 3D stylized cartoon board in the Richman 10 sample-A look. */
 
 import * as THREE from "three";
-import { GROUPS, LINKS, SPIRITS, TILES } from "./data.js";
+import { GROUPS, LANDMARKS, LINKS, SPIRITS, TILES } from "./data.js";
 import { forkBranchPath } from "./engine.js";
-import { TILE_TOP_Y, tilePose, wait } from "./util.js";
+import { LOT_FLOOR_Y, TILE_TOP_Y, tilePose, wait } from "./util.js";
 import { applyGuofengTextures, buildProperty, makeArchBridge, makeBoat, makeLantern, makeLotPad, makeLotusPond, makePavilionSilhouette, makeRoadTile, makeRoundTree, makeWillow, mats, waterMaterial } from "./build3d.js";
 import { LOOK_ART, SPIRIT_HALO, charUrl, contactShadow, loadGuofeng } from "./guofeng.js";
 import { DIE_FACE_ORDER, dieFaceQuaternion, diceBadgeText } from "./dice.js";
@@ -14,7 +14,10 @@ import {
   makeBanishBeam,
   makeCartoonArrowSign,
   makeCartoonDie,
+  makeCartoonDog,
+  makeCartoonHospital,
   makeCartoonMine,
+  makeCartoonPrison,
   makeCartoonRoadblock,
   makeCartoonSpirit,
   makeCartoonTurtle,
@@ -168,12 +171,18 @@ const KIND_FACE = {
   shop: { fg: "#1f8a45", icon: "🏪", title: "商店" },
   fate: { fg: "#1d6dcc", icon: "☯", title: "命运" },
   news: { fg: "#2a6aa8", icon: "✦", title: "机会" },
-  hospital: { fg: "#c43b4a", icon: "✚", title: "医馆" },
-  jail: { fg: "#2c3340", icon: "牢", title: "大牢" },
+  hospital: { fg: "#c43b4a", icon: "✚", title: "医院" },
+  jail: { fg: "#2c3340", icon: "牢", title: "监狱" },
   park: { fg: "#2f8a4a", icon: "柳", title: "柳荫" },
   lottery: { fg: "#c49212", icon: "元", title: "元宝" },
   tax: { fg: "#6a5a48", icon: "税", title: "税务" },
   stock: { fg: "#c47a28", icon: "券", title: "证券" },
+  bonus: { fg: "#c49212", icon: "¥", title: "加钱" },
+  penalty: { fg: "#5c6570", icon: "罚", title: "扣钱" },
+  cardtile: { fg: "#1d6dcc", icon: "卡", title: "拾卡" },
+  points: { fg: "#c47a28", icon: "券", title: "点券" },
+  magic: { fg: "#7a4ea3", icon: "魔", title: "魔法屋" },
+  minigame: { fg: "#d45a2a", icon: "玩", title: "小游戏" },
 };
 
 function tileFaceMaterial(tex) {
@@ -212,10 +221,16 @@ function tileTexture(tile) {
       fate: { icon: "♡", label: "命运", color: "#8a2458" },
       news: { icon: "☆", label: "机会", color: "#4a2878" },
       hospital: { icon: "+", label: "医院", color: "#b42332" },
-      jail: { icon: "STOP", label: "大牢", color: "#2c3340" },
+      jail: { icon: "STOP", label: "监狱", color: "#2c3340" },
       park: { icon: "柳", label: tile.name, color: "#1f6a38" },
       tax: { icon: "税", label: "税务", color: "#6a3a08" },
       stock: { icon: "券", label: "证券", color: "#6a3a08" },
+      bonus: { icon: "¥", label: "加钱", color: "#8a5a08" },
+      penalty: { icon: "罚", label: "扣钱", color: "#3a4250" },
+      cardtile: { icon: "卡", label: "拾卡", color: "#1d4f9a" },
+      points: { icon: "券", label: "点券", color: "#8a4a08" },
+      magic: { icon: "魔", label: "魔法屋", color: "#5a2a88" },
+      minigame: { icon: "玩", label: "小游戏", color: "#a33a18" },
       property: { icon: tile.large ? "◆" : "●", label: tile.name, color: ink },
     };
     const mark = marks[tile.kind] || { icon: "?", label: tile.name, color: ink };
@@ -802,7 +817,7 @@ export function createCityScene(canvas, hooks = {}) {
   pond.position.set(0.15, 0.02, 0.1);
   pond.scale.setScalar(0.72);
   scene.add(pond);
-  const island = makeIslandPad(16.8, 16.8, 0xf2eeff, 0xb48cf2);
+  const island = makeIslandPad(22.4, 22.4, 0xf2eeff, 0xb48cf2);
   island.position.set(0, -0.08, 0);
   scene.add(island);
   function districtPlatform(indices) {
@@ -826,10 +841,10 @@ export function createCityScene(canvas, hooks = {}) {
     plat.position.set((minX + maxX) / 2, -0.1, (minZ + maxZ) / 2);
     scene.add(plat);
   }
-  districtPlatform(TILES.filter((t) => t.index <= 11).map((t) => t.index));
-  districtPlatform(TILES.filter((t) => t.index >= 12 && t.index <= 23).map((t) => t.index));
-  districtPlatform(TILES.filter((t) => t.index >= 24 && t.index <= 35).map((t) => t.index));
-  districtPlatform(TILES.filter((t) => t.index >= 36 && t.index <= 47).map((t) => t.index));
+  districtPlatform(TILES.filter((t) => t.index <= 15).map((t) => t.index));
+  districtPlatform(TILES.filter((t) => t.index >= 16 && t.index <= 31).map((t) => t.index));
+  districtPlatform(TILES.filter((t) => t.index >= 32 && t.index <= 47).map((t) => t.index));
+  districtPlatform(TILES.filter((t) => t.index >= 48 && t.index <= 63).map((t) => t.index));
   const willowLayer = new THREE.Group();
   scene.add(willowLayer);
   function plantWillows() {
@@ -894,7 +909,7 @@ export function createCityScene(canvas, hooks = {}) {
   }
   function placeForkBridges() {
     const seen = new Set();
-        const cross = new Set(["0-48", "12-54", "24-60", "36-66"]);
+        const cross = new Set(["0-64", "16-72", "32-80", "48-88"]);
     for (const tile of TILES) {
       if (!tile.fork) continue;
       for (const nb of LINKS[tile.index] || []) {
@@ -925,6 +940,17 @@ export function createCityScene(canvas, hooks = {}) {
     }
   }
   placeForkBridges();
+  const hospitalMesh = makeCartoonHospital();
+  hospitalMesh.position.set(LANDMARKS.hospital.x, 0, LANDMARKS.hospital.z);
+  hospitalMesh.rotation.y = 0.7;
+  hospitalMesh.scale.setScalar(1.45);
+  scene.add(hospitalMesh);
+  const prisonMesh = makeCartoonPrison();
+  prisonMesh.position.set(LANDMARKS.jail.x, 0, LANDMARKS.jail.z);
+  prisonMesh.rotation.y = -0.7;
+  prisonMesh.scale.setScalar(1.45);
+  scene.add(prisonMesh);
+  let dogMesh = null;
   void winTex;
 
   const tileRoots = [];
@@ -962,7 +988,7 @@ export function createCityScene(canvas, hooks = {}) {
       root.userData.lotCurb = lot.curb;
       root.userData.lotWalls = lot.walls || [];
       root.userData.lotSkirt = lot.skirt || null;
-      content.position.set(ox, 0.34, oz);
+      content.position.set(ox, LOT_FLOOR_Y, oz);
       mark.position.set(ox, 0.22, oz);
     } else {
       content.position.y = 0.22;
@@ -1381,6 +1407,10 @@ export function createCityScene(canvas, hooks = {}) {
     const accent = owner ? new THREE.Color(owner.color).getHex() : 0xaca69e;
     paintLot(slot, accent, !!owner);
     if (tile.kind === "property") {
+      const pose = tilePose(tile.index);
+      slot.content.position.set(pose.lotX - pose.x, LOT_FLOOR_Y, pose.lotZ - pose.z);
+      slot.content.scale.setScalar(1);
+      slot.grow = null;
       buildProperty(slot.content, prop && prop.owner != null && !prop.mortgaged ? prop.level : 0, accent, !!owner, !!tile.large, prop?.building);
       if (owner) {
         const flag = makeFlag(accent);
@@ -1545,7 +1575,9 @@ export function createCityScene(canvas, hooks = {}) {
         g.userData.spiritMesh = spirit;
       }
     }
-    const p = worldOf(index);
+    const held = player.detained > 0 && (player.detainWhere === "hospital" || player.detainWhere === "jail");
+    const mark = held ? LANDMARKS[player.detainWhere] : null;
+    const p = mark ? { x: mark.x, z: mark.z + 1.35 } : worldOf(index);
     const off = slotOffset(player.id, player.vehicle);
     g.position.set(p.x + off.ox, standY(hop || 0), p.z + off.oz);
     if ((player.vehicle === "moto" || player.vehicle === "car") && g.userData.driveYaw != null) {
@@ -1587,6 +1619,15 @@ export function createCityScene(canvas, hooks = {}) {
       monsterMesh.position.set(p.x, TILE_TOP_Y, p.z);
       monsterMesh.visible = true;
     } else if (monsterMesh) monsterMesh.visible = false;
+    if (state.dog) {
+      if (!dogMesh) {
+        dogMesh = makeCartoonDog();
+        scene.add(dogMesh);
+      }
+      const p = worldOf(state.dog.pos);
+      dogMesh.position.set(p.x - 0.28, TILE_TOP_Y, p.z - 0.22);
+      dogMesh.visible = true;
+    } else if (dogMesh) dogMesh.visible = false;
   }
 
   function sync(state) {
@@ -2149,6 +2190,7 @@ export function createCityScene(canvas, hooks = {}) {
         slot.content.scale.setScalar(Math.min(1.08, bounce));
         if (slot.grow >= 1.35) {
           slot.content.scale.setScalar(1);
+          slot.content.position.y = LOT_FLOOR_Y;
           slot.grow = null;
         }
       }
@@ -2288,7 +2330,7 @@ export function createCityScene(canvas, hooks = {}) {
       const slot = tileRoots[info.tile];
       if (slot) {
         slot.content.scale.setScalar(0.2);
-        slot.content.position.y += 0.35;
+        slot.content.position.y = LOT_FLOOR_Y;
         slot.grow = 0.2;
       }
     },
@@ -2395,7 +2437,7 @@ export function createCityScene(canvas, hooks = {}) {
       cam.follow = false;
       cam.tx = 0;
       cam.tz = 0;
-      cam.dist = 64;
+      cam.dist = 78;
       cam.pitch = 0.95;
       cam.yaw = 0.7;
     },
@@ -2430,15 +2472,72 @@ export function createCityScene(canvas, hooks = {}) {
     frameOwned() {
       cam.follow = false;
       const a = tilePose(1);
-      const b = tilePose(4);
-      cam.tx = (a.lotX + b.x) / 2;
-      cam.tz = (a.lotZ + b.z) / 2;
-      cam.dist = 16.5;
-      cam.pitch = 0.72;
-      cam.yaw = 0.58;
+      const b = tilePose(10);
+      cam.tx = -15.4;
+      cam.tz = 13.8;
+      cam.dist = 22;
+      cam.pitch = 0.7;
+      cam.yaw = 0.18;
+    },
+    frameLandmarks() {
+      cam.follow = false;
+      cam.tx = 0;
+      cam.tz = 0;
+      cam.dist = 152;
+      cam.pitch = 1.12;
+      cam.yaw = 0.12;
+    },
+    lookAt(x, z, dist = 18) {
+      cam.follow = false;
+      cam.tx = x;
+      cam.tz = z;
+      cam.dist = dist;
+      cam.pitch = 0.82;
+      cam.yaw = 0.4;
+    },
+    frameSpecials() {
+      cam.follow = false;
+      const a = tilePose(6);
+      const b = tilePose(12);
+      cam.tx = (a.x + b.x) / 2;
+      cam.tz = (a.z + b.z) / 2;
+      cam.dist = 26;
+      cam.pitch = 0.94;
+      cam.yaw = 0.32;
     },
     pose() {
       return { dist: cam.dist, follow: cam.follow, tx: cam.tx, tz: cam.tz };
+    },
+    inspectBuildings() {
+      const out = [];
+      for (const tile of TILES) {
+        if (tile.kind !== "property") continue;
+        const slot = tileRoots[tile.index];
+        const mesh = slot?.content?.userData?.buildingMesh;
+        if (!mesh) continue;
+        const world = new THREE.Vector3();
+        mesh.getWorldPosition(world);
+        const pose = tilePose(tile.index);
+        out.push({
+          index: tile.index,
+          large: !!tile.large,
+          x: world.x,
+          y: world.y,
+          z: world.z,
+          lotX: pose.lotX,
+          lotZ: pose.lotZ,
+          lotFloorY: LOT_FLOOR_Y,
+          roadX: pose.x,
+          roadZ: pose.z,
+        });
+      }
+      return out;
+    },
+    landmarks() {
+      return {
+        hospital: { x: hospitalMesh.position.x, z: hospitalMesh.position.z },
+        jail: { x: prisonMesh.position.x, z: prisonMesh.position.z },
+      };
     },
     resize,
     renderer,

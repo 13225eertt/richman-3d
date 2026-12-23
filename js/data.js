@@ -1,21 +1,28 @@
 /** Static board, cards, and copy. Original names and numbers — not taken from any commercial edition. */
 
-export const SALARY = 1600;
-export const START_CASH = 18000;
-export const START_CASH_OPTIONS = [18000, 30000, 50000, 100000];
+export const SALARY = 2000;
+export const START_CASH = 100000;
+export const START_CASH_OPTIONS = [50000, 100000, 200000, 300000];
 export function normalizeStartingCash(value) {
   const n = Number(value);
   return START_CASH_OPTIONS.includes(n) ? n : START_CASH;
+}
+export function splitStartingFunds(total) {
+  const n = normalizeStartingCash(total);
+  const half = Math.floor(n / 2);
+  return { cash: half, deposit: n - half };
 }
 export const START_POINTS = 24;
 export const HAND_LIMIT = 8;
 export const MAX_CARDS_PER_TURN = 3;
 export const BASE_INTEREST = 0.02;
 export const LOTTERY_COST = 500;
+export const PRICE_INDEX_DAYS = 15;
 export const LEVEL_NAMES = ["空地", "小铺", "茶楼", "宝塔", "聚宝阁"];
 export const LARGE_LEVEL_NAMES = ["空地", "一级", "二级", "三级", "四级", "五级"];
 export const SMALL_MAX_LEVEL = 4;
 export const LARGE_MAX_LEVEL = 5;
+export const MATCH_DAY_OPTIONS = [30, 60, 90, 0];
 
 export const CHARACTERS = [
   { id: "shu", name: "阿宁", emoji: "🧒", color: "#e53935", persona: "aggressive", blurb: "红金锦衣少年", art: "aning", talent: "买地 9 折", talentDesc: "购买无主土地时享受 9 折。" },
@@ -44,10 +51,10 @@ export function maxDiceOf(vehicle) {
 }
 
 export const GROUPS = [
-  { name: "荷花水坊", color: "#d64545", land: 1400, toll: 220, up: [700, 1100, 1800, 2600], large: 4600, largeUp: [2000, 3200, 4400, 5600] },
-  { name: "青石集市", color: "#2b7bb9", land: 1800, toll: 300, up: [900, 1400, 2200, 3200], large: 5400, largeUp: [2400, 3600, 4800, 6200] },
-  { name: "朱雀长街", color: "#d4a20a", land: 2400, toll: 420, up: [1200, 1900, 2900, 4200], large: 6400, largeUp: [2800, 4200, 5600, 7200] },
-  { name: "聚宝内岛", color: "#2e9a62", land: 3000, toll: 560, up: [1500, 2400, 3600, 5200], large: 7600, largeUp: [3400, 5000, 6600, 8400] },
+  { name: "荷花水坊", color: "#d64545", land: 1000, toll: 180, up: [500, 800, 1200, 2000], large: 3000, largeUp: [1500, 2000, 2500, 3000] },
+  { name: "青石集市", color: "#2b7bb9", land: 1400, toll: 240, up: [550, 880, 1320, 2200], large: 3600, largeUp: [1600, 2100, 2600, 3100] },
+  { name: "朱雀长街", color: "#d4a20a", land: 1800, toll: 320, up: [600, 960, 1440, 2400], large: 4200, largeUp: [1700, 2200, 2700, 3200] },
+  { name: "聚宝内岛", color: "#2e9a62", land: 2400, toll: 400, up: [650, 1040, 1560, 2600], large: 5000, largeUp: [1800, 2300, 2800, 3300] },
 ];
 
 export const LARGE_BUILDINGS = {
@@ -89,9 +96,15 @@ const KIND_EMOJI = {
   tax: "🏛️",
   stock: "📈",
   property: "🏘️",
+  bonus: "💰",
+  penalty: "💸",
+  cardtile: "🃏",
+  points: "🎫",
+  magic: "✨",
+  minigame: "🎮",
 };
 
-/** 72 tiles: outer square loop 0–47, inner square island 48–71. */
+/** 96 tiles: outer square loop 0–63, inner square island 64–95. Hospital and prison sit off the road. */
 const RAW = [
   ["start", "起点", 0],
   ["prop", "柳岸巷", 0],
@@ -99,72 +112,96 @@ const RAW = [
   ["prop", "浣纱埠", 0],
   ["prop", "荷香里", 0],
   ["prop", "听雨巷", 0],
-  ["park", "听雨角", 0],
-  ["prop", "青石巷", 1],
-  ["prop", "茶马铺", 1],
-  ["prop", "布庄街", 1],
-  ["prop", "灯市口", 1],
-  ["prop", "米行街", 1],
-  ["lottery", "元宝", 1],
-  ["prop", "酱园弄", 1],
-  ["prop", "灯笼巷", 1],
+  ["bonus", "加钱", 0],
+  ["prop", "青石巷", 0],
+  ["prop", "茶马铺", 0],
+  ["prop", "布庄街", 0],
+  ["large", "荷香坊", 0],
+  ["shop", "商店", 0],
+  ["cardtile", "拾卡", 0],
+  ["prop", "灯市口", 0],
+  ["prop", "米行街", 0],
+  ["prop", "酱园弄", 0],
   ["fate", "命运", 1],
+  ["prop", "朱雀坊", 1],
+  ["prop", "状元巷", 1],
+  ["prop", "绣楼街", 1],
+  ["prop", "鼓楼巷", 1],
+  ["prop", "长街口", 1],
+  ["penalty", "扣钱", 1],
+  ["prop", "南市巷", 1],
+  ["prop", "绣坊街", 1],
+  ["prop", "鼓楼前", 1],
   ["large", "集市口", 1],
   ["shop", "商店", 1],
-  ["park", "柳荫角", 1],
-  ["prop", "朱雀坊", 2],
-  ["prop", "状元巷", 2],
-  ["prop", "绣楼街", 2],
-  ["prop", "鼓楼巷", 2],
-  ["prop", "长街口", 2],
-  ["park", "长街桥", 2],
-  ["prop", "南市巷", 2],
-  ["prop", "绣坊街", 2],
-  ["prop", "鼓楼前", 2],
+  ["points", "点券", 1],
+  ["prop", "东市口", 1],
+  ["prop", "归帆埠", 1],
+  ["prop", "望湖楼", 1],
   ["news", "机会", 2],
+  ["prop", "东桥头", 2],
+  ["prop", "金鳞街", 2],
+  ["prop", "花市口", 2],
+  ["prop", "珠市街", 2],
+  ["prop", "莲汀巷", 2],
+  ["magic", "魔法屋", 2],
+  ["prop", "金鳞里", 2],
+  ["prop", "宝珠巷", 2],
+  ["prop", "玉带巷", 2],
   ["large", "朱雀台", 2],
-  ["park", "望湖角", 2],
-  ["prop", "东市口", 3],
-  ["prop", "归帆埠", 3],
-  ["prop", "望湖楼", 3],
-  ["prop", "东桥头", 3],
-  ["prop", "金鳞街", 3],
-  ["news", "机会", 3],
-  ["prop", "花市口", 3],
-  ["prop", "珠市街", 3],
-  ["shop", "商店", 3],
-  ["fate", "命运", 3],
-  ["large", "东岸坊", 3],
-  ["park", "荷风角", 3],
-  ["bank", "钱庄", 0],
-  ["jail", "大牢", 1],
-  ["hospital", "医馆", 2],
-  ["tax", "税务局", 3],
-  ["large", "荷香坊", 0],
-  ["park", "南岛口", 3],
-  ["prop", "莲汀巷", 3],
-  ["prop", "金鳞里", 3],
-  ["park", "莲池角", 3],
-  ["prop", "宝珠巷", 3],
-  ["prop", "玉带巷", 3],
-  ["lottery", "彩票", 3],
-  ["prop", "玉带桥", 3],
-  ["prop", "西岛口", 3],
-  ["park", "西岛角", 3],
-  ["prop", "回澜亭", 3],
+  ["lottery", "彩票", 2],
+  ["minigame", "小游戏", 2],
+  ["prop", "玉带桥", 2],
+  ["prop", "西岛口", 2],
+  ["prop", "回澜亭", 2],
+  ["bank", "钱庄", 3],
   ["prop", "北岛台", 3],
-  ["fate", "命运", 3],
   ["prop", "藏珍坞", 3],
   ["prop", "聚宝巷", 3],
-  ["park", "北岛角", 3],
   ["prop", "东岛口", 3],
   ["prop", "珠市口", 3],
-  ["news", "机会", 3],
+  ["tax", "税务局", 3],
+  ["prop", "回澜里", 3],
+  ["prop", "听潮巷", 3],
+  ["prop", "望月街", 3],
+  ["large", "东岸坊", 3],
   ["shop", "商店", 3],
   ["stock", "证券", 3],
-  ["park", "北岸角", 3],
-  ["prop", "回澜里", 3],
+  ["prop", "金风里", 3],
+  ["prop", "银杏巷", 3],
+  ["prop", "丹桂街", 3],
+  ["lottery", "元宝", 3],
+  ["prop", "南岛口", 3],
+  ["prop", "莲池巷", 3],
+  ["prop", "荷风里", 3],
+  ["bonus", "加钱", 3],
+  ["prop", "西岛巷", 3],
+  ["prop", "北岛口", 3],
+  ["prop", "聚宝里", 3],
+  ["fate", "命运", 3],
+  ["prop", "藏珍巷", 3],
+  ["prop", "宝珠里", 3],
+  ["prop", "玉泉街", 3],
+  ["penalty", "扣钱", 3],
+  ["prop", "回春里", 3],
+  ["prop", "听泉巷", 3],
+  ["prop", "映月街", 3],
+  ["news", "机会", 3],
+  ["prop", "东岸巷", 3],
+  ["prop", "金波里", 3],
+  ["prop", "银滩街", 3],
+  ["cardtile", "拾卡", 3],
+  ["prop", "望江巷", 3],
+  ["prop", "临水街", 3],
+  ["prop", "枕河巷", 3],
   ["shop", "商店", 3],
+  ["prop", "春晖里", 3],
+  ["prop", "秋水巷", 3],
+  ["prop", "冬雪街", 3],
+  ["points", "点券", 3],
+  ["prop", "夏荷里", 3],
+  ["prop", "朝露巷", 3],
+  ["prop", "晚晴街", 3],
 ];
 
 export const TILES = RAW.map((row, index) => {
@@ -181,28 +218,30 @@ export const TILES = RAW.map((row, index) => {
     fork: false,
   };
   if (kind === "property") tile.city = GROUPS[row[2]].name;
-  if (kind === "park") tile.emoji = "🌳";
   if (kind === "lottery" && row[1] === "元宝") tile.emoji = "💰";
-  if (kind === "hospital") tile.name = "医馆";
-  if (kind === "jail") tile.name = "大牢";
   if (kind === "bank") tile.name = "钱庄";
   return tile;
 });
 
 export const BOARD_LEN = TILES.length;
 
-/** Outer loop 0-47, inner loop 48-71, four stone-bridge forks. */
+export const LANDMARKS = {
+  hospital: { id: "hospital", name: "医院", x: -20.8, z: 20.8, entry: 8 },
+  jail: { id: "jail", name: "监狱", x: 20.8, z: -20.8, entry: 40 },
+};
+
+/** Outer loop 0-63, inner loop 64-95, four stone-bridge forks. */
 export const LINKS = TILES.map(() => []);
 function link(a, b) {
   if (!LINKS[a].includes(b)) LINKS[a].push(b);
   if (!LINKS[b].includes(a)) LINKS[b].push(a);
 }
-for (let i = 0; i < 48; i++) link(i, (i + 1) % 48);
-for (let i = 0; i < 24; i++) link(48 + i, 48 + ((i + 1) % 24));
-link(0, 48);
-link(12, 54);
-link(24, 60);
-link(36, 66);
+for (let i = 0; i < 64; i++) link(i, (i + 1) % 64);
+for (let i = 0; i < 32; i++) link(64 + i, 64 + ((i + 1) % 32));
+link(0, 64);
+link(16, 72);
+link(32, 80);
+link(48, 88);
 for (const tile of TILES) tile.fork = LINKS[tile.index].length > 2;
 
 export function neighborsOf(index) {
@@ -250,8 +289,8 @@ export function levelName(tile, level, building) {
 export const CARDS = {
   remote: { name: "遥控骰子", emoji: "🎯", cost: 18, desc: "指定本次前进的点数", target: "number" },
   block: { name: "路障", emoji: "🚧", cost: 8, desc: "放在身边 5 步内的格子上，走到的人会停下", target: "tile" },
-  mine: { name: "地雷", emoji: "💣", cost: 10, desc: "放在身边 5 步内，踩中者损失一笔现金", target: "tile" },
-  bomb: { name: "炸弹", emoji: "💥", cost: 14, desc: "放在身边 5 步内，踩中者受伤并被送进医院", target: "tile" },
+  mine: { name: "地雷", emoji: "💣", cost: 10, desc: "放在身边 5 步内，踩中者被送进医院并毁掉载具", target: "tile" },
+  bomb: { name: "炸弹", emoji: "💥", cost: 14, desc: "放在身边 5 步内，踩中者被送进医院并毁掉载具", target: "tile" },
   equal: { name: "均富卡", emoji: "⚖️", cost: 16, desc: "与一名玩家平均现金", target: "player" },
   free: { name: "免费卡", emoji: "🎫", cost: 12, desc: "抵消下一次过路费", target: "none" },
   audit: { name: "查税卡", emoji: "🔍", cost: 12, desc: "抽查一名玩家 15% 的现金", target: "player" },
@@ -267,7 +306,9 @@ export const CARDS = {
   stay: { name: "停留卡", emoji: "📌", cost: 8, desc: "立刻再触发一次当前格子", target: "none" },
   worker: { name: "机器工人卡", emoji: "👷", cost: 16, desc: "把自己的一处房产直接升一级", target: "ownlot" },
   sleep: { name: "冬眠卡", emoji: "💤", cost: 12, desc: "让一名玩家下一回合无法行动", target: "anyplayer" },
-  doll: { name: "机器娃娃", emoji: "🧸", cost: 14, desc: "向前走 10 步，清除沿途路障、地雷和炸弹", target: "none" },
+  doll: { name: "机器娃娃", emoji: "🧸", cost: 14, desc: "向前走 10 步，清除沿途路障、地雷、炸弹和恶犬", target: "none" },
+  summon: { name: "请神卡", emoji: "🙏", cost: 18, desc: "召来最近的好神仙附身；附近没有就请来一位好神仙", target: "none" },
+  sleepwalk: { name: "梦游卡", emoji: "🌙", cost: 14, desc: "让一名玩家梦游 3 回合，只能乱走，不能出牌或买地", target: "anyplayer" },
   repay: { name: "还贷卡", emoji: "🏧", cost: 18, desc: "研究所专属。让有存款的对手损失一大笔银行存款", target: "player", research: true },
   teleport: { name: "传送卡", emoji: "🌀", cost: 24, desc: "研究所专属。把一名玩家传送到指定格子", target: "teleport", research: true },
   nuke: { name: "核弹卡", emoji: "☢️", cost: 36, desc: "研究所专属。轰炸一格，摧毁建筑并把周围 2 步内的人送进医院", target: "tile", research: true },
@@ -277,18 +318,20 @@ export const RESEARCH_ONLY_CARDS = ["repay", "teleport", "nuke"];
 export const PUBLIC_CARD_IDS = [
   "remote", "block", "mine", "bomb", "equal", "free", "audit", "buy", "wreck",
   "turtle", "reverse", "monster", "banish", "missile", "stay", "worker", "sleep", "doll",
+  "summon", "sleepwalk",
 ];
 
 export const SPIRITS = {
-  angel: { id: "angel", name: "小天使", emoji: "👼", good: true, turns: 4, line: "小天使庇佑，平安顺遂！", desc: "走过自己未抵押且未满级的房产时免费升一级，持续 4 回合。" },
-  wealth: { id: "wealth", name: "财神", emoji: "💰", good: true, turns: 4, line: "财神附体，财源滚滚来！", desc: "自己免付过路费，名下小地过路费提高 50%，持续 4 回合。" },
-  fortune: { id: "fortune", name: "福神", emoji: "🧧", good: true, turns: 4, line: "福神降临，好运挡不住！", desc: "买地和升级半价，每回合开始获得一张道具卡，持续 4 回合。" },
-  earth: { id: "earth", name: "土地公", emoji: "🗿", good: true, turns: 3, line: "土地公护佑，地盘稳如山！", desc: "踩到别人未抵押且不超过 1 级的小地时收归己有，持续 3 回合。" },
-  poverty: { id: "poverty", name: "穷神", emoji: "👻", good: false, turns: 4, line: "糟糕，穷神缠身，荷包要空啦！", desc: "过路费翻倍，每回合开始若现金不少于 200 则被收走 200 元，持续 4 回合。" },
-  badluck: { id: "badluck", name: "衰神", emoji: "💀", good: false, turns: 4, line: "不好，衰神附体，诸事不顺！", desc: "名下小地过路费降为 90%，每回合开始有 40% 概率丢失最多 300 元，持续 4 回合。" },
-  confusion: { id: "confusion", name: "糊涂神", emoji: "😵", good: false, turns: 3, line: "迷迷糊糊，糊涂神上身啦！", desc: "每回合开始可能丢掉一张手牌，或被随机改掉骰子数量，持续 3 回合。" },
+  angel: { id: "angel", name: "小天使", emoji: "👼", good: true, turns: 5, line: "小天使庇佑，平安顺遂！", desc: "走过自己未抵押且未满级的房产时免费升一级，持续 5 回合。" },
+  wealth: { id: "wealth", name: "财神", emoji: "💰", good: true, turns: 5, line: "财神附体，财源滚滚来！", desc: "自己免付过路费，名下小地过路费提高 50%，持续 5 回合。" },
+  fortune: { id: "fortune", name: "福神", emoji: "🧧", good: true, turns: 5, line: "福神降临，好运挡不住！", desc: "买地和升级半价，每回合开始获得一张道具卡，持续 5 回合。" },
+  earth: { id: "earth", name: "土地公", emoji: "🗿", good: true, turns: 5, line: "土地公护佑，地盘稳如山！", desc: "踩到别人未抵押且不超过 1 级的小地时收归己有，持续 5 回合。" },
+  poverty: { id: "poverty", name: "穷神", emoji: "👻", good: false, turns: 5, line: "糟糕，穷神缠身，荷包要空啦！", desc: "过路费翻倍，每回合开始若现金不少于 200 则被收走 200 元，持续 5 回合。" },
+  badluck: { id: "badluck", name: "衰神", emoji: "💀", good: false, turns: 5, line: "不好，衰神附体，诸事不顺！", desc: "名下小地过路费降为 90%，每回合开始有 40% 概率丢失最多 300 元，持续 5 回合。" },
+  confusion: { id: "confusion", name: "糊涂神", emoji: "😵", good: false, turns: 5, line: "迷迷糊糊，糊涂神上身啦！", desc: "附身期间进入梦游，持续 5 回合：自动乱走，不能出牌或买地。" },
 };
 
+export const GOOD_SPIRITS = ["angel", "wealth", "fortune", "earth"];
 export const BAD_SPIRITS = ["poverty", "badluck", "confusion"];
 
 export const STOCKS = [
@@ -297,41 +340,59 @@ export const STOCKS = [
   { id: "energy", name: "南海能源", emoji: "🔥" },
 ];
 
+export const MAGIC_SPELLS = [
+  { id: "jail", tone: "bad", name: "入狱 3 天", text: "把抽中的人关进监狱 3 天。" },
+  { id: "bankAll", tone: "bad", name: "现金全存银行", text: "把抽中的人身上现金全部存进银行。" },
+  { id: "halfHand", tone: "bad", name: "手牌减半", text: "抽中的人手牌减半。" },
+  { id: "gainCards", tone: "good", name: "获得 3 张卡", text: "抽中的人获得 3 张道具卡。" },
+  { id: "goodSpirit", tone: "good", name: "好神仙附身", text: "一位好神仙附到抽中的人身上。" },
+  { id: "badSpirit", tone: "bad", name: "坏神仙附身", text: "一位坏神仙缠上抽中的人。" },
+];
+
 export const FATES = [
-  { id: "red", title: "路上的红包", text: "捡到一个没人认领的红包，现金 +1,500。", effect: "cash", amount: 1500 },
+  { id: "red", title: "路上的红包", text: "捡到一个没人认领的红包，奖金存入银行。", effect: "cash", amount: 1500 },
   { id: "feast", title: "朋友聚餐", text: "今晚你做东，现金 -800。", effect: "cash", amount: -800 },
   { id: "taxi", title: "顺风车", text: "有人捎了你一程，沿当前方向前进 3 格。", effect: "steps", amount: 3 },
   { id: "back", title: "走错路口", text: "导航带反了，后退 2 格。", effect: "steps", amount: -2 },
   { id: "coupon", title: "会员积分", text: "超市积分到账，点券 +12。", effect: "points", amount: 12 },
   { id: "gift", title: "神秘礼盒", text: "打开礼盒，得到一张道具卡。手牌满了就换成点券。", effect: "card" },
-  { id: "bonus", title: "年终奖", text: "公司发了年终奖，现金 +2,000。", effect: "cash", amount: 2000 },
-  { id: "interest", title: "理财到账", text: "存款额外结息；没有存款则获得 500 元。", effect: "deposit" },
+  { id: "bonus", title: "年终奖", text: "公司发了年终奖，奖金存入银行。", effect: "cash", amount: 2000 },
+  { id: "interest", title: "理财到账", text: "存款额外结息；没有存款则获得一笔奖金。", effect: "deposit" },
   { id: "reno", title: "免费装修", text: "施工队看走眼，免费帮你把一处房产升一级。", effect: "upgrade" },
-  { id: "ill", title: "突然不适", text: "去医馆休息，下回合无法行动。", effect: "hospital" },
-  { id: "jail", title: "官差问路", text: "被请去大牢说明情况，下回合无法行动。", effect: "jail" },
+  { id: "ill", title: "突然不适", text: "去医院休息，下回合无法行动。", effect: "hospital" },
+  { id: "jail", title: "官差问路", text: "被请去监狱说明情况，下回合无法行动。", effect: "jail" },
   { id: "lost", title: "钱包落在车上", text: "现金 -1,200。", effect: "cash", amount: -1200 },
-  { id: "fame", title: "上了本地头条", text: "点券 +8，现金 +600。", effect: "mix" },
+  { id: "fame", title: "上了本地头条", text: "点券 +8，奖金存入银行。", effect: "mix" },
   { id: "moto", title: "机车卡", text: "得到一张机车卡。打出后才能召唤摩托车。手牌满了就换成点券。", effect: "vehicle", vehicle: "moto" },
   { id: "car", title: "汽车卡", text: "得到一张汽车卡。打出后才能召唤轿车。手牌满了就换成点券。", effect: "vehicle", vehicle: "car" },
+  { id: "alien", title: "外星绑架", text: "被外星人带走 2 到 3 天，期间不受针对在场玩家的事件影响。", effect: "away", away: "alien", turns: 3 },
+  { id: "vacation", title: "免费度假", text: "被送去度假 2 天，期间不受针对在场玩家的事件影响。", effect: "away", away: "vacation", turns: 2 },
+  { id: "fine", title: "违章罚单", text: "交一笔罚款。", effect: "cash", amount: -1000 },
+  { id: "forceCard", title: "强制购卡", text: "被迫花现金买一张道具卡。", effect: "forceCard" },
 ];
 
 export const NEWS = [
   { id: "bull", title: "股市大涨", text: "三大指数一起上扬，持股的人笑醒了。", effect: "stockUp" },
   { id: "bear", title: "股市大跌", text: "盘面跳水，股价明显回落。", effect: "stockDown" },
   { id: "build", title: "全城盖房", text: "市政补贴装修，所有未抵押的房产免费升一级。", effect: "build" },
-  { id: "bonus", title: "财政发奖金", text: "每位未破产的玩家获得 1,500 元。", effect: "bonus" },
+  { id: "bonus", title: "财政发奖金", text: "每位在场玩家获得一笔奖金，存入银行。", effect: "bonus" },
   { id: "tax", title: "紧急加税", text: "税务局突击检查，每人缴纳现金的 10%。", effect: "tax" },
   { id: "boom", title: "旅游旺季", text: "游客涌入，未来 3 日过路费翻倍。", effect: "boom" },
   { id: "slump", title: "市面清淡", text: "未来 3 日过路费减半。", effect: "slump" },
   { id: "rate", title: "银行加息", text: "本日存款利息上调，日终按更高比例结算，仍有上限。", effect: "rate" },
   { id: "demo", title: "拆迁通知", text: "两处最高建筑各降一级。", effect: "demolish" },
-  { id: "rain", title: "点券大派送", text: "每人点券 +10。", effect: "points" },
+  { id: "rain", title: "点券大派送", text: "每位在场玩家点券 +10。", effect: "points" },
   { id: "moto", title: "机车巡游", text: "城里办机车节，还在步行的人得到一张机车卡。", effect: "moto" },
   { id: "car", title: "豪车抽奖", text: "总资产领先的人得到一张汽车卡。", effect: "car" },
-  { id: "hongbao", title: "全员发红包", text: "城里过节，每位未破产的玩家获得 1,200 元红包。", effect: "hongbao" },
+  { id: "hongbao", title: "全员发红包", text: "城里过节，每位在场玩家获得红包，存入银行。", effect: "hongbao" },
   { id: "priceUp", title: "物价上涨", text: "百物价钱上扬，未来 3 日过路费提高五成。", effect: "priceUp" },
   { id: "auditDay", title: "查税日", text: "税务局突击查账，每人按现金和存款缴纳一笔税款。", effect: "auditDay" },
   { id: "rateUp", title: "银行加息", text: "本日存款利息上调，日终按更高比例结算。", effect: "rate" },
+  { id: "lotTax", title: "房产税开征", text: "名下土地最多的人缴纳一笔房产税。", effect: "lotTax" },
+  { id: "topDividend", title: "存款分红", text: "银行存款最多的人获得一笔分红。", effect: "topDividend" },
+  { id: "relief", title: "济弱扶贫", text: "现金最少的人获得一笔救济金，存入银行。", effect: "relief" },
+  { id: "saveAll", title: "全员强制储蓄", text: "所有在场玩家把现金全部存进银行。", effect: "saveAll" },
+  { id: "cardSwap", title: "手牌交换", text: "所有在场玩家交出一张手牌，或随机丢掉一张。", effect: "cardSwap" },
 ];
 
 export const EMOTES = ["别炸我！", "承让了", "救命啊", "稳了！", "加把劲", "哈哈！"];
