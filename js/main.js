@@ -1,7 +1,6 @@
 /** Solo loop, online rooms, and 3D board wiring. */
 
 import { BOARD_PLACE_CARDS, CHARACTERS, CARDS, TILES, SPIRITS, START_CASH, lotIndexOf, normalizeStartingCash } from "./data.js";
-import { cardArtUrl } from "./art.js";
 import { cutoutFile } from "./chroma.js";
 import { aiDevelop, chooseDice, decide, pickCard } from "./ai.js";
 import * as audio from "./audio.js";
@@ -20,6 +19,9 @@ import {
   current,
   emitSpeech,
   endTurn,
+  ensureDog,
+  isPublicPending,
+  pendingActorId,
   listTargets,
   manageAsset,
   rollAndMove,
@@ -33,7 +35,7 @@ import {
 } from "./engine.js";
 import { createCityScene } from "./scene3d.js";
 import { wait } from "./util.js";
-import { AI_CARD_LINGER_MS, SPEECH_COOLDOWN_MS, TOAST_MS, aiEventPauseMs } from "./timing.js";
+import { AI_CARD_LINGER_MS, SPEECH_COOLDOWN_MS, aiEventPauseMs } from "./timing.js";
 import * as ui from "./ui.js";
 
 const SAVE_KEY = "dushi-dafuweng-v1";
@@ -282,6 +284,7 @@ function loadGame() {
     if (!Array.isArray(data.boardSpirits)) data.boardSpirits = [];
     if (!data.lottery) data.lottery = { pool: 10000, sold: {}, nextDrawDay: 30, lastDraw: null };
     if (!Array.isArray(data.spawnQueue)) data.spawnQueue = [];
+    if (!data.dog && !(data.spawnQueue || []).some((job) => job.kind === "dog")) ensureDog(data);
     if (data.needLanding && !data.pending && !data.over) settleLanding(data);
     return data;
   } catch {
@@ -365,6 +368,8 @@ let lastCutinAt = 0;
 let lastBombAt = 0;
 let lastCardAt = 0;
 let lastSpiritFxAt = 0;
+let lastSpiritTriggerAt = 0;
+let lastRentNoticeAt = 0;
 let lastSpeechSeq = 0;
 let speechBusyUntil = 0;
 const speechCoolUntil = new Map();
@@ -383,7 +388,6 @@ function playCharacterSpeech() {
   ui.showBubble(ev.text, { name: who?.name, playerId: ev.playerId, x: screen?.x, y: screen?.y });
   audio.play("pop");
   if (who) speak(who, ev.kind, { line: ev.text, bubble: false });
-  ensureScene().showEmote?.(ev.playerId, ev.text);
   speechCoolUntil.set(ev.playerId, now + SPEECH_COOLDOWN_MS);
   speechBusyUntil = now + SPEECH_COOLDOWN_MS;
 }
@@ -393,17 +397,27 @@ function playCues() {
   playCharacterSpeech();
   const cue = state.voiceCue;
   const spirit = state.spiritFx;
+  const trigger = state.spiritTriggerFx;
   const cut = state.cutin;
   const up = state.upgradeFx;
-  const key = JSON.stringify({ cue, spirit: spirit?.at, cut: cut?.at, up: up?.at, bomb: state.bombFx?.at, card: state.cardFx?.at });
+  const key = JSON.stringify({ cue, spirit: spirit?.at, trigger: trigger?.at, cut: cut?.at, up: up?.at, bomb: state.bombFx?.at, card: state.cardFx?.at });
   if (key === lastCueKey) return;
   lastCueKey = key;
   if (spirit?.line && spirit.at !== lastSpiritFxAt) {
     lastSpiritFxAt = spirit.at;
     ui.showSpiritBanner(spirit.line, spirit.desc || SPIRITS[spirit.id]?.desc);
-    speakSpirit(spirit.line);
+    speakSpirit(spirit.line, spirit.id);
+    audio.play(spirit.good === false ? "spiritBad" : "spiritGood");
     ensureScene().playSpiritFx?.(spirit);
     ensureScene().zoomPulse?.();
+  }
+  if (trigger?.line && trigger.at !== lastSpiritTriggerAt) {
+    lastSpiritTriggerAt = trigger.at;
+    ui.toast(trigger.toast || trigger.line);
+    ui.showSpiritBanner(trigger.line, SPIRITS[trigger.id]?.name || "");
+    speakSpirit(trigger.line, trigger.id);
+    audio.play(trigger.good === false ? "spiritBad" : "spiritGood");
+    ensureScene().playSpiritFx?.(trigger);
   }
   if (spirit?.banish && spirit.at !== lastSpiritFxAt) {
     lastSpiritFxAt = spirit.at;
@@ -421,20 +435,23 @@ function playCues() {
   }
   if (cut && cut.at && cut.at !== lastCutinAt) {
     lastCutinAt = cut.at;
-    const title = cut.title || (cut.kind === "jail" ? "官府大牢" : cut.kind === "hotel" ? "大饭店" : cut.kind === "news" ? "城市新闻" : cut.kind === "fate" ? "命运" : "回春医馆");
-    const text = cut.text || (cut.kind === "jail" ? "铁栏落下，先在牢里歇着。" : cut.kind === "hotel" ? "对手的饭店留你休息。" : "药香升起，先去医馆歇一歇。");
-    ui.showCutin(cut.kind, title, text);
-    audio.play(cut.kind === "jail" ? "gong" : "bell");
+    const modalHasEvent = state.pending && ["fate", "news", "info"].includes(state.pending.type);
+    if (!modalHasEvent) {
+      const title = cut.title || (cut.kind === "jail" ? "官府大牢" : cut.kind === "hotel" ? "大饭店" : cut.kind === "news" ? "城市新闻" : cut.kind === "fate" ? "命运" : "回春医馆");
+      const text = cut.text || (cut.kind === "jail" ? "铁栏落下，先在牢里歇着。" : cut.kind === "hotel" ? "对手的饭店留你休息。" : "药香升起，先去医馆歇一歇。");
+      ui.showCutin(cut.kind, title, text);
+      audio.play(cut.kind === "jail" ? "gong" : "bell");
+    } else {
+      ui.hideCutin();
+    }
   }
   if (state.bombFx?.at && state.bombFx.at !== lastBombAt) {
     lastBombAt = state.bombFx.at;
     ensureScene().playBombFx?.(state.bombFx);
-    audio.play("boom");
+    audio.play(state.bombFx.kind === "monster" ? "monster" : "boom");
   }
   if (state.cardFx?.at && state.cardFx.at !== lastCardAt) {
     lastCardAt = state.cardFx.at;
-    const spec = CARDS[state.cardFx.id];
-    ui.showCutin("card", spec?.name || "道具卡", "镜头对准目标，看招！", cardArtUrl(state.cardFx.id));
     ensureScene().playCardFx?.(state.cardFx);
     audio.play("whoosh");
     audio.play("card");
@@ -444,7 +461,9 @@ function playCues() {
   if (up) {
     audio.play("upgrade");
     ensureScene().playUpgradeFx?.(up);
-    ui.toast(`Lv.${up.level} 升级成功! ${up.name || ""}`);
+    if (state.players[state.current]?.spirit !== "angel") {
+      ui.toast(`Lv.${up.level} 升级成功! ${up.name || ""}`);
+    }
   }
   state.voiceCue = null;
 }
@@ -484,12 +503,20 @@ function paint() {
     ui.setForkMeta(null);
   }
   ui.tickCutin();
+  if (state.pending && ["info", "fate", "news", "tax", "toll"].includes(state.pending.type)) ui.hideCutin();
   ui.render(state, session);
   sfxForPending(state);
   playCues();
-  if (session.online && state.toast) {
+  if (state.toast) {
     ui.toast(state.toast);
     state.toast = "";
+  }
+  if (session.online && state.rentNotice && state.rentNotice.to === session.you) {
+    const note = state.rentNotice;
+    if (note.at !== lastRentNoticeAt) {
+      lastRentNoticeAt = note.at;
+      ui.toast(`收到过路费 +${Number(note.amount || 0).toLocaleString("zh-CN")} 元`);
+    }
   }
 }
 function resolveAmounts(decision) {
@@ -543,7 +570,6 @@ async function drain(gen) {
     if (state.toast) {
       ui.toast(state.toast);
       state.toast = "";
-      if (!session.fast) await wait(TOAST_MS);
     }
     paint();
     wakeIfTurnFinished();
@@ -690,6 +716,8 @@ function bootSolo(next) {
   lastCardAt = 0;
   lastCueKey = "";
   lastSpiritFxAt = 0;
+  lastSpiritTriggerAt = 0;
+  lastRentNoticeAt = 0;
   lastSpeechSeq = 0;
   speechBusyUntil = 0;
   speechCoolUntil.clear();
@@ -751,7 +779,7 @@ function bootSolo(next) {
       ui.setPickSet(tiles);
       ensureScene().framePick?.(tiles);
       ensureScene().beginPlaceMode?.({ cardId, tiles, tile });
-      ui.showPlaceBar("拖动预览到高亮格子");
+      ui.showPlaceBar(CARDS[cardId]?.name || "");
       paint();
       ensureScene().beginPlaceMode?.({ cardId, tiles, tile });
       return { cardId, tiles, tile };
@@ -1218,8 +1246,7 @@ function askBoardPlace(cardId, tiles, mapValue) {
   const start = tiles.find((id) => id !== current(state).pos) ?? tiles[0];
   ensureScene().framePick?.(tiles);
   ensureScene().beginPlaceMode?.({ cardId, tiles, tile: start });
-  const verb = cardId === "buy" ? "购买" : cardId === "wreck" ? "拆除" : cardId === "worker" ? "升级" : cardId === "nuke" ? "轰炸" : cardId === "missile" ? "瞄准" : cardId === "teleport" ? "传送" : "布置";
-  ui.showPlaceBar(`拖动预览${verb}${CARDS[cardId].name}`);
+  ui.showPlaceBar(`${CARDS[cardId]?.emoji || ""} ${CARDS[cardId]?.name || ""}`.trim());
   ui.bindPlaceBar(
     () => {
       const tile = ensureScene().placeTile?.();
@@ -1258,7 +1285,7 @@ function askTarget(spec, cardId) {
     return Promise.resolve(null);
   }
   paint();
-  ui.openDrawer(ui.targetHTML(`使用${spec.name}`, targets));
+  ui.openDrawer(ui.targetHTML(spec.name, targets));
   return new Promise((resolve) => {
     targetWait = async (value) => {
       targetWait = null;
@@ -1570,6 +1597,11 @@ ui.bindUI({
   decision: (d) => {
     resolveAmounts(d);
     if (session.online) {
+      if (state?.pending && isPublicPending(state.pending) && pendingActorId(state) !== session.you) {
+        ui.dismissPublicModalLocally(state);
+        paint();
+        return;
+      }
       send({ type: "action", action: { kind: "decision", decision: d } });
       return;
     }
