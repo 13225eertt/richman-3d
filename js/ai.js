@@ -1,6 +1,6 @@
 /** Heuristic opponents. Decisions are deterministic so a saved game stays stable. */
 
-import { BOARD_LEN, CARDS, GROUPS, LARGE_BUILDINGS, TILES, VEHICLES, landCost, maxLevelOf, neighborsOf, upgradeCost } from "./data.js";
+import { BOARD_LEN, CARDS, GROUPS, LANDMARKS, LARGE_BUILDINGS, TILES, VEHICLES, exitBack, exitForward, isExitTile, landCost, maxLevelOf, neighborsOf, upgradeCost } from "./data.js";
 import { INNER_LEN, INNER_START, OUTER_LEN } from "./util.js";
 import {
   allowedDice,
@@ -15,6 +15,7 @@ import {
   landPrice,
   upgradeOwned,
   livingPlayers,
+  lotProp,
   listTargets,
   previewPosition,
   resolveAll,
@@ -28,6 +29,10 @@ import {
 
 function cameFromTile(pos, from, dir) {
   const nbs = neighborsOf(pos);
+  if (isExitTile(pos)) {
+    if (from != null && nbs.includes(from)) return from;
+    return exitBack(pos) ?? pos;
+  }
   if (from != null && nbs.includes(from)) return from;
   if (pos < OUTER_LEN) {
     const prev = (pos + OUTER_LEN - 1) % OUTER_LEN;
@@ -47,11 +52,14 @@ function walkDefault(pos, from, dir, steps) {
     const nbs = neighborsOf(p);
     const back = cameFromTile(p, f, dir);
     let next;
-    if (dir < 0 && i === 0 && nbs.includes(back)) next = back;
+    if (isExitTile(p)) next = exitForward(p) ?? p;
+    else if (isExitTile(f) && (p === LANDMARKS.hospital.join || p === LANDMARKS.jail.join)) {
+      next = dir < 0 ? (p + OUTER_LEN - 1) % OUTER_LEN : (p + 1) % OUTER_LEN;
+    } else if (dir < 0 && i === 0 && nbs.includes(back)) next = back;
     else {
-      const forward = nbs.filter((n) => n !== back);
-      const opts = forward.length ? forward : nbs;
-      next = opts.find((n) => (p < OUTER_LEN ? n < OUTER_LEN : n >= OUTER_LEN)) ?? opts[0] ?? p;
+      const forward = nbs.filter((n) => n !== back && !isExitTile(n));
+      const opts = forward.length ? forward : nbs.filter((n) => !isExitTile(n));
+      next = opts.find((n) => (p < OUTER_LEN ? n < OUTER_LEN : n >= OUTER_LEN && n < 96)) ?? opts[0] ?? p;
     }
     f = p;
     p = next;
@@ -101,7 +109,7 @@ function scoreStop(state, player, index) {
   if (state.items.some((it) => it.tile === index && it.kind === "bomb")) return -90;
   if (state.items.some((it) => it.tile === index && it.kind === "mine")) return -35;
   if (tile.kind === "property") {
-    const prop = state.props[index];
+    const prop = lotProp(state, index);
     if (prop.owner == null) {
       return wantBuy(state, player, index, landCost(tile)) ? 16 + landCost(tile) / 350 : -4;
     }
@@ -118,12 +126,14 @@ function scoreStop(state, player, index) {
     return -tollOf(state, index) / 90;
   }
   if (tile.kind === "tax") return -16;
-  if (tile.kind === "hospital" || tile.kind === "jail") return -8;
+  if (tile.kind === "penalty") return -10;
+  if (tile.kind === "bonus" || tile.kind === "cardtile" || tile.kind === "points" || tile.kind === "minigame") return 10;
+  if (tile.kind === "magic") return 4;
   if (tile.kind === "lottery") return player.persona === "gambler" ? 14 : -3;
   if (tile.kind === "shop") return player.points >= 12 ? 12 : 1;
-  if (tile.kind === "bank") return player.cash > reserveOf(player.persona) ? 10 : 2;
+  if (tile.kind === "bank") return player.cash < reserveOf(player.persona) ? 14 : 6;
   if (tile.kind === "stock") return player.persona === "gambler" ? 11 : 4;
-  if (tile.kind === "fate" || tile.kind === "news" || tile.kind === "park" || tile.kind === "start") return 6;
+  if (tile.kind === "fate" || tile.kind === "news" || tile.kind === "chance" || tile.kind === "start") return 6;
   return 0;
 }
 
@@ -165,7 +175,7 @@ function pathLoss(state, player, sign) {
     const next = walkDefault(pos, from, dir, 1);
     from = pos;
     pos = next;
-    const prop = state.props[pos];
+    const prop = lotProp(state, pos);
     if (prop && prop.owner != null && prop.owner !== player.id && !prop.mortgaged) {
       loss += tollOf(state, pos);
       hits += 1;
@@ -187,7 +197,7 @@ function bestBlock(state, player) {
     for (let step = 2; step <= 9; step++) {
       const dest = previewPosition(state, other, step);
       if (!allowed.has(dest)) continue;
-      const prop = state.props[dest];
+      const prop = lotProp(state, dest);
       if (!prop || prop.owner !== player.id || prop.mortgaged) continue;
       if (TILES[dest].kind === "start") continue;
       if (state.items.some((it) => it.tile === dest)) continue;
@@ -223,13 +233,13 @@ function placeAhead(state, player, cardId, minStep, maxStep) {
     if (!allowed.has(pos)) continue;
     if (TILES[pos].kind === "start") continue;
     if (state.items.some((it) => it.tile === pos)) continue;
-    const prop = state.props[pos];
+    const prop = lotProp(state, pos);
     if (prop && prop.owner === player.id) continue;
     return { uid: card.uid, target: pos };
   }
   for (const pos of allowed) {
     if (TILES[pos].kind === "start") continue;
-    const prop = state.props[pos];
+    const prop = lotProp(state, pos);
     if (prop && prop.owner === player.id) continue;
     return { uid: card.uid, target: pos };
   }
@@ -321,7 +331,7 @@ export function pickCard(state) {
     let worst = 0;
     for (let t = range.min; t <= range.max; t++) {
       const dest = previewPosition(state, player, t);
-      const prop = state.props[dest];
+      const prop = lotProp(state, dest);
       if (prop && prop.owner != null && prop.owner !== player.id && !prop.mortgaged) {
         worst = Math.max(worst, tollOf(state, dest));
       }
@@ -425,9 +435,10 @@ function decideMoneyPlace(state, player, pnd) {
   }
   if (pnd.type === "bank") {
     const reserve = reserveOf(player.persona);
-    if (player.cash > reserve + 1500) return { act: "deposit", amount: player.cash - reserve };
-    if (player.cash < 1200 && player.deposit > 0) {
-      return { act: "withdraw", amount: Math.min(player.deposit, Math.max(500, reserve - player.cash)) };
+    const targetCash = Math.max(reserve, 8000);
+    if (player.cash > targetCash + 4000) return { act: "deposit", amount: player.cash - targetCash };
+    if (player.cash < targetCash && player.deposit > 0) {
+      return { act: "withdraw", amount: Math.min(player.deposit, Math.max(1000, targetCash - player.cash)) };
     }
   }
   return { act: "done" };
@@ -447,7 +458,7 @@ export function decide(state) {
 
   switch (pnd.type) {
     case "detain":
-      if (funds(player) >= pnd.bail + Math.min(4000, reserveOf(player.persona))) return { act: "bail" };
+      if (player.cash >= pnd.bail + Math.min(4000, reserveOf(player.persona))) return { act: "bail" };
       return { act: "serve" };
     case "buy":
     case "buyLarge":
@@ -465,7 +476,7 @@ export function decide(state) {
     case "upgrade":
       return { act: wantUpgrade(state, player, pnd.tile, pnd.cost, pnd.level) ? "yes" : "no" };
     case "redeem": {
-      const prop = state.props[pnd.tile];
+      const prop = lotProp(state, pnd.tile);
       const future = prop ? computeToll(state, pnd.tile, prop.level, player.id) : 0;
       if (future >= 400 && canSpend(player, pnd.cost) && funds(player) - pnd.cost >= 1500) return { act: "yes" };
       return { act: "no" };
@@ -476,6 +487,12 @@ export function decide(state) {
     case "fate":
     case "news":
       return { act: pnd.type === "toll" || pnd.type === "tax" ? "pay" : "ack" };
+    case "magic": {
+      const good = ["gainCards", "goodSpirit"];
+      const bad = ["jail", "bankAll", "halfHand", "badSpirit"];
+      const pool = player.persona === "aggressive" ? bad : good;
+      return { act: "cast", spell: pool[Math.abs(player.id + (state.day || 1)) % pool.length] };
+    }
     case "raise": {
       if (player.cash >= pnd.amount) return { act: "pay" };
       const gap = pnd.amount - player.cash;
@@ -532,6 +549,8 @@ export function decide(state) {
       if (pnd.plays >= 3) return { act: "leave" };
       if (player.persona === "gambler" && pnd.plays < 3 && player.cash > 4000) return { act: "again" };
       return { act: "leave" };
+    case "magic":
+      return { act: "cast", spell: "gainCards" };
     default:
       return { act: "ack" };
   }

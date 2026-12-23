@@ -49,7 +49,7 @@ async function drive(page, vehicle, from, steps) {
     const player = state.players[0];
     player.vehicle = vehicle;
     player.pos = from;
-    player.from = (from + 47) % 48;
+    player.from = (from + 63) % 64;
     player.dir = 1;
     state.current = 0;
     state.beganTurn = true;
@@ -117,9 +117,9 @@ try {
     state.players[0].vehicle = "car";
     state.players[0].pos = 0;
     window.__DFW.paint();
-    window.__DFW.scene().framePick([0, 48]);
+    window.__DFW.scene().framePick([0, 64]);
   });
-  const bridgeAnim = page.evaluate(() => window.__DFW.scene().animateMove({ path: [0, 48], playerId: 0, events: [] }, false));
+  const bridgeAnim = page.evaluate(() => window.__DFW.scene().animateMove({ path: [0, 64], playerId: 0, events: [] }, false));
   const bridgeSamples = [];
   const bridgeStart = Date.now();
   while (Date.now() - bridgeStart < 8000) {

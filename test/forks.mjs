@@ -60,12 +60,12 @@ function resolveForks(state, pickFn) {
 
 function approachOf(fork) {
   const nbs = neighborsOf(fork);
-  return nbs.find((n) => (fork < 48 ? n < 48 || n >= 48 : true) && n !== fork) ?? nbs[0];
+  return nbs.find((n) => (fork < 64 ? n < 64 || n >= 64 : true) && n !== fork) ?? nbs[0];
 }
 
 function prevOnLoop(fork) {
-  if (fork < 48) return (fork + 47) % 48;
-  return 48 + ((fork - 48 + 23) % 24);
+  if (fork < 64) return (fork + 63) % 64;
+  return 64 + ((fork - 64 + 31) % 32);
 }
 
 const FORKS = TILES.filter((t) => t.fork).map((t) => t.index);
@@ -122,8 +122,8 @@ for (const fork of FORKS) {
 
 {
   const state = make(8);
-  state.players[0].pos = 11;
-  state.players[0].from = 10;
+  state.players[0].pos = 15;
+  state.players[0].from = 14;
   state.beganTurn = true;
   rollAndMove(state, 2);
   assert(state.pending?.type === "fork", "西桥岔路应该选路");

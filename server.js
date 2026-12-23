@@ -544,7 +544,7 @@ function handle(ws, msg) {
       code,
       host: null,
       phase: "lobby",
-      settings: { seats: 4, days: 20, dice: 2, startingCash: normalizeStartingCash(msg.startingCash) },
+      settings: { seats: 4, days: 30, dice: 2, startingCash: normalizeStartingCash(msg.startingCash) },
       seats: [],
       state: null,
       fast,
@@ -698,7 +698,7 @@ function handle(ws, msg) {
     }
     room.settings.seats = seats;
     const days = Number(msg.days ?? msg.dayLimit);
-    room.settings.days = [0, 10, 20, 40].includes(days) ? days : room.settings.days;
+    room.settings.days = [0, 30, 60, 90].includes(days) ? days : room.settings.days;
     room.settings.dice = Number(msg.dice) === 1 ? 1 : 2;
     if (msg.startingCash != null) room.settings.startingCash = normalizeStartingCash(msg.startingCash);
     while (room.seats.length > seats) {

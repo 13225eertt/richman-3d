@@ -8,6 +8,7 @@ import {
   LARGE_MAX_LEVEL,
   NEWS,
   TILES,
+  lotIndexOf,
   researchCardsFor,
   researchTurnsFor,
 } from "../js/data.js";
@@ -19,6 +20,7 @@ import {
   listTargets,
   settleLanding,
   shopCost,
+  rollAndMove,
   startTurn,
   useCard,
 } from "../js/engine.js";
@@ -36,7 +38,7 @@ function make(seed = 11, looks = ["shu", "fu"]) {
 }
 
 function ownLarge(state, tile, owner, building, level = 1) {
-  state.props[tile] = { owner, level, mortgaged: false, loan: 0, building, researchLeft: 6 };
+  state.props[lotIndexOf(tile)] = { owner, level, mortgaged: false, loan: 0, building, researchLeft: 6 };
 }
 
 assert(LARGE_MAX_LEVEL === 5, "大地最高应是 5 级");
@@ -47,16 +49,16 @@ assert(researchCardsFor(5).includes("nuke") && researchCardsFor(4).includes("tel
 assert(NEWS.some((n) => n.id === "hongbao") && NEWS.some((n) => n.id === "priceUp") && NEWS.some((n) => n.id === "auditDay"), "应有全员红包、物价上涨、查税日");
 
 const bank = make(3);
-assert(bank.players[0].cash > 0 && bank.players[0].deposit === 0, "开局应有现金、存款为 0");
+assert(bank.players[0].cash === 50000 && bank.players[0].deposit === 50000, "开局应现金存款各一半");
 bank.beganTurn = true;
 bank.players[0].pos = TILES.findIndex((t) => t.kind === "bank");
 bank.needLanding = true;
 settleLanding(bank);
 assert(bank.pending?.type === "bank", "停在银行应打开存取");
 applyDecision(bank, { act: "deposit", amount: 4000 });
-assert(bank.players[0].cash === 14000 && bank.players[0].deposit === 4000, "存款没有从现金转入银行");
+assert(bank.players[0].cash === 46000 && bank.players[0].deposit === 54000, "存款没有从现金转入银行");
 applyDecision(bank, { act: "withdraw", amount: 1500 });
-assert(bank.players[0].cash === 15500 && bank.players[0].deposit === 2500, "取款没有回到现金");
+assert(bank.players[0].cash === 47500 && bank.players[0].deposit === 52500, "取款没有回到现金");
 applyDecision(bank, { act: "done" });
 
 const { endTurn, tryPay } = await import("../js/engine.js");
@@ -84,7 +86,7 @@ applyDecision(pay, { act: "pay" });
 assert(pay.players[0].cash + pay.players[0].deposit < 5200, "过路费应先扣现金再动存款");
 assert(pay.players[0].deposit < 5000 || pay.players[0].cash < 200, "现金不够时应自动取存款");
 
-const largeTiles = TILES.map((t, i) => (t.large ? i : -1)).filter((i) => i >= 0);
+const largeTiles = TILES.filter((t) => t.large && t.index === t.lotId).map((t) => t.index);
 const lab = make(6);
 lab.beganTurn = true;
 ownLarge(lab, largeTiles[0], 0, "lab", 1);
@@ -130,10 +132,10 @@ oil.players[0].pos = largeTiles[0];
 oil.needLanding = true;
 const oilCash = oil.players[0].cash;
 settleLanding(oil);
-assert(oil.players[0].cash > oilCash, "地主踩石油公司应领油田分红");
+assert(oil.players[0].deposit > 50000, "地主踩石油公司应领油田分红并存入银行");
 oil.pending = null;
 oil.players[1].cash = 5000;
-assert(oil.players[0].cash > oilCash, "地主踩石油公司应领油田分红");
+assert(oil.players[0].deposit > 50000, "地主踩石油公司应领油田分红并存入银行");
 oil.players[1].deposit = 0;
 tryPay(oil, oil.players[1], 1000, null);
 assert(oil.players[1].cash < 4000, "对手付钱时应被石油公司加收能源费");
@@ -193,11 +195,12 @@ assert(useCard(cards, "r1", 1).ok && cards.players[1].deposit < 3000, "还贷卡
 cards.cardsUsed = 0;
 assert(useCard(cards, "t1", { playerId: 1, tile: 15 }).ok && cards.players[1].pos === 15, "传送卡应把目标送到指定格");
 cards.cardsUsed = 0;
-cards.props[16] = { owner: 1, level: 3, mortgaged: false, loan: 0, building: null, researchLeft: 0 };
-cards.players[1].pos = 16;
+const nukeTile = TILES.findIndex((t) => t.kind === "property" && !t.large);
+cards.props[nukeTile] = { owner: 1, level: 3, mortgaged: false, loan: 0, building: null, researchLeft: 0 };
+cards.players[1].pos = nukeTile;
 cards.players[1].detained = 0;
-assert(useCard(cards, "n1", 16).ok, "核弹卡应能轰炸格子");
-assert(cards.props[16].level <= 1, "核弹应摧毁或连降建筑");
+assert(useCard(cards, "n1", nukeTile).ok, "核弹卡应能轰炸格子");
+assert(cards.props[nukeTile].level <= 1, "核弹应摧毁或连降建筑");
 assert(cards.players[1].detainWhere === "hospital", "核弹半径内的人应进医院");
 
 const talent = make(14, ["shu", "fu", "qian", "lin"]);
@@ -210,11 +213,16 @@ talent.props[1].owner = 0;
 const ningToll = computeToll(talent, 1, 1, 0);
 assert(jinToll > ningToll, "金宝名下小地过路费应更高");
 talent.beganTurn = true;
-talent.players[3].pos = TILES.findIndex((t) => t.kind === "hospital");
+talent.players[3].pos = 4;
+talent.players[3].from = 3;
+talent.players[3].vehicle = "moto";
 talent.current = 3;
-talent.needLanding = true;
-settleLanding(talent);
+talent.items = [{ tile: 5, kind: "mine", ownerId: 0 }];
+talent.hasRolled = false;
+talent.dog = { pos: 30, dir: 1 };
+rollAndMove(talent, 1);
 assert(talent.players[3].detainWhere === "hospital" && talent.players[3].detained === 1, "翠竹住院应减少到 1 天");
+assert(talent.players[3].vehicle === "foot", "地雷应毁掉摩托车");
 
 const port = 8812;
 const server = spawn(process.execPath, ["server.js"], {

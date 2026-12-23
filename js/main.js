@@ -33,7 +33,7 @@ const SAVE_KEY = "dushi-dafuweng-v1";
 const PREF_KEY = "dushi-dafuweng-prefs";
 const NET_KEY = "dushi-dafuweng-net";
 
-const setup = { human: 0, opponents: 2, days: 20, dice: 1, startingCash: START_CASH, useCustom: false, customSprite: "" };
+const setup = { human: 0, opponents: 2, days: 30, dice: 1, startingCash: START_CASH, useCustom: false, customSprite: "" };
 const session = { autoplay: false, fast: false, sound: true, online: false, you: 0 };
 let lastSfxKey = "";
 let lastTurnKey = "";
@@ -560,6 +560,7 @@ async function playOneTurn(gen) {
   if (!state.hasRolled) {
     let mode = "human";
     if (!current(state).human || session.autoplay) mode = "auto";
+    else if ((current(state).sleepwalk || 0) > 0) mode = "auto";
     else mode = await waitRoll(gen);
     if (!alive(gen) || mode === "abort") return;
     if (mode === "auto" || session.autoplay || !current(state).human) {
@@ -877,7 +878,7 @@ function renderLobby() {
   if (host) $("btn-ready").hidden = true;
 }
 function paintLobbySettings(host) {
-  const settings = lobby?.settings || { seats: 4, days: 20, startingCash: START_CASH };
+  const settings = lobby?.settings || { seats: 4, days: 30, startingCash: START_CASH };
   $("host-settings").hidden = false;
   $("host-bot-row").hidden = !host;
   $("lobby-settings-hint").textContent = host

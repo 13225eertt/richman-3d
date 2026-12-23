@@ -879,13 +879,62 @@ export const MACARON = {
 
 const DISTRICT_MACARON = [MACARON.coral, MACARON.sky, MACARON.butter, MACARON.mint];
 
+export function makeCartoonHospital() {
+  const g = new THREE.Group();
+  put(g, roundedGeom(3.4, 3.1, 0.16, 0.28), gloss(0xe8f6ef, { roughness: 0.34 }), 0, 0.02, 0);
+  put(g, roundedGeom(2.5, 2.2, 1.35, 0.22), gloss(0xf7fffb, { roughness: 0.24, clearcoat: 0.8 }), 0, 0.12, 0);
+  put(g, roundedGeom(2.7, 2.4, 0.16, 0.18), gloss(0x7ed0b8, { roughness: 0.28 }), 0, 1.46, 0);
+  put(g, roundedGeom(0.22, 0.08, 0.9, 0.04), gloss(0xe23b4a, { roughness: 0.28 }), 0, 0.78, 1.12);
+  put(g, roundedGeom(0.9, 0.08, 0.22, 0.04), gloss(0xe23b4a, { roughness: 0.28 }), 0, 1.12, 1.12);
+  put(g, roundedGeom(0.7, 0.08, 0.7, 0.08), gloss(0xffffff), 0, 1.72, 0);
+  put(g, roundedGeom(0.16, 0.06, 0.5, 0.03), gloss(0xe23b4a), 0, 1.78, 0.04);
+  put(g, roundedGeom(0.5, 0.06, 0.16, 0.03), gloss(0xe23b4a), 0, 1.95, 0.04);
+  put(g, roundedGeom(0.7, 0.08, 0.9, 0.08), gloss(0x8fd4c4), 0, 0.18, 1.18);
+  return g;
+}
+
+export function makeCartoonPrison() {
+  const g = new THREE.Group();
+  put(g, roundedGeom(3.4, 3.1, 0.16, 0.28), gloss(0x8b9098, { roughness: 0.5 }), 0, 0.02, 0);
+  put(g, roundedGeom(2.45, 2.15, 1.28, 0.18), gloss(0x6d7380, { roughness: 0.46, clearcoat: 0.25 }), 0, 0.12, 0);
+  put(g, roundedGeom(2.65, 2.35, 0.14, 0.16), gloss(0x4d5560, { roughness: 0.4 }), 0, 1.4, 0);
+  for (let i = -3; i <= 3; i++) {
+    put(g, CYL, gloss(0x2c3340, { metalness: 0.55, roughness: 0.32 }), i * 0.28, 0.72, 1.12, 0.035, 1.05, 0.035);
+  }
+  put(g, roundedGeom(2.1, 0.08, 0.08, 0.03), gloss(0x2c3340, { metalness: 0.5 }), 0, 1.18, 1.12);
+  put(g, roundedGeom(0.55, 0.08, 0.7, 0.06), gloss(0x3a424c), 0, 0.18, 1.16);
+  return g;
+}
+
+export function makeCartoonDog() {
+  const g = new THREE.Group();
+  const fur = gloss(0xc9844a, { roughness: 0.4, clearcoat: 0.35 });
+  put(g, SPHERE, fur, 0, 0.28, 0, 0.28, 0.22, 0.38);
+  put(g, SPHERE, fur, 0, 0.42, 0.28, 0.2, 0.18, 0.2);
+  put(g, SPHERE, gloss(0x2a1c16), 0.08, 0.46, 0.42, 0.035, 0.04, 0.03);
+  put(g, SPHERE, gloss(0x2a1c16), -0.08, 0.46, 0.42, 0.035, 0.04, 0.03);
+  put(g, SPHERE, gloss(0x3a2418), 0, 0.38, 0.46, 0.05, 0.04, 0.05);
+  put(g, CONE, fur, 0.1, 0.58, 0.22, 0.07, 0.12, 0.05);
+  put(g, CONE, fur, -0.1, 0.58, 0.22, 0.07, 0.12, 0.05);
+  put(g, CYL, fur, 0.12, 0.12, 0.16, 0.05, 0.22, 0.05);
+  put(g, CYL, fur, -0.12, 0.12, 0.16, 0.05, 0.22, 0.05);
+  put(g, CYL, fur, 0.12, 0.12, -0.16, 0.05, 0.22, 0.05);
+  put(g, CYL, fur, -0.12, 0.12, -0.16, 0.05, 0.22, 0.05);
+  put(g, CYL, fur, 0, 0.34, -0.38, 0.04, 0.22, 0.04);
+  g.userData.bob = true;
+  return g;
+}
+
 export function roadColorFor(tile) {
   if (!tile) return MACARON.peach;
   if (tile.kind === "start") return MACARON.coral;
-  if (tile.kind === "bank" || tile.kind === "lottery") return MACARON.butter;
-  if (tile.kind === "shop" || tile.kind === "park") return MACARON.mint;
-  if (tile.kind === "fate" || tile.kind === "news") return MACARON.lavender;
-  if (tile.kind === "hospital" || tile.kind === "jail") return MACARON.peach;
+  if (tile.kind === "bank" || tile.kind === "lottery" || tile.kind === "bonus") return MACARON.butter;
+  if (tile.kind === "shop" || tile.kind === "park" || tile.kind === "points") return MACARON.mint;
+  if (tile.kind === "fate" || tile.kind === "news" || tile.kind === "chance" || tile.kind === "magic") return MACARON.lavender;
+  if (tile.kind === "penalty") return 0xc5c9d1;
+  if (tile.kind === "cardtile") return 0x9ec4f5;
+  if (tile.kind === "minigame") return 0xffc4a8;
+  if (tile.kind === "hospital" || tile.kind === "jail" || tile.kind === "exit") return MACARON.peach;
   if (tile.kind === "tax" || tile.kind === "stock") return MACARON.sky;
   return DISTRICT_MACARON[tile.district] || MACARON.peach;
 }
@@ -898,6 +947,7 @@ export const ROAD_COLORS = {
   shop: MACARON.mint,
   fate: MACARON.lavender,
   news: MACARON.lavender,
+  chance: MACARON.lavender,
   park: MACARON.mint,
   hospital: MACARON.peach,
   jail: MACARON.peach,
