@@ -114,12 +114,13 @@ function snapshot(room) {
 function broadcast(room, anim) {
   const state = snapshot(room);
   const roomBgm = publicBgm(room);
+  const taggedAnim = anim ? { ...anim, id: (room.animSeq = (room.animSeq || 0) + 1) } : null;
   for (const seat of room.seats) {
     if (!seat.ws) continue;
     send(seat.ws, {
       type: "state",
       state,
-      anim: anim || null,
+      anim: taggedAnim,
       you: seat.index,
       phase: room.phase,
       code: room.code,

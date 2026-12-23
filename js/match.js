@@ -97,7 +97,7 @@ export function createRoomLoop(room, api) {
       if (state.lastMove) {
         const move = state.lastMove;
         state.lastMove = null;
-        await push({ move, dice: state.diceFaces });
+        await push({ move });
         await pause(420 + (move.path?.length || 1) * 450);
       }
       if (state.needLanding && !state.pending) {
