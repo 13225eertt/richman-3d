@@ -774,10 +774,11 @@ export function createCityScene(canvas, hooks = {}) {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x9adfff);
-  scene.fog = new THREE.Fog(0xb7e9ff, 92, 176);
+  const boardFog = new THREE.Fog(0xb7e9ff, 280, 560);
+  scene.fog = boardFog;
   scene.add(makeSky());
 
-  const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 180);
+  const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 720);
   scene.add(camera);
 
   const hemi = new THREE.HemisphereLight(0xc8e8ff, 0x7cbc88, 0.82);
@@ -1106,6 +1107,13 @@ export function createCityScene(canvas, hooks = {}) {
     );
     camera.lookAt(cam.tx, cam.ty, cam.tz);
     camera.updateMatrixWorld();
+    if (cam.dist >= 48) {
+      scene.fog = null;
+    } else {
+      boardFog.near = 280;
+      boardFog.far = 560;
+      scene.fog = boardFog;
+    }
     diceGroup.position.set(0, -0.08, -4.35);
   }
 
@@ -1995,7 +2003,7 @@ export function createCityScene(canvas, hooks = {}) {
       const pts = [...pointers.values()];
       const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
       const ang = Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x);
-      cam.dist = Math.max(9, Math.min(64, cam.dist * (pinch.dist / Math.max(20, dist))));
+      cam.dist = Math.max(9, Math.min(160, cam.dist * (pinch.dist / Math.max(20, dist))));
       cam.yaw = pinch.yaw + (ang - pinch.ang);
       cam.follow = false;
       pinch.dist = dist;
@@ -2057,7 +2065,7 @@ export function createCityScene(canvas, hooks = {}) {
   canvas.addEventListener("pointercancel", onPointerUp);
   canvas.addEventListener("wheel", (e) => {
     e.preventDefault();
-    cam.dist = Math.max(9, Math.min(64, cam.dist + e.deltaY * 0.01));
+    cam.dist = Math.max(9, Math.min(160, cam.dist + e.deltaY * 0.01));
   }, { passive: false });
 
   let raf = 0;
@@ -2437,9 +2445,10 @@ export function createCityScene(canvas, hooks = {}) {
       cam.follow = false;
       cam.tx = 0;
       cam.tz = 0;
-      cam.dist = 78;
-      cam.pitch = 0.95;
-      cam.yaw = 0.7;
+      cam.dist = 168;
+      cam.pitch = 1.1;
+      cam.yaw = 0.16;
+      applyCamera();
     },
     showcaseProps() {
       cam.follow = false;
