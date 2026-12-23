@@ -10,26 +10,46 @@ export function mod(n, len) {
   return ((n % len) + len) % len;
 }
 
-/** Outer canal loop (0-43) then inner treasure island (44-59). [x, z] */
-export const PATH = [
-  [0.0, 13.4], [-1.994, 13.59], [-3.987, 13.78], [-5.965, 13.506], [-7.94, 13.177],
-  [-9.611, 12.154], [-11.189, 10.921], [-12.23, 9.26], [-13.083, 7.448], [-13.381, 5.481],
-  [-13.591, 3.49], [-13.363, 1.502], [-13.114, -0.485], [-12.775, -2.459], [-12.43, -4.431],
-  [-11.821, -6.337], [-11.172, -8.228], [-9.756, -9.644], [-8.324, -11.036], [-6.514, -11.894],
-  [-4.704, -12.751], [-2.733, -13.08], [-0.753, -13.377], [1.244, -13.268], [3.241, -13.126],
-  [5.162, -12.592], [7.067, -11.973], [8.719, -10.891], [10.274, -9.628], [11.443, -8.042],
-  [12.416, -6.292], [13.038, -4.412], [13.43, -2.448], [13.519, -0.465], [13.376, 1.532],
-  [13.053, 3.499], [12.522, 5.43], [11.745, 7.244], [10.59, 8.881], [9.274, 10.351],
-  [7.608, 11.462], [5.899, 12.48], [3.963, 12.992], [2.001, 13.329],
-  [0.0, 5.35], [2.03, 4.9], [3.783, 3.783], [4.9, 2.03], [5.35, 0.0],
-  [4.9, -2.03], [3.783, -3.783], [2.03, -4.9], [0.0, -5.35], [-2.03, -4.9],
-  [-3.783, -3.783], [-4.9, -2.03], [-5.35, 0.0], [-4.9, 2.03], [-3.783, 3.783], [-2.03, 4.9],
-];
+export const CELL_PITCH = 2;
+export const TILE_TOP_Y = 0.57;
+export const OUTER_HALF = 12;
+export const INNER_HALF = 6;
+export const OUTER_LEN = 48;
+export const INNER_LEN = 24;
+export const INNER_START = 48;
+export const SMALL_LOT_SIZE = 1.88;
+export const LARGE_LOT_SIZE = 3.76;
+export const SMALL_LOT_DIST = 1.92;
+export const LARGE_LOT_DIST = 2.86;
 
-const BRIDGES = new Set([0, 12, 22, 33, 44, 48, 52, 56]);
+function pointOnSquare(s, half) {
+  const peri = half * 8;
+  let d = ((s % peri) + peri) % peri;
+  if (d < half) return [-d, half];
+  d -= half;
+  if (d < half * 2) return [-half, half - d];
+  d -= half * 2;
+  if (d < half * 2) return [-half + d, -half];
+  d -= half * 2;
+  if (d < half * 2) return [half, -half + d];
+  d -= half * 2;
+  return [half - d, half];
+}
+
+function squareLoop(count, half) {
+  const step = (half * 8) / count;
+  const pts = [];
+  for (let i = 0; i < count; i++) pts.push(pointOnSquare(i * step, half));
+  return pts;
+}
+
+/** Outer square loop (0-47) then inner square island (48-71). [x, z] */
+export const PATH = [...squareLoop(OUTER_LEN, OUTER_HALF), ...squareLoop(INNER_LEN, INNER_HALF)];
+
+const BRIDGES = new Set([0, 12, 24, 36, 48, 54, 60, 66]);
 
 export function isInner(index) {
-  return index >= 44;
+  return index >= INNER_START;
 }
 
 export function tilePose(index) {
@@ -37,30 +57,39 @@ export function tilePose(index) {
   const i = ((index % n) + n) % n;
   const p = PATH[i];
   const links = LINKS[i] || [];
-  const next = links.find((nb) => (i < 44 ? nb === (i + 1) % 44 : nb === 44 + ((i - 44 + 1) % 16))) ?? links[0] ?? i;
-  const prev = links.find((nb) => (i < 44 ? nb === (i + 43) % 44 : nb === 44 + ((i - 44 + 15) % 16))) ?? links[0] ?? i;
+  const next = links.find((nb) => (i < OUTER_LEN ? nb === (i + 1) % OUTER_LEN : nb === INNER_START + ((i - INNER_START + 1) % INNER_LEN))) ?? links[0] ?? i;
+  const prev = links.find((nb) => (i < OUTER_LEN ? nb === (i + OUTER_LEN - 1) % OUTER_LEN : nb === INNER_START + ((i - INNER_START + INNER_LEN - 1) % INNER_LEN))) ?? links[0] ?? i;
   const a = PATH[prev] || p;
   const b = PATH[next] || p;
   const dx = b[0] - a[0];
   const dz = b[1] - a[1];
-  const len = Math.hypot(p[0], p[1]) || 1;
-  const outward = i < 44 ? 1 : 1;
-  const nx = (p[0] / len) * outward;
-  const nz = (p[1] / len) * outward;
+  const tlen = Math.hypot(dx, dz) || 1;
+  let nx = -dz / tlen;
+  let nz = dx / tlen;
+  const inner = i >= INNER_START;
+  const away = nx * p[0] + nz * p[1];
+  if (away < 0) {
+    nx = -nx;
+    nz = -nz;
+  }
   const large = !!TILES[i]?.large;
-  const dist = large ? 3.55 : 2.48;
+  const dist = large ? LARGE_LOT_DIST : SMALL_LOT_DIST;
+  const hasLot = TILES[i]?.kind === "property" && !BRIDGES.has(i);
   return {
     x: p[0],
     z: p[1],
     c: p[0],
     r: p[1],
     yaw: Math.atan2(dx, dz),
-    lotX: p[0] + nx * dist,
-    lotZ: p[1] + nz * dist,
+    lotX: hasLot ? p[0] + nx * dist : p[0],
+    lotZ: hasLot ? p[1] + nz * dist : p[1],
+    nx,
+    nz,
     bridge: BRIDGES.has(i),
-    inner: i >= 44,
+    inner,
     side: 1,
     large,
+    hasLot,
   };
 }
 

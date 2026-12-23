@@ -5,6 +5,7 @@ import {
   FATES,
   GROUPS,
   LARGE_BUILDINGS,
+  CHARACTERS,
   LEVEL_NAMES,
   LOTTERY_COST,
   NEWS,
@@ -17,6 +18,7 @@ import {
   tileLabel,
   upgradeCost,
   vehicleOf,
+  researchTurnsFor,
 } from "./data.js";
 import { CARD_ART, avatarUrl, cardArtUrl } from "./guofeng.js";
 import {
@@ -28,6 +30,7 @@ import {
   chainInfo,
   computeToll,
   current,
+  shopCost,
   liquidationOptions,
   setProgress,
   totalAssets,
@@ -201,8 +204,9 @@ export function render(state, session = {}) {
   const hudAvatar = $("hud-avatar");
   const hudLevel = $("hud-level");
   const hudRank = $("hud-rank");
+  const hudPrice = $("hud-price");
   if (hudName) hudName.textContent = player.name;
-  if (hudCash) hudCash.innerHTML = `<span class="ingot" aria-hidden="true"></span>¥ ${formatMoney(player.cash)}`;
+  if (hudCash) hudCash.innerHTML = `<span>¥${formatMoney(player.cash)}</span><small>存 ¥${formatMoney(player.deposit)}</small>`;
   if (hudAvatar) {
     const src = faceSrc(player);
     if (hudAvatar.tagName === "IMG") {
@@ -211,6 +215,7 @@ export function render(state, session = {}) {
     } else hudAvatar.textContent = player.emoji;
   }
   if (hudLevel) hudLevel.textContent = `第 ${state.day} 日`;
+  if (hudPrice) hudPrice.textContent = `物价 ×${Math.max(1, state.priceIndex || 1)}`;
   if (hudRank) {
     const ranks = state.players.slice().sort((a, b) => totalAssets(state, b) - totalAssets(state, a));
     hudRank.textContent = `NO.${Math.max(1, ranks.findIndex((p) => p.id === player.id) + 1)}`;
@@ -219,7 +224,7 @@ export function render(state, session = {}) {
   $("btn-speed").textContent = session.fast ? "加速中" : "加速";
   $("btn-auto").hidden = !!session.online;
   $("btn-speed").hidden = true;
-  $("btn-chat").hidden = !session.online;
+  $("btn-chat").hidden = false;
   $("btn-auto").classList.toggle("on", !!session.autoplay);
   $("btn-auto").textContent = session.autoplay ? "托管中" : "托管";
   const banner = $("turn-banner");
@@ -234,14 +239,24 @@ export function render(state, session = {}) {
     .map((p) => {
       const assets = totalAssets(state, p);
       const face = faceSrc(p);
+      const spec = p.spirit ? SPIRITS[p.spirit] : null;
       return `<button type="button" class="pchip${p.id === state.current && !state.over ? " now" : ""}${p.bankrupt ? " out" : ""}" data-player="${p.id}">
-        <span class="chip-main">${face ? `<img class="chip-face" src="${esc(face)}" alt="">` : p.emoji}<b>${esc(p.name)}</b></span>
-        <em>${p.bankrupt ? "破产" : `¥${formatCompact(p.cash)}`}</em>
+        <span class="chip-main">${face ? `<img class="chip-face" src="${esc(face)}" alt="">` : p.emoji}<b>${esc(p.name)}</b>${spec ? `<span class="chip-spirit" data-spirit-player="${p.id}" role="button" tabindex="0" aria-label="${esc(spec.name)}">${spec.emoji}</span>` : ""}</span>
+        <em>${p.bankrupt ? "破产" : `¥${formatCompact(p.cash)} · 存${formatCompact(p.deposit)}`}</em>
       </button>`;
     })
     .join("");
   strip.querySelectorAll(".pchip").forEach((btn) => {
-    btn.onclick = () => onDrawer({ d: "player", id: btn.dataset.player });
+    btn.onclick = (e) => {
+      const badge = e.target.closest("[data-spirit-player]");
+      if (badge) {
+        e.preventDefault();
+        e.stopPropagation();
+        showSpiritPop(state, Number(badge.dataset.spiritPlayer));
+        return;
+      }
+      onDrawer({ d: "player", id: btn.dataset.player });
+    };
   });
 
   const latest = state.log[0];
@@ -606,10 +621,19 @@ function modalHTML(state) {
     }).join("");
     return `<div class="fork-banner"><div class="fork-hint">点击棋盘上的箭头选择路线</div><div class="fork-fallback">${opts}</div></div>`;
   }
+  if (pnd.type === "researchPick") {
+    const opts = (pnd.options || []).map((id) => {
+      const spec = CARDS[id];
+      const unlockLevel = { worker: 1, repay: 2, remote: 3, teleport: 4, nuke: 5 }[id] || 1;
+      const turns = researchTurnsFor(unlockLevel);
+      return `<button type="button" class="choice" data-act="research" data-card="${id}"><b>${spec.emoji} ${esc(spec.name)} · ${turns}回合</b><small>${esc(spec.desc)}</small></button>`;
+    }).join("");
+    return sheet("研究所选题", `<p>研究所 ${pnd.level} 级，请选择要研究的卡片。完成后会自动送到手上。</p>${opts}`, "");
+  }
   if (pnd.type === "buyLarge" || pnd.type === "chooseLarge") {
     const tile = TILES[pnd.tile];
     const afford = pnd.type === "chooseLarge" || canSpend(player, pnd.price);
-    const opts = Object.values(LARGE_BUILDINGS).map((b) =>
+    const opts = Object.values(LARGE_BUILDINGS).filter((b) => b.id !== "park").map((b) =>
       `<button type="button" class="choice large-opt" data-act="yes" data-building="${b.id}"${afford ? "" : " disabled"}><b>${b.emoji} ${esc(b.name)}</b><small>${esc(b.desc)}</small></button>`,
     ).join("");
     return sheet(
@@ -635,7 +659,7 @@ function modalHTML(state) {
       return sheet(
         "买入空地",
         `<p class="lead">${esc(tileLabel(tile))}</p>
-         <p class="muted">${esc(g.name)} · 地价 ${formatMoney(pnd.price)} 元 · 同街区 ${set.n}/${set.total}${set.chain ? " · 连锁加租" : ""}${set.mono ? "，成套租金翻倍" : ""}</p>
+         <p class="muted">${esc(g.name)} · 地价 ${formatMoney(pnd.price)} 元 · 本街 ${set.n}/${set.total}${set.chain ? " · 连锁加租" : ""}${set.mono ? " · 整街翻倍 ×2" : ""}</p>
          <ul class="toll-list">${rows}</ul>
          <p class="muted">可用 ${formatMoney(player.cash + player.deposit)} 元（含存款）</p>`,
         `<button type="button" class="btn ghost" data-act="no">放弃</button>
@@ -668,7 +692,7 @@ function modalHTML(state) {
       "支付过路费",
       `<p class="lead">${esc(tileLabel(TILES[pnd.tile]))}</p>
        <p>这是${owner.emoji}${esc(owner.name)}的${levelName(TILES[pnd.tile], prop.level, prop.building)}。</p>
-       ${pnd.chain ? `<p class="muted">同街区连锁加租生效${pnd.mono ? "，成套翻倍" : ""}。</p>` : ""}
+       ${pnd.chain ? `<p class="muted">${pnd.mono ? "整街翻倍 ×2" : "连锁加租"}生效。</p>` : ""}
        <p>应付 <b>${formatMoney(pnd.amount)}</b> 元。现金不够时会先取存款，还不够就要变卖资产。</p>`,
       `<button type="button" class="btn primary" data-act="pay">支付 ${formatMoney(pnd.amount)}</button>`,
     );
@@ -755,10 +779,10 @@ function moneyHTML(state, player, type) {
          <div class="money-grid">
            <button type="button" class="btn" data-act="deposit" data-amt="1000">存1000</button>
            <button type="button" class="btn" data-act="deposit" data-amt="half">存一半</button>
-           <button type="button" class="btn" data-act="deposit" data-amt="all">全存</button>
+           <button type="button" class="btn" data-act="deposit" data-amt="all">全部存入</button>
            <button type="button" class="btn" data-act="withdraw" data-amt="1000">取1000</button>
            <button type="button" class="btn" data-act="withdraw" data-amt="half">取一半</button>
-           <button type="button" class="btn" data-act="withdraw" data-amt="all">全取</button>
+           <button type="button" class="btn" data-act="withdraw" data-amt="all">全部取出</button>
          </div>
          <p class="muted">存款日终计息，单日有上限。查税和均富只看现金，过路费不够时会自动取款。</p>`
       : `<p class="muted">红涨绿跌。想存取现金，请走到银行。</p>`;
@@ -769,8 +793,9 @@ function shopHTML(state, player) {
   const goods = state.shop
     .map((item) => {
       const spec = CARDS[item.id];
-      return `<button type="button" class="choice" data-act="buy" data-card="${item.id}"${item.sold || player.points < spec.cost ? " disabled" : ""}>
-        ${spec.emoji} ${esc(spec.name)} · ${spec.cost} 点券${item.sold ? "（售出）" : ""}<br><small>${esc(spec.desc)}</small>
+      const cost = shopCost(player, spec);
+      return `<button type="button" class="choice" data-act="buy" data-card="${item.id}"${item.sold || player.points < cost ? " disabled" : ""}>
+        ${spec.emoji} ${esc(spec.name)} · ${cost} 点券${item.sold ? "（售出）" : ""}<br><small>${esc(spec.desc)}</small>
       </button>`;
     })
     .join("");
@@ -882,7 +907,7 @@ export function assetHTML(state, playerId, manage) {
     const g = GROUPS[tile.group];
     let actions = "";
     if (manage && playerId === current(state).id) {
-      if (!prop.mortgaged && prop.level < (tile.large ? 3 : 4) && !(state.upgradesThisTurn >= 1) && (!tile.large || prop.building)) {
+      if (!prop.mortgaged && prop.level < (tile.large ? 5 : 4) && !(state.upgradesThisTurn >= 1) && (!tile.large || prop.building)) {
         actions += `<button type="button" class="btn" data-d="upgrade" data-tile="${i}">升级 ${formatMoney(upgradeCost(tile, prop.level))}</button>`;
       }
       if (!prop.mortgaged && prop.level > 0) {
@@ -892,7 +917,7 @@ export function assetHTML(state, playerId, manage) {
       if (prop.mortgaged) actions += `<button type="button" class="btn" data-d="redeem" data-tile="${i}">赎回</button>`;
     }
     const chain = chainInfo(state, i, playerId);
-    props.push(`<div class="statline"><span>${esc(tileLabel(tile))}<br><small>${prop.mortgaged ? "抵押中" : levelName(tile, prop.level, prop.building)} · ${tile.large ? "大地不收过路费" : `过路费 ${formatMoney(prop.mortgaged ? 0 : computeToll(state, i, prop.level, playerId))}`}${chain.chain ? " · 连锁加租" : ""}</small></span></div>
+    props.push(`<div class="statline"><span>${esc(tileLabel(tile))}<br><small>${prop.mortgaged ? "抵押中" : levelName(tile, prop.level, prop.building)} · ${tile.large ? "大地不收过路费" : `过路费 ${formatMoney(prop.mortgaged ? 0 : computeToll(state, i, prop.level, playerId))}`}${chain.mono ? " · 整街翻倍 ×2" : chain.chain ? " · 连锁加租" : ""}</small></span></div>
       ${actions ? `<div class="row">${actions}</div>` : ""}`);
   }
   const shares = state.stocks
@@ -905,7 +930,8 @@ export function assetHTML(state, playerId, manage) {
     .join("");
   return `<div class="sheet"><h3>${player.emoji} ${esc(player.name)}</h3>
     <div class="statline"><span>现金</span><b>${formatMoney(player.cash)}</b></div>
-    <div class="statline"><span>存款</span><b>${formatMoney(player.deposit)}</b></div>
+    <div class="statline"><span>银行存款</span><b>${formatMoney(player.deposit)}</b></div>
+    <div class="statline"><span>天赋</span><b>${esc((CHARACTERS.find((c) => c.id === player.look) || {}).talent || "无")}</b></div>
     <div class="statline"><span>点券</span><b>${player.points}</b></div>
     <div class="statline"><span>载具</span><b>${vehicleOf(player.vehicle).emoji} ${vehicleOf(player.vehicle).name}</b></div>
     <div class="statline"><span>总资产</span><b>${formatMoney(totalAssets(state, player))}</b></div>
@@ -933,6 +959,7 @@ export function menuHTML(hasSound) {
     <button type="button" class="choice" data-d="auto">切换托管</button>
     <button type="button" class="choice" data-d="center">镜头回中</button>
     <button type="button" class="choice" data-d="rules">规则摘要</button>
+    <button type="button" class="choice" data-d="spirits">神仙图鉴</button>
     <button type="button" class="choice" data-d="save">保存并回到主菜单</button>
     <div class="row"><button type="button" class="btn primary" data-close="1">继续游戏</button></div></div>`;
 }
@@ -940,11 +967,27 @@ export function menuHTML(hasSound) {
 export function rulesHTML() {
   return `<div class="sheet"><h3>规则摘要</h3>
     <p>棋盘是国风水乡的六十格，分成荷花水坊、青石集市、朱雀长街、聚宝内岛，石桥处有岔路。步行只能掷 1 颗骰子。摩托车可选 1 或 2 颗，轿车可选 1 到 3 颗。</p>
-    <p>小地可以盖到聚宝阁。大地不收过路费，买下后可选研究院、石油公司、大型旅馆或景观公园。同街区小地会连锁加租。</p>
-    <p>道具店可以买机车卡和汽车卡。打出卡片才会召唤载具。路过神明会被附身。踩中大牢或医馆要休息。</p>
+    <p>小地可以盖到聚宝阁。大地可升到 5 级，买下后可选商业中心、研究所、石油公司、大饭店、土地庙或证券中心。同一条街上相邻小地会连锁加租，整街买齐后过路费翻倍。每周物价指数上涨，过路费和地价一起提高。</p>
+    <p>现金和银行存款分开。路过或停在银行可以存取。付账先用现金，不够再自动取存款。</p>
+    <p>道具店可以买机车卡和汽车卡。打出卡片才会召唤载具。只有正好停在神明格子上才会附身，路过不会收走。踩中大牢或医馆要休息。</p>
+    <p>路障、地雷、炸弹只能放在自己身边 5 步以内。购地卡、拆屋卡和放置卡都直接点棋盘上的高亮格子。</p>
     <p>银行可存取。存款每天计息，但有上限。点券在道具店买卡，也能把卡卖回一半点券。</p>
     <p>付不起钱时可以卖楼、抵押、抛股票。抵押期间不收租，赎回要多付两成。仍然不够就破产，地产收回。</p>
     <p>选了天数就在那天结束时比总资产（现金、存款、地产、股票）。选无限则玩到只剩一人。</p>
+    <div class="row"><button type="button" class="btn primary" data-close="1">知道了</button></div></div>`;
+}
+
+export function spiritsHTML() {
+  const cards = Object.values(SPIRITS)
+    .map((spec) => `<article>
+      <b>${spec.emoji} ${esc(spec.name)} · ${spec.good ? "吉神" : "恶神"} · ${spec.turns} 回合</b>
+      <small>${esc(spec.desc)}</small>
+    </article>`)
+    .join("");
+  return `<div class="sheet"><h3>神仙图鉴</h3>
+    <p>路上会刷新小天使、财神、福神、土地公、穷神、衰神和糊涂神。只有正好停在对应格子上才会附身，路过不会收走，也不会把神明带走。</p>
+    <p>附身期间按图鉴效果生效。送神卡可以立刻送走穷神、衰神或糊涂神。走到自己的土地庙时，也会驱散身上的恶神。</p>
+    <div class="spirit-guide">${cards}</div>
     <div class="row"><button type="button" class="btn primary" data-close="1">知道了</button></div></div>`;
 }
 
@@ -963,12 +1006,51 @@ export function showBubble(text) {
   }, 2600);
 }
 
-export function showSpiritBanner(text) {
+export function showSpiritBanner(text, desc) {
   const el = $("spirit-banner");
   if (!el) return;
   el.hidden = !text;
-  el.textContent = text || "";
-  if (text) setTimeout(() => { el.hidden = true; }, 2200);
+  el.innerHTML = text ? `<b>${esc(text)}</b>${desc ? `<small>${esc(desc)}</small>` : ""}` : "";
+  if (text) setTimeout(() => { el.hidden = true; }, 2800);
+}
+
+export function showPickBanner(text) {
+  const el = $("pick-banner");
+  const label = $("pick-banner-text");
+  if (!el) return;
+  if (label) label.textContent = text || "点击棋盘高亮格子";
+  el.hidden = false;
+}
+
+export function hidePickBanner() {
+  const el = $("pick-banner");
+  if (el) el.hidden = true;
+}
+
+export function bindPickCancel(fn) {
+  const btn = $("pick-cancel");
+  if (btn) btn.onclick = fn;
+}
+
+export function hideSpiritPop() {
+  const el = $("spirit-pop");
+  if (el) el.hidden = true;
+}
+
+export function showSpiritPop(state, playerId) {
+  const el = $("spirit-pop");
+  const player = state?.players?.[playerId];
+  const spec = player?.spirit ? SPIRITS[player.spirit] : null;
+  if (!el || !spec) {
+    hideSpiritPop();
+    return;
+  }
+  el.hidden = false;
+  el.innerHTML = `<h3>${spec.emoji} ${esc(spec.name)} <span class="tag ${spec.good ? "good" : "bad"}">${spec.good ? "吉神" : "恶神"}</span></h3>
+    <p>${esc(spec.desc || "")}</p>
+    <p class="muted">剩余 ${Math.max(0, player.spiritLeft || 0)} 回合 · ${esc(player.name)}</p>
+    <div class="row"><button type="button" class="btn primary" id="spirit-pop-close">知道了</button></div>`;
+  el.querySelector("#spirit-pop-close").onclick = hideSpiritPop;
 }
 
 let cutinTimer = 0;

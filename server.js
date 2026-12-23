@@ -751,7 +751,7 @@ function handle(ws, msg) {
     const text = String(msg.text || "").slice(0, 24);
     if (!text) return;
     for (const s of room.seats) {
-      if (s.ws) send(s.ws, { type: "chat", from: seat.nickname, text });
+      if (s.ws) send(s.ws, { type: "chat", from: seat.nickname, text, playerId: seat.index });
     }
   }
 }

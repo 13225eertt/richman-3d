@@ -1,6 +1,7 @@
 /** Heuristic opponents. Decisions are deterministic so a saved game stays stable. */
 
 import { BOARD_LEN, CARDS, GROUPS, LARGE_BUILDINGS, TILES, VEHICLES, landCost, maxLevelOf, neighborsOf, upgradeCost } from "./data.js";
+import { INNER_LEN, INNER_START, OUTER_LEN } from "./util.js";
 import {
   allowedDice,
   canPlayCards,
@@ -14,6 +15,7 @@ import {
   landPrice,
   upgradeOwned,
   livingPlayers,
+  listTargets,
   previewPosition,
   resolveAll,
   rollAndMove,
@@ -27,14 +29,14 @@ import {
 function cameFromTile(pos, from, dir) {
   const nbs = neighborsOf(pos);
   if (from != null && nbs.includes(from)) return from;
-  if (pos < 44) {
-    const prev = (pos + 43) % 44;
-    const next = (pos + 1) % 44;
+  if (pos < OUTER_LEN) {
+    const prev = (pos + OUTER_LEN - 1) % OUTER_LEN;
+    const next = (pos + 1) % OUTER_LEN;
     return dir < 0 ? next : prev;
   }
-  const i = pos - 44;
-  const prev = 44 + ((i + 15) % 16);
-  const next = 44 + ((i + 1) % 16);
+  const i = pos - INNER_START;
+  const prev = INNER_START + ((i + INNER_LEN - 1) % INNER_LEN);
+  const next = INNER_START + ((i + 1) % INNER_LEN);
   return dir < 0 ? next : prev;
 }
 
@@ -49,7 +51,7 @@ function walkDefault(pos, from, dir, steps) {
     else {
       const forward = nbs.filter((n) => n !== back);
       const opts = forward.length ? forward : nbs;
-      next = opts.find((n) => (p < 44 ? n < 44 : n >= 44)) ?? opts[0] ?? p;
+      next = opts.find((n) => (p < OUTER_LEN ? n < OUTER_LEN : n >= OUTER_LEN)) ?? opts[0] ?? p;
     }
     f = p;
     p = next;
@@ -172,13 +174,19 @@ function pathLoss(state, player, sign) {
   return { loss, hits };
 }
 
+function itemTargets(state, cardId) {
+  return new Set(listTargets(state, cardId).map((t) => t.value));
+}
+
 function bestBlock(state, player) {
   const card = cardById(player, "block");
   if (!card) return null;
+  const allowed = itemTargets(state, "block");
   let best = null;
   for (const other of others(state, player)) {
     for (let step = 2; step <= 9; step++) {
       const dest = previewPosition(state, other, step);
+      if (!allowed.has(dest)) continue;
       const prop = state.props[dest];
       if (!prop || prop.owner !== player.id || prop.mortgaged) continue;
       if (TILES[dest].kind === "start") continue;
@@ -194,6 +202,7 @@ function bestBlock(state, player) {
 function placeAhead(state, player, cardId, minStep, maxStep) {
   const card = cardById(player, cardId);
   if (!card || state.items.length >= 8) return null;
+  const allowed = itemTargets(state, cardId);
   const foes = others(state, player).sort((a, b) => b.cash - a.cash);
   const foe = foes[0];
   if (!foe) return null;
@@ -211,8 +220,15 @@ function placeAhead(state, player, cardId, minStep, maxStep) {
       }
     }
     if (blocked) continue;
+    if (!allowed.has(pos)) continue;
     if (TILES[pos].kind === "start") continue;
     if (state.items.some((it) => it.tile === pos)) continue;
+    const prop = state.props[pos];
+    if (prop && prop.owner === player.id) continue;
+    return { uid: card.uid, target: pos };
+  }
+  for (const pos of allowed) {
+    if (TILES[pos].kind === "start") continue;
     const prop = state.props[pos];
     if (prop && prop.owner === player.id) continue;
     return { uid: card.uid, target: pos };
@@ -344,6 +360,27 @@ export function pickCard(state) {
     if (mine && player.persona === "aggressive") return mine;
   }
 
+  const missile = cardById(player, "missile");
+  if (missile && leader) return { uid: missile.uid, target: leader.id };
+  const sleep = cardById(player, "sleep");
+  if (sleep && leader) return { uid: sleep.uid, target: leader.id };
+  const repay = cardById(player, "repay");
+  if (repay) {
+    const rich = foes.filter((f) => f.deposit >= 800).sort((a, b) => b.deposit - a.deposit)[0];
+    if (rich) return { uid: repay.uid, target: rich.id };
+  }
+  const worker = cardById(player, "worker");
+  if (worker) {
+    const opts = listTargets(state, "worker");
+    if (opts.length) return { uid: worker.uid, target: opts[0].value };
+  }
+  const nuke = cardById(player, "nuke");
+  if (nuke && leader) return { uid: nuke.uid, target: leader.pos };
+  const doll = cardById(player, "doll");
+  if (doll && state.items.length) return { uid: doll.uid, target: null };
+  const stay = cardById(player, "stay");
+  if (stay && TILES[player.pos]?.kind === "lottery") return { uid: stay.uid, target: null };
+
   const monster = cardById(player, "monster");
   if (monster && !state.monster) {
     let levels = 0;
@@ -397,10 +434,10 @@ function decideMoneyPlace(state, player, pnd) {
 }
 
 function shopPrefs(persona) {
-  if (persona === "aggressive") return ["bomb", "wreck", "audit", "block", "mine", "monster", "remote"];
-  if (persona === "careful") return ["free", "banish", "block", "remote", "turtle", "reverse", "buy"];
-  if (persona === "gambler") return ["remote", "monster", "equal", "buy", "bomb"];
-  return ["remote", "buy", "free", "wreck", "block", "turtle"];
+  if (persona === "aggressive") return ["nuke", "missile", "bomb", "wreck", "audit", "block", "mine", "monster", "remote"];
+  if (persona === "careful") return ["free", "banish", "block", "remote", "turtle", "reverse", "buy", "stay"];
+  if (persona === "gambler") return ["remote", "monster", "equal", "buy", "bomb", "missile"];
+  return ["remote", "buy", "free", "wreck", "block", "turtle", "worker", "doll"];
 }
 
 export function decide(state) {
@@ -417,6 +454,12 @@ export function decide(state) {
       return { act: wantBuy(state, player, pnd.tile, pnd.price) ? "yes" : "no", building: pickLarge(state, player) };
     case "chooseLarge":
       return { act: "build", building: pickLarge(state, player) };
+    case "researchPick": {
+      const opts = pnd.options || [];
+      const prefer = ["nuke", "teleport", "remote", "repay", "worker"];
+      const cardId = prefer.find((id) => opts.includes(id)) || opts[0];
+      return { act: "research", cardId };
+    }
     case "fork":
       return { act: "fork", next: pickFork(state, pnd) };
     case "upgrade":
@@ -518,10 +561,10 @@ export function aiFullTurn(state) {
 
 function pickLarge(state, player) {
   const ownedLabs = state.props.filter((p) => p && p.owner === player.id && p.building === "lab").length;
-  if (player.persona === "careful") return "park";
+  if (player.persona === "careful") return "temple";
   if (player.persona === "aggressive") return ownedLabs ? "hotel" : "lab";
-  if (player.persona === "gambler") return "oil";
-  return ownedLabs ? "oil" : "lab";
+  if (player.persona === "gambler") return "mall";
+  return ownedLabs ? "securities" : "lab";
 }
 
 function pickFork(state, pnd) {

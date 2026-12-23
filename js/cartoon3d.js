@@ -107,7 +107,7 @@ export const cartoonMats = {
   slate: gloss(0x8b93a0, { roughness: 0.55, clearcoat: 0.2 }),
   wood: gloss(0xc48a4a, { roughness: 0.48, clearcoat: 0.25 }),
   gold: gloss(0xf0c14a, { roughness: 0.22, metalness: 0.42, emissive: 0xc49212, emissiveIntensity: 0.18 }),
-  water: gloss(0x5ad4ee, { roughness: 0.12, metalness: 0.18, emissive: 0x2ab8d8, emissiveIntensity: 0.22 }),
+  water: gloss(0x1aa8d4, { roughness: 0.12, metalness: 0.18, emissive: 0x0a6a98, emissiveIntensity: 0.22 }),
   leaf: gloss(0x5dce78, { roughness: 0.38 }),
   leafDark: gloss(0x3aaa58, { roughness: 0.4 }),
   pink: gloss(0xff8fb4, { roughness: 0.3 }),
@@ -117,7 +117,7 @@ export const cartoonMats = {
   amber: gloss(0xf0b45a, { roughness: 0.3 }),
   purple: gloss(0xc4a0f0, { roughness: 0.3 }),
   white: gloss(0xffffff, { roughness: 0.22 }),
-  window: gloss(0xffe7a0, { roughness: 0.18, emissive: 0xffc85a, emissiveIntensity: 0.55 }),
+  window: gloss(0xffe08a, { roughness: 0.18, emissive: 0xffd36a, emissiveIntensity: 0.42 }),
   door: gloss(0xff6b6b, { roughness: 0.32 }),
 };
 
@@ -130,8 +130,9 @@ function addDoor(parent, x, y, z, s = 1) {
 }
 
 function addBush(parent, x, z, s = 1) {
-  put(parent, SPHERE, cartoonMats.leaf, x, 0.16 * s, z, 0.16 * s, 0.14 * s, 0.16 * s);
-  put(parent, SPHERE, cartoonMats.leafDark, x + 0.08 * s, 0.2 * s, z + 0.04 * s, 0.1 * s, 0.09 * s, 0.1 * s);
+  put(parent, SPHERE, gloss(0x7ee0a0, { roughness: 0.28, clearcoat: 0.55 }), x, 0.16 * s, z, 0.17 * s, 0.16 * s, 0.17 * s);
+  put(parent, SPHERE, gloss(0x5dce78, { roughness: 0.3, clearcoat: 0.5 }), x + 0.1 * s, 0.2 * s, z + 0.05 * s, 0.11 * s, 0.1 * s, 0.11 * s);
+  put(parent, SPHERE, gloss(0xa8f0cf, { roughness: 0.28, clearcoat: 0.5 }), x - 0.08 * s, 0.18 * s, z - 0.04 * s, 0.09 * s, 0.08 * s, 0.09 * s);
 }
 
 function addLantern(parent, x, y, z) {
@@ -141,115 +142,144 @@ function addLantern(parent, x, y, z) {
 }
 
 function roofSlab(parent, w, d, y, color) {
-  put(parent, roundedGeom(w, d, 0.16, 0.18), gloss(color, { roughness: 0.24 }), 0, y, 0);
-  put(parent, roundedGeom(w + 0.08, d + 0.08, 0.05, 0.16), cartoonMats.gold, 0, y + 0.14, 0);
+  put(parent, roundedGeom(w, d, 0.18, 0.28), gloss(color, { roughness: 0.2, clearcoat: 0.86 }), 0, y, 0);
+  put(parent, roundedGeom(w + 0.1, d + 0.1, 0.05, 0.22), cartoonMats.gold, 0, y + 0.15, 0);
+  put(parent, SPHERE, cartoonMats.gold, 0, y + 0.28, 0, 0.07, 0.07, 0.07);
 }
 
 export function makeSaleSign(large = false) {
   const g = new THREE.Group();
-  const scale = large ? 1.45 : 1;
-  put(g, CYL, cartoonMats.wood, 0, 0.48 * scale, 0, 0.05 * scale, 0.96 * scale, 0.05 * scale);
-  put(g, roundedGeom(1.18 * scale, 0.1 * scale, 0.7 * scale, 0.1 * scale), cartoonMats.cream, 0, 0.86 * scale, 0);
-  const tex = canvasTex(512, 256, (ctx) => {
-    ctx.fillStyle = "#fff8ec";
-    ctx.fillRect(0, 0, 512, 256);
-    ctx.strokeStyle = "#f0c14a";
-    ctx.lineWidth = 16;
-    ctx.strokeRect(14, 14, 484, 228);
-    ctx.fillStyle = "#ff6b6b";
-    ctx.font = "800 92px sans-serif";
+  const scale = large ? 1.05 : 0.88;
+  put(g, CYL, cartoonMats.wood, 0, 0.2 * scale, 0, 0.025 * scale, 0.4 * scale, 0.025 * scale);
+  const tex = canvasTex(256, 128, (ctx) => {
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, 256, 128);
+    ctx.strokeStyle = "#d4a017";
+    ctx.lineWidth = 10;
+    ctx.strokeRect(8, 8, 240, 112);
+    ctx.fillStyle = "#d62828";
+    ctx.font = "800 48px sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("待售", 256, 100);
-    ctx.fillStyle = "#d4a017";
-    ctx.font = "800 42px sans-serif";
-    ctx.fillText("ON SALE", 256, 178);
+    ctx.fillText("待售", 128, 50);
+    ctx.fillStyle = "#b8860b";
+    ctx.font = "800 24px sans-serif";
+    ctx.fillText("ON SALE", 128, 92);
   });
-  const face = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.08 * scale, 0.62 * scale),
-    new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }),
-  );
-  face.position.set(0, 1.22 * scale, 0.12 * scale);
-  g.add(face);
-  const back = face.clone();
-  back.position.z = -0.12 * scale;
-  g.add(back);
-  g.position.set(0.42, 0.04, 0.28);
-  g.scale.setScalar(1.2);
+  const plaque = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+  plaque.scale.set(0.92 * scale, 0.46 * scale, 1);
+  plaque.position.set(0, 0.58 * scale, 0);
+  g.add(plaque);
+  g.position.set(0, 0.42, 0);
   return g;
+}
+
+function addRedPillars(parent, spots, h = 0.72) {
+  const red = gloss(0xd4453a, { roughness: 0.28, clearcoat: 0.55 });
+  for (const [x, z] of spots) put(parent, CYL, red, x, h / 2 + 0.08, z, 0.055, h, 0.055);
 }
 
 export function makeSmallBuilding(level, accent = 0xff8a7a) {
   const g = new THREE.Group();
   const lv = Math.max(1, Math.min(4, level || 1));
-  const wall = cartoonMats.cream;
-  const roofColor = lv === 1 ? 0x7ec8f8 : lv === 2 ? 0x7ec8f8 : lv === 3 ? 0xff8fb4 : 0xf0c14a;
+  const wall = gloss(0xfffdf8, { roughness: 0.28, clearcoat: 0.7 });
+  const roofBlue = 0x7ec8f8;
+  const roofTeal = 0x6eb8f0;
+  put(g, roundedGeom(1.48, 1.36, 0.12, 0.18), gloss(0xff8a7a, { roughness: 0.3, clearcoat: 0.55 }), 0, 0.02, 0);
   if (lv === 1) {
-    put(g, roundedGeom(1.15, 1.05, 0.72, 0.16), wall, 0, 0.08, 0);
-    roofSlab(g, 1.32, 1.22, 0.78, roofColor);
-    addDoor(g, 0, 0.12, 0.54);
-    addWindow(g, -0.34, 0.38, 0.54);
-    addWindow(g, 0.34, 0.38, 0.54);
+    put(g, roundedGeom(1.15, 1.05, 0.72, 0.16), wall, 0, 0.12, 0);
+    roofSlab(g, 1.32, 1.22, 0.82, roofBlue);
+    addRedPillars(g, [[-0.48, 0.5], [0.48, 0.5]], 0.7);
+    addDoor(g, 0, 0.16, 0.54);
+    addWindow(g, -0.34, 0.42, 0.54);
+    addWindow(g, 0.34, 0.42, 0.54);
     addBush(g, -0.52, 0.42);
     addBush(g, 0.52, 0.38, 0.85);
-    addLantern(g, 0.48, 0.62, 0.5);
+    addLantern(g, 0.48, 0.66, 0.5);
   } else if (lv === 2) {
-    put(g, roundedGeom(1.22, 1.12, 0.7, 0.16), wall, 0, 0.08, 0);
-    roofSlab(g, 1.4, 1.28, 0.76, 0x7ec8f8);
-    put(g, roundedGeom(0.92, 0.86, 0.62, 0.14), wall, 0, 0.92, 0);
-    roofSlab(g, 1.12, 1.04, 1.52, 0x6eb8f0);
-    put(g, SPHERE, cartoonMats.gold, 0, 1.82, 0, 0.1, 0.1, 0.1);
-    addDoor(g, 0, 0.12, 0.58);
-    addWindow(g, -0.36, 0.38, 0.58);
-    addWindow(g, 0.36, 0.38, 0.58);
-    addWindow(g, -0.22, 1.16, 0.46);
-    addWindow(g, 0.22, 1.16, 0.46);
-    addLantern(g, -0.5, 0.7, 0.5);
-    addLantern(g, 0.5, 0.7, 0.5);
+    put(g, roundedGeom(1.22, 1.12, 0.7, 0.16), wall, 0, 0.12, 0);
+    roofSlab(g, 1.4, 1.28, 0.8, roofBlue);
+    put(g, roundedGeom(0.92, 0.86, 0.62, 0.14), wall, 0, 0.96, 0);
+    roofSlab(g, 1.12, 1.04, 1.56, roofTeal);
+    put(g, SPHERE, cartoonMats.gold, 0, 1.86, 0, 0.1, 0.1, 0.1);
+    addRedPillars(g, [[-0.5, 0.54], [0.5, 0.54]], 0.72);
+    addDoor(g, 0, 0.16, 0.58);
+    addWindow(g, -0.36, 0.42, 0.58);
+    addWindow(g, 0.36, 0.42, 0.58);
+    addWindow(g, -0.22, 1.2, 0.46);
+    addWindow(g, 0.22, 1.2, 0.46);
+    addLantern(g, -0.5, 0.74, 0.5);
+    addLantern(g, 0.5, 0.74, 0.5);
     addBush(g, -0.58, 0.4);
     addBush(g, 0.56, 0.42, 0.9);
   } else if (lv === 3) {
-    put(g, roundedGeom(1.28, 1.16, 0.62, 0.16), wall, 0, 0.08, 0);
-    roofSlab(g, 1.44, 1.32, 0.68, 0xff8fb4);
-    put(g, roundedGeom(1.08, 0.98, 0.58, 0.14), wall, 0, 0.86, 0);
-    roofSlab(g, 1.24, 1.14, 1.42, 0xf0a0c4);
-    put(g, roundedGeom(0.86, 0.78, 0.54, 0.12), wall, 0, 1.6, 0);
-    roofSlab(g, 1.02, 0.94, 2.12, 0xff8a7a);
-    put(g, CYL, cartoonMats.gold, 0, 2.42, 0, 0.05, 0.22, 0.05);
-    put(g, SPHERE, cartoonMats.gold, 0, 2.58, 0, 0.1, 0.1, 0.1);
-    addDoor(g, 0, 0.12, 0.6);
-    addWindow(g, -0.36, 0.34, 0.6);
-    addWindow(g, 0.36, 0.34, 0.6);
-    addWindow(g, 0, 1.1, 0.52);
-    addWindow(g, 0, 1.82, 0.42);
-    addLantern(g, -0.52, 0.62, 0.52);
-    addLantern(g, 0.52, 0.62, 0.52);
+    put(g, roundedGeom(1.28, 1.16, 0.62, 0.16), wall, 0, 0.12, 0);
+    roofSlab(g, 1.44, 1.32, 0.72, roofBlue);
+    put(g, roundedGeom(1.08, 0.98, 0.58, 0.14), wall, 0, 0.9, 0);
+    roofSlab(g, 1.24, 1.14, 1.46, roofTeal);
+    put(g, roundedGeom(0.86, 0.78, 0.54, 0.12), wall, 0, 1.64, 0);
+    roofSlab(g, 1.02, 0.94, 2.16, 0x3a92c8);
+    put(g, CYL, cartoonMats.gold, 0, 2.46, 0, 0.05, 0.22, 0.05);
+    put(g, SPHERE, cartoonMats.gold, 0, 2.62, 0, 0.1, 0.1, 0.1);
+    addRedPillars(g, [[-0.52, 0.56], [0.52, 0.56]], 0.68);
+    addDoor(g, 0, 0.16, 0.6);
+    addWindow(g, -0.36, 0.38, 0.6);
+    addWindow(g, 0.36, 0.38, 0.6);
+    addWindow(g, 0, 1.14, 0.52);
+    addWindow(g, 0, 1.86, 0.42);
+    addLantern(g, -0.52, 0.66, 0.52);
+    addLantern(g, 0.52, 0.66, 0.52);
   } else {
-    put(g, roundedGeom(1.42, 1.28, 0.7, 0.18), wall, 0, 0.08, 0);
-    roofSlab(g, 1.58, 1.44, 0.76, 0xf0c14a);
-    put(g, roundedGeom(1.12, 1.02, 0.62, 0.16), wall, 0, 0.96, 0);
-    roofSlab(g, 1.28, 1.18, 1.56, 0xffd36a);
-    put(g, CYL, wall, 0, 1.92, 0, 0.42, 0.36, 0.42);
-    const dome = put(g, SPHERE, cartoonMats.gold, 0, 2.28, 0, 0.5, 0.38, 0.5);
+    put(g, roundedGeom(1.42, 1.28, 0.7, 0.18), wall, 0, 0.12, 0);
+    roofSlab(g, 1.58, 1.44, 0.8, roofBlue);
+    put(g, roundedGeom(1.12, 1.02, 0.62, 0.16), wall, 0, 1.0, 0);
+    roofSlab(g, 1.28, 1.18, 1.6, roofTeal);
+    put(g, CYL, wall, 0, 1.96, 0, 0.42, 0.36, 0.42);
+    const dome = put(g, SPHERE, gloss(0x3aa0d8, { roughness: 0.22, clearcoat: 0.8 }), 0, 2.32, 0, 0.5, 0.38, 0.5);
     dome.castShadow = true;
-    put(g, SPHERE, cartoonMats.gold, 0, 2.68, 0, 0.1, 0.12, 0.1);
-    for (const x of [-0.48, 0.48]) put(g, CYL, cartoonMats.ivory, x, 0.42, 0.58, 0.07, 0.7, 0.07);
-    addDoor(g, 0, 0.12, 0.66);
-    addWindow(g, -0.28, 1.18, 0.54);
-    addWindow(g, 0.28, 1.18, 0.54);
-    addLantern(g, -0.62, 0.7, 0.55);
-    addLantern(g, 0.62, 0.7, 0.55);
+    put(g, SPHERE, cartoonMats.gold, 0, 2.72, 0, 0.1, 0.12, 0.1);
+    addRedPillars(g, [[-0.52, 0.6], [0.52, 0.6]], 0.74);
+    addDoor(g, 0, 0.16, 0.66);
+    addWindow(g, -0.28, 1.22, 0.54);
+    addWindow(g, 0.28, 1.22, 0.54);
+    addLantern(g, -0.62, 0.74, 0.55);
+    addLantern(g, 0.62, 0.74, 0.55);
     addBush(g, -0.64, 0.48);
     addBush(g, 0.64, 0.46);
   }
-  put(g, roundedGeom(0.22, 0.08, 0.08, 0.03), gloss(accent, { roughness: 0.3 }), 0, lv >= 3 ? 2.22 : 0.92, 0.62);
+  put(g, roundedGeom(0.22, 0.08, 0.08, 0.03), gloss(accent, { roughness: 0.3 }), 0, lv >= 3 ? 2.26 : 0.96, 0.62);
   return g;
 }
 
 export function makeLargeBuilding(kind, level = 1) {
   const g = new THREE.Group();
-  const lv = Math.max(1, Math.min(3, level || 1));
-  if (kind === "lab") {
+  const lv = Math.max(1, Math.min(5, level || 1));
+  g.scale.setScalar(0.92 + lv * 0.04);
+  if (kind === "mall") {
+    put(g, roundedGeom(2.5, 2.2, 0.7 + lv * 0.08, 0.2), gloss(0xffd0dc, { roughness: 0.28 }), 0, 0.08, 0);
+    roofSlab(g, 2.68, 2.36, 0.78 + lv * 0.08, 0xff8fb4);
+    put(g, roundedGeom(1.8, 1.6, 0.55, 0.16), cartoonMats.cream, 0, 0.9 + lv * 0.06, 0);
+    roofSlab(g, 1.98, 1.76, 1.42 + lv * 0.06, 0x7ec8f8);
+    addDoor(g, 0, 0.12, 1.12, 1.3);
+    addWindow(g, -0.55, 0.42, 1.12, 1.15);
+    addWindow(g, 0.55, 0.42, 1.12, 1.15);
+    addLantern(g, -1.05, 0.8, 0.95);
+    addLantern(g, 1.05, 0.8, 0.95);
+  } else if (kind === "temple" || kind === "park") {
+    put(g, roundedGeom(2.3, 2.1, 0.22, 0.16), gloss(0xc43b32, { roughness: 0.34 }), 0, 0.06, 0);
+    put(g, roundedGeom(1.7, 1.5, 0.7, 0.14), gloss(0xfff1d8, { roughness: 0.3 }), 0, 0.2, 0);
+    roofSlab(g, 1.95, 1.72, 0.88, 0x3aa0d8);
+    put(g, CONE, gloss(0x2eb8b0, { roughness: 0.22 }), 0, 1.28, 0, 0.7, 0.42, 0.7);
+    addLantern(g, -0.7, 0.7, 0.7);
+    addLantern(g, 0.7, 0.7, 0.7);
+  } else if (kind === "securities") {
+    put(g, roundedGeom(2.4, 2.15, 0.75, 0.2), gloss(0xd8ecff, { roughness: 0.26 }), 0, 0.08, 0);
+    roofSlab(g, 2.56, 2.3, 0.82, 0x3aa0d8);
+    put(g, roundedGeom(1.5, 0.12, 0.7, 0.06), gloss(0x1d6dcc, { emissive: 0x1d6dcc, emissiveIntensity: 0.25 }), 0, 0.7, 1.05);
+    addDoor(g, 0, 0.12, 1.1, 1.2);
+    addWindow(g, -0.6, 0.4, 1.1, 1.1);
+    addWindow(g, 0.6, 0.4, 1.1, 1.1);
+  } else if (kind === "lab") {
     put(g, roundedGeom(2.3, 2.1, 0.7, 0.22), cartoonMats.ivory, 0, 0.08, 0);
     put(g, CYL, cartoonMats.cream, 0, 0.95, 0, 0.85, 0.7, 0.85);
     put(g, SPHERE, gloss(0x9ad8ff, { roughness: 0.16, metalness: 0.2, emissive: 0x4aa8e0, emissiveIntensity: 0.25 }), 0, 1.55, 0, 0.95, 0.72, 0.95);
@@ -329,18 +359,18 @@ export function makeCartoonBush(s = 1) {
 
 export function makeCartoonLotusPond() {
   const g = new THREE.Group();
-  put(g, CYL, cartoonMats.cream, 0, 0.12, 0, 3.35, 0.28, 3.35);
-  put(g, CYL, cartoonMats.lavender, 0, 0.28, 0, 3.15, 0.1, 3.15);
-  put(g, CYL, cartoonMats.water, 0, 0.34, 0, 2.85, 0.08, 2.85);
+  put(g, CYL, gloss(0xc9b0ea, { roughness: 0.32 }), 0, 0.12, 0, 3.35, 0.28, 3.35);
+  put(g, CYL, gloss(0x7ad4d0, { roughness: 0.3 }), 0, 0.28, 0, 3.15, 0.1, 3.15);
+  put(g, CYL, gloss(0x1aa8d0, { roughness: 0.12, metalness: 0.18, emissive: 0x0a6a98, emissiveIntensity: 0.22 }), 0, 0.34, 0, 2.85, 0.08, 2.85);
   put(g, CYL, cartoonMats.ivory, 0, 0.52, 0, 0.55, 0.28, 0.55);
   put(g, CYL, cartoonMats.water, 0, 0.68, 0, 0.38, 0.08, 0.38);
   put(g, CYL, cartoonMats.gold, 0, 0.92, 0, 0.08, 0.42, 0.08);
   const spray = put(g, SPHERE, gloss(0xd8f6ff, { transparent: true, opacity: 0.82, roughness: 0.08 }), 0, 1.18, 0, 0.2, 0.16, 0.2);
   spray.userData.spray = true;
-  for (const [x, z, s] of [[-1.4, 0.8, 1], [1.2, -0.9, 0.9], [0.6, 1.5, 0.8], [-0.9, -1.4, 0.85], [1.6, 0.7, 0.7]]) {
+  for (const [x, z, s] of [[-1.4, 0.8, 1], [1.2, -0.9, 0.9], [0.6, 1.5, 0.8], [-0.9, -1.4, 0.85], [1.6, 0.7, 0.7], [-1.7, -0.4, 0.75], [0.2, -1.7, 0.82]]) {
     put(g, CYL, cartoonMats.leaf, x, 0.4, z, 0.38 * s, 0.04, 0.32 * s);
-    put(g, SPHERE, cartoonMats.pink, x, 0.52, z, 0.16 * s, 0.12 * s, 0.16 * s);
-    put(g, SPHERE, gloss(0xffd0e4), x, 0.6, z, 0.08 * s, 0.08 * s, 0.08 * s);
+    put(g, SPHERE, gloss(0xff7eae, { roughness: 0.28 }), x, 0.52, z, 0.18 * s, 0.13 * s, 0.18 * s);
+    put(g, SPHERE, gloss(0xffd0e4), x, 0.62, z, 0.09 * s, 0.09 * s, 0.09 * s);
   }
   return g;
 }
@@ -355,12 +385,13 @@ export function makeCartoonLantern() {
 
 export function makeCartoonBridge() {
   const g = new THREE.Group();
-  put(g, roundedGeom(3.05, 1.45, 0.28, 0.16), cartoonMats.cream, 0, 0.22, 0);
-  const arch = put(g, TORUS, cartoonMats.lavender, 0, 0.18, 0, 0.92, 0.92, 0.92);
+  put(g, roundedGeom(3.05, 1.45, 0.28, 0.16), gloss(0xf0d2a8, { roughness: 0.34 }), 0, 0.22, 0);
+  const arch = put(g, TORUS, gloss(0xc9b0ea, { roughness: 0.3 }), 0, 0.18, 0, 0.92, 0.92, 0.92);
   arch.rotation.y = Math.PI / 2;
   arch.rotation.z = Math.PI;
-  put(g, roundedGeom(3.15, 0.14, 0.38, 0.06), cartoonMats.ivory, 0, 0.54, 0.62);
-  put(g, roundedGeom(3.15, 0.14, 0.38, 0.06), cartoonMats.ivory, 0, 0.54, -0.62);
+  const rail = gloss(0xd4453a, { roughness: 0.28, clearcoat: 0.5 });
+  put(g, roundedGeom(3.15, 0.14, 0.38, 0.06), rail, 0, 0.54, 0.62);
+  put(g, roundedGeom(3.15, 0.14, 0.38, 0.06), rail, 0, 0.54, -0.62);
   const lampL = makeCartoonLantern();
   const lampR = makeCartoonLantern();
   lampL.position.set(-1.2, 0.42, 0.62);
@@ -373,55 +404,136 @@ export function makeCartoonBridge() {
 
 export function makeCartoonPavilion() {
   const g = new THREE.Group();
-  put(g, roundedGeom(1.7, 1.4, 0.22, 0.12), cartoonMats.cream, 0, 0.08, 0);
+  put(g, roundedGeom(1.7, 1.4, 0.22, 0.12), gloss(0xc43b32, { roughness: 0.34 }), 0, 0.08, 0);
   for (const [x, z] of [[-0.55, -0.42], [0.55, -0.42], [-0.55, 0.42], [0.55, 0.42]]) {
-    put(g, CYL, cartoonMats.ivory, x, 0.55, z, 0.07, 0.8, 0.07);
+    put(g, CYL, gloss(0xd4453a, { roughness: 0.28 }), x, 0.55, z, 0.07, 0.8, 0.07);
   }
-  put(g, CONE, gloss(0xff8a7a), 0, 1.18, 0, 1.15, 0.55, 1.15);
-  put(g, SPHERE, cartoonMats.gold, 0, 1.5, 0, 0.1, 0.1, 0.1);
+  put(g, roundedGeom(1.85, 1.55, 0.12, 0.16), gloss(0x3aa0d8, { roughness: 0.22, clearcoat: 0.82 }), 0, 0.98, 0);
+  put(g, CONE, gloss(0x2eb8b0, { roughness: 0.22, clearcoat: 0.8 }), 0, 1.28, 0, 1.05, 0.48, 1.05);
+  put(g, SPHERE, cartoonMats.gold, 0, 1.58, 0, 0.1, 0.1, 0.1);
+  addLantern(g, -0.62, 0.78, 0.48);
+  addLantern(g, 0.62, 0.78, 0.48);
   return g;
 }
 
-export function makeIslandPad(w, d, color = 0xfff6ea) {
+export function makeWeepingWillow(s = 1) {
   const g = new THREE.Group();
-  put(g, roundedGeom(w, d, 0.55, 0.42), gloss(color, { roughness: 0.34 }), 0, -0.42, 0);
-  put(g, roundedGeom(w - 0.18, d - 0.18, 0.12, 0.36), cartoonMats.lavender, 0, 0.08, 0);
+  put(g, CYL, cartoonMats.wood, 0, 0.55 * s, 0, 0.09 * s, 1.1 * s, 0.09 * s);
+  put(g, SPHERE, cartoonMats.leaf, 0, 1.22 * s, 0, 0.38 * s, 0.28 * s, 0.38 * s);
+  const hang = gloss(0x6dcc78, { roughness: 0.4 });
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const strand = put(g, CYL, hang, Math.cos(a) * 0.28 * s, 0.78 * s, Math.sin(a) * 0.28 * s, 0.035 * s, 0.72 * s, 0.035 * s);
+    strand.rotation.z = Math.cos(a) * 0.18;
+    strand.rotation.x = Math.sin(a) * 0.18;
+  }
   return g;
+}
+
+export function makeWoodenBoat() {
+  const g = new THREE.Group();
+  put(g, roundedGeom(1.55, 0.52, 0.18, 0.16), cartoonMats.wood, 0, 0.08, 0);
+  put(g, roundedGeom(0.72, 0.38, 0.22, 0.1), gloss(0xf0d2a8, { roughness: 0.36 }), 0.12, 0.26, 0);
+  put(g, CONE, gloss(0x3aa0d8, { roughness: 0.24 }), 0.12, 0.5, 0, 0.42, 0.22, 0.28);
+  put(g, CYL, cartoonMats.wood, -0.55, 0.42, 0, 0.025, 0.7, 0.025);
+  g.userData.bob = true;
+  return g;
+}
+
+export function makeIslandPad(w, d, deck = 0xf2eeff, rim = 0xb48cf2) {
+  const g = new THREE.Group();
+  const radius = Math.min(1.35, Math.max(0.7, Math.min(w, d) * 0.18));
+  put(g, roundedGeom(w, d, 0.72, radius), gloss(rim, { roughness: 0.26, clearcoat: 0.7 }), 0, -0.52, 0);
+  put(g, roundedGeom(w - 0.28, d - 0.28, 0.14, Math.max(0.5, radius - 0.12)), gloss(deck, { roughness: 0.3, clearcoat: 0.5 }), 0, 0.16, 0);
+  const studs = [0xffe08a, 0xa8f0cf, 0xffc4d6, 0xffe08a];
+  const inset = Math.min(0.55, Math.min(w, d) * 0.12);
+  [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz], i) => {
+    put(g, SPHERE, gloss(studs[i], { roughness: 0.22, clearcoat: 0.8 }), sx * (w / 2 - inset), 0.34, sz * (d / 2 - inset), 0.22, 0.2, 0.22);
+  });
+  return g;
+}
+
+function roadGeom(w, d, height, radius) {
+  const key = `road|${w}|${d}|${height}|${radius}`;
+  if (geoms.has(key)) return geoms.get(key);
+  const geo = new THREE.ExtrudeGeometry(roundedShape(w, d, radius), {
+    depth: height,
+    bevelEnabled: true,
+    bevelThickness: 0.025,
+    bevelSize: 0.025,
+    bevelSegments: 3,
+    curveSegments: 8,
+  });
+  geo.rotateX(Math.PI / 2);
+  geo.computeBoundingBox();
+  geo.translate(0, -geo.boundingBox.min.y, 0);
+  geoms.set(key, geo);
+  return geo;
 }
 
 export function makeCartoonRoadTile(color) {
   const group = new THREE.Group();
-  put(group, roundedGeom(2.28, 2.28, 0.18, 0.38), cartoonMats.lavender, 0, -0.62, 0);
-  put(group, roundedGeom(2.12, 2.12, 0.72, 0.34), cartoonMats.cream, 0, -0.5, 0);
-  const top = put(group, roundedGeom(1.86, 1.86, 0.16, 0.3), gloss(color, { roughness: 0.22, clearcoat: 0.9 }), 0, 0.22, 0);
+  const shadow = new THREE.Mesh(
+    new THREE.CircleGeometry(0.7, 20),
+    new THREE.MeshBasicMaterial({ color: 0x6a5a88, transparent: true, opacity: 0.2, depthWrite: false }),
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.2;
+  group.add(shadow);
+  const rim = new THREE.Color(color).offsetHSL(0, 0.02, -0.08).getHex();
+  put(group, roadGeom(1.46, 1.46, 0.32, 0.34), gloss(rim, { roughness: 0.22, clearcoat: 0.82 }), 0, 0.18, 0);
+  const top = put(group, roadGeom(1.32, 1.32, 0.08, 0.3), gloss(color, { roughness: 0.16, clearcoat: 0.94 }), 0, 0.46, 0);
+  const topY = 0.46 + 0.08 + 0.025;
   const face = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.58, 1.58),
-    new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }),
+    new THREE.PlaneGeometry(1.12, 1.12),
+    new THREE.MeshBasicMaterial({
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
+    }),
   );
   face.rotation.x = -Math.PI / 2;
-  face.position.y = 0.5;
+  face.position.y = topY + 0.02;
+  face.renderOrder = 3;
   group.add(face);
   return { group, body: face, top };
 }
 
 export function makeCartoonLotPad(large = false) {
-  const s = large ? 4.2 : 2.16;
+  const s = large ? 3.76 : 1.88;
   const group = new THREE.Group();
-  put(group, roundedGeom(s + 0.7, s + 0.7, 0.16, 0.32), cartoonMats.lavender, 0, -0.58, 0);
-  const plinth = put(group, roundedGeom(s + 0.52, s + 0.52, 0.7, 0.3), cartoonMats.cream, 0, -0.48, 0);
-  const curb = put(group, roundedGeom(s + 0.38, s + 0.38, 0.16, 0.26), cartoonMats.ivory, 0, 0.16, 0);
-  const pad = put(group, roundedGeom(s + 0.08, s + 0.08, 0.08, 0.18), cartoonMats.slate, 0, 0.4, 0);
-  const rim = put(group, roundedGeom(s + 0.26, s + 0.26, 0.05, 0.2), cartoonMats.gold, 0, 0.5, 0);
-  pad.material = cartoonMats.slate.clone();
+  const skirt = put(group, roundedGeom(s + 0.1, s + 0.1, 0.08, large ? 0.32 : 0.24), gloss(0xcfd3de, { roughness: 0.4, clearcoat: 0.22 }), 0, 0.16, 0);
+  const curb = put(group, roundedGeom(s, s, 0.08, large ? 0.3 : 0.24), gloss(0xf7f8fc, { roughness: 0.22, clearcoat: 0.7 }), 0, 0.22, 0);
+  const wall = 0.16;
+  const wallH = 0.22;
+  const wallMat = gloss(0xf7f8fc, { roughness: 0.22, clearcoat: 0.7 });
+  const wallY = 0.28;
+  const walls = [
+    put(group, roundedGeom(s, wall, wallH, 0.06), wallMat, 0, wallY, (s - wall) / 2),
+    put(group, roundedGeom(s, wall, wallH, 0.06), wallMat, 0, wallY, -(s - wall) / 2),
+    put(group, roundedGeom(wall, s - wall * 2, wallH, 0.06), wallMat, (s - wall) / 2, wallY, 0),
+    put(group, roundedGeom(wall, s - wall * 2, wallH, 0.06), wallMat, -(s - wall) / 2, wallY, 0),
+  ];
+  const padY = 0.3;
+  const pad = put(group, roundedGeom(s - wall * 2 - 0.04, s - wall * 2 - 0.04, 0.04, large ? 0.16 : 0.12), gloss(0x9e958b, { roughness: 0.56, clearcoat: 0.06 }), 0, padY, 0);
+  const curbTop = wallY + wallH;
+  const rim = put(group, roundedGeom(s - 0.04, s - 0.04, 0.02, large ? 0.26 : 0.2), cartoonMats.gold, 0, curbTop - 0.01, 0);
+  skirt.material = skirt.material.clone();
+  curb.material = curb.material.clone();
+  for (const w of walls) w.material = w.material.clone();
+  pad.material = pad.material.clone();
   pad.material.polygonOffset = true;
   pad.material.polygonOffsetFactor = -2;
   pad.material.polygonOffsetUnits = -2;
   rim.material = cartoonMats.gold.clone();
-  rim.material.polygonOffset = true;
-  rim.material.polygonOffsetFactor = -4;
-  rim.material.polygonOffsetUnits = -4;
   rim.visible = false;
-  return { group, curb, pad, border: rim, plinth, rim, size: s };
+  group.userData.walls = walls;
+  group.userData.skirt = skirt;
+  group.userData.curbTop = curbTop;
+  group.userData.padY = padY;
+  return { group, curb, pad, border: rim, plinth: curb, rim, size: s, walls, skirt };
 }
 
 const LOOKS = {
@@ -756,17 +868,39 @@ export function makeWaterSparkles() {
   return points;
 }
 
+export const MACARON = {
+  sky: 0xbde8ff,
+  butter: 0xffea94,
+  mint: 0xa8f0cf,
+  coral: 0xffc4d6,
+  lavender: 0xdac4ff,
+  peach: 0xf8dfba,
+};
+
+const DISTRICT_MACARON = [MACARON.coral, MACARON.sky, MACARON.butter, MACARON.mint];
+
+export function roadColorFor(tile) {
+  if (!tile) return MACARON.peach;
+  if (tile.kind === "start") return MACARON.coral;
+  if (tile.kind === "bank" || tile.kind === "lottery") return MACARON.butter;
+  if (tile.kind === "shop" || tile.kind === "park") return MACARON.mint;
+  if (tile.kind === "fate" || tile.kind === "news") return MACARON.lavender;
+  if (tile.kind === "hospital" || tile.kind === "jail") return MACARON.peach;
+  if (tile.kind === "tax" || tile.kind === "stock") return MACARON.sky;
+  return DISTRICT_MACARON[tile.district] || MACARON.peach;
+}
+
 export const ROAD_COLORS = {
-  property: 0xfff6ea,
-  start: 0xff8a9a,
-  bank: 0xf0c14a,
-  lottery: 0xf0c14a,
-  shop: 0x7ee0b0,
-  fate: 0xc4a0f0,
-  news: 0xc4a0f0,
-  park: 0x7ee0b0,
-  hospital: 0xf0b45a,
-  jail: 0xf0b45a,
-  tax: 0x7ec8f8,
-  stock: 0x7ec8f8,
+  property: MACARON.coral,
+  start: MACARON.coral,
+  bank: MACARON.butter,
+  lottery: MACARON.butter,
+  shop: MACARON.mint,
+  fate: MACARON.lavender,
+  news: MACARON.lavender,
+  park: MACARON.mint,
+  hospital: MACARON.peach,
+  jail: MACARON.peach,
+  tax: MACARON.sky,
+  stock: MACARON.sky,
 };
