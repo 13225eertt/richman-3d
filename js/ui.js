@@ -49,6 +49,11 @@ import {
   liquidationOptions,
   setProgress,
   totalAssets,
+  isPublicPending,
+  pendingActorId,
+  publicPendingKey,
+  shouldShowPendingModal,
+  publicModalDismissedLocally,
 } from "./engine.js";
 import { BOARD_PX, TILE, esc, formatCompact, formatMoney, tileXY, wait } from "./util.js";
 import * as audio from "./audio.js";
@@ -89,11 +94,45 @@ let audioCtx = null;
 let muted = false;
 let toastTimer = 0;
 
+let overlayBound = false;
+let overlayWatch = false;
+let lastOverlayKey = "";
+let dismissedPublicKey = "";
+let publicLocalDismiss = false;
+
+export function dismissPublicModalLocally(state) {
+  dismissedPublicKey = publicPendingKey(state);
+}
+
+export function clearDismissedPublicModal() {
+  dismissedPublicKey = "";
+}
+
+function bindOverlay() {
+  const overlay = $("overlay");
+  if (!overlay || overlayBound) return;
+  overlayBound = true;
+  const fire = (e) => {
+    if (overlayWatch) return;
+    const btn = e.target.closest?.("[data-act]");
+    if (btn && overlay.contains(btn) && !btn.disabled) {
+      e.preventDefault();
+      onDecision(readAct(btn));
+      return;
+    }
+    if (e.target === overlay && overlay.dataset.simpleAck === "1") {
+      onDecision({ act: "ack" });
+    }
+  };
+  overlay.addEventListener("click", fire);
+}
+
 export function bindUI(handlers) {
   onDecision = handlers.decision || onDecision;
   onOver = handlers.over || onOver;
   onTile = handlers.tile || onTile;
   onDrawer = handlers.drawer || onDrawer;
+  bindOverlay();
 }
 
 export function setMuted(v) {
@@ -365,8 +404,31 @@ export function render(state, session = {}) {
     roll.textContent = "…";
   }
 
-  const pendingActor = state.pending?.type === "raise" ? state.pending.playerId : actor.id;
-  renderOverlay(state, session.online && pendingActor !== you);
+  const pendingActor = pendingActorId(state);
+  const online = !!session.online;
+  const publicEvent = isPublicPending(state.pending);
+  const showModal = shouldShowPendingModal(state, you, online);
+  const waitPill = $("wait-pill");
+  if (waitPill) {
+    const waiting = online && state.pending && !publicEvent && pendingActor !== you;
+    waitPill.hidden = !waiting;
+    if (waiting) {
+      const who = state.players[pendingActor];
+      waitPill.textContent = `等待 ${who?.name || "对方"} 处理事件…`;
+    }
+  }
+  if (online && publicEvent && dismissedPublicKey && dismissedPublicKey !== publicPendingKey(state)) {
+    dismissedPublicKey = "";
+  }
+  if (!state.pending) dismissedPublicKey = "";
+  const locallyDismissed = online && publicModalDismissedLocally(state, you, dismissedPublicKey);
+  publicLocalDismiss = online && publicEvent && pendingActor !== you;
+  if (!showModal || locallyDismissed) {
+    renderOverlay({ ...state, pending: null, over: state.over && showModal ? state.over : null }, false);
+    if (state.over && showModal) renderOverlay(state, false);
+    return;
+  }
+  renderOverlay(state, online && !publicEvent && pendingActor !== you);
 }
 
 function renderPieces(state) {
@@ -610,18 +672,49 @@ function mountMiniGame(state, watch) {
   });
 }
 
+function overlayStateKey(state, watch) {
+  const pnd = state.pending;
+  const actorId = pnd?.playerId != null ? pnd.playerId : state.current;
+  const player = state.players[actorId] || {};
+  return JSON.stringify({
+    over: state.over || null,
+    pending: pnd || null,
+    watch: !!watch,
+    cash: player.cash,
+    deposit: player.deposit,
+    points: player.points,
+    cards: (player.cards || []).map((c) => c.uid).join(","),
+    shop: state.shop || null,
+    lottery: state.lottery || null,
+    day: state.day,
+  });
+}
+
 function renderOverlay(state, watch = false) {
   const overlay = $("overlay");
+  bindOverlay();
+  overlayWatch = !!watch;
   if (suppressModal || (!state.pending && !state.over)) {
     stopMiniGame();
     overlay.hidden = true;
     overlay.innerHTML = "";
     overlay.dataset.miniKey = "";
+    overlay.dataset.simpleAck = "";
+    lastOverlayKey = "";
     return;
   }
+  const nextKey = overlayStateKey(state, watch);
+  if (!overlay.hidden && lastOverlayKey === nextKey && overlay.innerHTML) {
+    overlay.querySelectorAll("[data-act]").forEach((btn) => {
+      if (watch) btn.disabled = true;
+    });
+    return;
+  }
+  lastOverlayKey = nextKey;
   if (state.over) {
     overlay.hidden = false;
     overlay.className = "center";
+    overlay.dataset.simpleAck = "";
     overlay.innerHTML = overHTML(state);
     overlay.querySelectorAll("[data-over]").forEach((btn) => {
       btn.onclick = () => onOver(btn.dataset.over);
@@ -638,11 +731,16 @@ function renderOverlay(state, watch = false) {
   overlay.hidden = false;
   overlay.className = center ? "center" : pnd.type === "fork" ? "fork-pass" : "";
   overlay.dataset.miniKey = miniKey;
+  overlay.dataset.simpleAck = ["info", "fate", "news"].includes(pnd.type) ? "1" : "";
   overlay.innerHTML = modalHTML(state);
   overlay.querySelectorAll("[data-act]").forEach((btn) => {
     if (watch) btn.disabled = true;
-    btn.onclick = () => onDecision(readAct(btn));
   });
+  if (publicLocalDismiss) {
+    overlay.querySelectorAll("[data-act]").forEach((btn) => {
+      btn.disabled = false;
+    });
+  }
   if (pnd.type === "minigame") mountMiniGame(state, watch);
 }
 
@@ -858,14 +956,19 @@ function lotteryHTML(state, player) {
     const owner = ownerId != null ? state.players[ownerId] : null;
     const minePick = ownerId === player.id;
     if (minePick) mine.push(String(n).padStart(2, "0"));
-    const cls = minePick ? "mine" : owner ? "sold" : "";
+    const cls = owner ? `sold owned${minePick ? " mine" : ""}` : "";
     const disabled = owner ? " disabled" : player.cash < LOTTERY_COST ? " disabled" : "";
-    buttons.push(`<button type="button" class="lottery-num ${cls}" data-act="buy" data-number="${n}"${disabled} style="${owner ? `--owner:${owner.color}` : ""}">
+    const ownerStyle = owner ? `--owner:${owner.color};border-color:${owner.color};background:color-mix(in srgb, ${owner.color} 28%, #fffaf1)` : "";
+    buttons.push(`<button type="button" class="lottery-num ${cls}" data-act="buy" data-number="${n}" data-owner="${owner ? owner.id : ""}"${disabled} style="${ownerStyle}">
       <b>${String(n).padStart(2, "0")}</b>
-      <small>${minePick ? "我的" : owner ? esc(owner.name) : `${LOTTERY_COST}`}</small>
+      ${owner ? `<i class="lottery-owner-pill" style="background:${esc(owner.color)}">${esc(owner.name)}</i>` : `<small>${LOTTERY_COST}</small>`}
     </button>`);
   }
   const left = Math.max(0, (lot.nextDrawDay || 30) - (state.day || 1));
+  const legend = state.players
+    .filter((p) => !p.bankrupt)
+    .map((p) => `<span class="lottery-legend-item"><i style="background:${esc(p.color)}"></i>${esc(p.name)}</span>`)
+    .join("");
   return `<div class="card-modal lottery-modal">
     <h3>江南彩票</h3>
     <div class="lottery-banner">
@@ -873,6 +976,7 @@ function lotteryHTML(state, player) {
       <span>距月底开奖还剩 ${left} 天</span>
     </div>
     <p class="muted">选 01–30 号，每注 ${formatMoney(LOTTERY_COST)} 现金。同一号码本期只能一人购买。中奖奖金进入银行存款。</p>
+    <div class="lottery-legend" aria-label="角色颜色图例"><b>角色颜色图例</b>${legend}</div>
     <div class="lottery-nums">${buttons.join("")}</div>
     <p class="lottery-mine">我的本期号码：${mine.length ? mine.join("、") : "还没有"}</p>
     <p class="muted">现金 ${formatMoney(player.cash)} · 存款 ${formatMoney(player.deposit)}</p>
@@ -1022,8 +1126,8 @@ export function targetHTML(title, targets) {
         `<button type="button" class="choice" data-d="target" data-value="${esc(t.value)}">${esc(t.label)}</button>`,
     )
     .join("");
-  return `<div class="sheet"><h3>${esc(title)}</h3><p class="muted">也可以直接点棋盘上发亮的格子。</p>
-    <div style="max-height:48vh;overflow:auto">${list || `<p>现在没有合适的目标。</p>`}</div>
+  return `<div class="sheet aim-sheet"><h3>${esc(title)}</h3>
+    <div style="max-height:36vh;overflow:auto">${list || `<p>现在没有合适的目标。</p>`}</div>
     <div class="row"><button type="button" class="btn ghost" data-d="cancel">取消</button></div></div>`;
 }
 
@@ -1199,7 +1303,7 @@ export function showSpiritBanner(text, desc) {
 export function showPlaceBar(text) {
   const el = $("place-bar");
   const label = $("place-bar-text");
-  if (label) label.textContent = text || "拖动棋盘上的道具，放到高亮格子";
+  if (label) label.textContent = text || "";
   if (el) el.hidden = false;
   hidePickBanner();
 }
@@ -1220,7 +1324,7 @@ export function showPickBanner(text) {
   const el = $("pick-banner");
   const label = $("pick-banner-text");
   if (!el) return;
-  if (label) label.textContent = text || "点击棋盘高亮格子";
+  if (label) label.textContent = text || "";
   el.hidden = false;
 }
 

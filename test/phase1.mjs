@@ -1,5 +1,5 @@
 /** Phase 1: grounding, cash/deposit, bombs, new cards, spirits, magic, dog, economy. */
-import { CHARACTERS, GROUPS, LANDMARKS, MAGIC_SPELLS, SPIRITS, TILES } from "../js/data.js";
+import { CHARACTERS, GROUPS, LANDMARKS, MAGIC_SPELLS, MAIN_BOARD_LEN, SPIRITS, TILES, isExitTile } from "../js/data.js";
 import { LOT_FLOOR_Y, buildingAnchor, tilePose } from "../js/util.js";
 import {
   applyDecision,
@@ -39,6 +39,7 @@ const start = make(1);
 assert(start.players[0].cash === 50000 && start.players[0].deposit === 50000, "默认资金应 50/50");
 assert(start.priceIndex === 1, "开局物价 ×1");
 assert(start.dog && TILES[start.dog.pos], "开局应有恶犬");
+assert(start.dog.pos > 0 && start.dog.pos < MAIN_BOARD_LEN && !isExitTile(start.dog.pos), "开局恶犬应在主路空闲格");
 
 for (const tile of TILES) {
   if (tile.kind !== "property") continue;

@@ -1778,8 +1778,10 @@ export function createCityScene(canvas, hooks = {}) {
         scene.add(dogMesh);
       }
       const p = worldOf(state.dog.pos);
+      dogMesh.scale.setScalar(1.55);
       dogMesh.position.set(p.x - 0.28, TILE_TOP_Y, p.z - 0.22);
       dogMesh.visible = true;
+      dogMesh.userData.baseY = TILE_TOP_Y;
     } else if (dogMesh) dogMesh.visible = false;
   }
 
@@ -2277,6 +2279,10 @@ export function createCityScene(canvas, hooks = {}) {
       }
     });
     if (waterwheel) waterwheel.rotation.z = t * 0.7;
+    if (dogMesh?.visible) {
+      dogMesh.position.y = (dogMesh.userData.baseY ?? TILE_TOP_Y) + Math.abs(Math.sin(t * 4.4)) * 0.07;
+      dogMesh.rotation.y = Math.sin(t * 1.6) * 0.18;
+    }
     petals.forEach((p, i) => {
       p.position.y -= 0.012;
       p.position.x += Math.sin(t + i) * 0.01;

@@ -1,5 +1,6 @@
 /** Phase 3: exact-land spirits, spirit HUD cleanup, weighted shop, board place tiles. */
-import { CARDS, CARD_RARITY, CHARACTERS, CHARACTER_VOICES, SPEECH_KINDS, TILES, cardRarity, cardScope, pickCharacterLine, shopWeightOf } from "../js/data.js";
+import { readFileSync } from "node:fs";
+import { CARDS, CARD_RARITY, CHARACTERS, CHARACTER_VOICES, MAIN_BOARD_LEN, SPEECH_KINDS, SPIRITS, TILES, cardRarity, cardScope, isExitTile, pickCharacterLine, shopWeightOf } from "../js/data.js";
 import { SFX_NAMES } from "../js/audio.js";
 import {
   COIN_CATCH_X,
@@ -34,8 +35,14 @@ import {
   spiritHudState,
   drawMonthlyLottery,
   startTurn,
+  tollOf,
   turtleTurnsOf,
   useCard,
+  shouldShowPendingModal,
+  isPublicPending,
+  pendingActorId,
+  publicPendingKey,
+  publicModalDismissedLocally,
 } from "../js/engine.js";
 
 function assert(cond, msg) {
@@ -142,15 +149,15 @@ assert(!blockTiles.includes(20), "路障不应高亮 5 步以外的格子");
 assert(boardPlaceTiles(place, "nuke").length > 20, "核弹应有更宽的棋盘范围");
 assert(boardPlaceTiles(place, "doll").length === 10, "机器娃娃应预览前方 10 步");
 
-assert(TOAST_MS >= 3800 && TOAST_MS <= 4800, `提示条停留应在 3.8–4.8 秒，实际 ${TOAST_MS}`);
-assert(CUTIN_MS >= 4500 && CUTIN_MS <= 6000, `切入停留应在 4.5–6.0 秒，实际 ${CUTIN_MS}`);
-assert(EVENT_LINGER_MS >= 4500 && EVENT_LINGER_MS <= 6000, `事件停留应在 4.5–6.0 秒，实际 ${EVENT_LINGER_MS}`);
-assert(AI_CARD_LINGER_MS >= 3800 && AI_CARD_LINGER_MS <= 4800, `出牌提示停留应在 3.8–4.8 秒，实际 ${AI_CARD_LINGER_MS}`);
-assert(SPEECH_BUBBLE_MS >= 3000 && SPEECH_BUBBLE_MS <= 3600, `角色气泡停留应在 3.0–3.6 秒，实际 ${SPEECH_BUBBLE_MS}`);
+assert(TOAST_MS >= 1800 && TOAST_MS <= 2200, `提示条停留应在 1.8–2.2 秒，实际 ${TOAST_MS}`);
+assert(CUTIN_MS >= 1800 && CUTIN_MS <= 2200, `切入停留应在 1.8–2.2 秒，实际 ${CUTIN_MS}`);
+assert(EVENT_LINGER_MS >= 1800 && EVENT_LINGER_MS <= 2200, `事件停留应在 1.8–2.2 秒，实际 ${EVENT_LINGER_MS}`);
+assert(AI_CARD_LINGER_MS >= 1800 && AI_CARD_LINGER_MS <= 2200, `出牌提示停留应在 1.8–2.2 秒，实际 ${AI_CARD_LINGER_MS}`);
+assert(SPEECH_BUBBLE_MS >= 2200 && SPEECH_BUBBLE_MS <= 2500, `角色气泡停留应在 2.2–2.5 秒，实际 ${SPEECH_BUBBLE_MS}`);
 assert(SPEECH_COOLDOWN_MS >= 600 && SPEECH_COOLDOWN_MS <= 1600, `角色说话冷却应避免气泡叠在一起，实际 ${SPEECH_COOLDOWN_MS}`);
-assert(SPIRIT_BANNER_MS >= 2400 && SPIRIT_BANNER_MS <= 4800, `神仙附身说明应短暂停留后消失，实际 ${SPIRIT_BANNER_MS}`);
+assert(SPIRIT_BANNER_MS >= 1800 && SPIRIT_BANNER_MS <= 2200, `神仙附身说明应短暂停留后消失，实际 ${SPIRIT_BANNER_MS}`);
 for (const type of ["fate", "news", "info", "magic", "toll", "tax"]) {
-  assert(aiEventPauseMs(type) >= 4500 && aiEventPauseMs(type) <= 6000, `${type} 的电脑停留应方便读完`);
+  assert(aiEventPauseMs(type) >= 1800 && aiEventPauseMs(type) <= 2200, `${type} 的电脑停留应方便读完`);
   assert(aiEventPauseMs(type, true) <= 100, `${type} 在快速模式下应保持短暂停顿`);
 }
 
@@ -415,5 +422,376 @@ lottoTalk.lottery = { pool: 11000, sold: { 9: 0 }, nextDrawDay: 30, lastDraw: nu
 lottoTalk.day = 30;
 drawMonthlyLottery(lottoTalk, 9);
 assert(lottoTalk.speeches.some((s) => s.playerId === 0 && s.kind === "collectRent"), "彩票中奖应说收钱台词");
+
+assert(SPIRITS.earth.desc.includes("空地") && SPIRITS.earth.desc.includes("收归己有"), "土地公说明应包含免费占空地和收对手小地");
+
+const dogStart = make(101);
+assert(dogStart.dog && dogStart.dog.pos > 0 && dogStart.dog.pos < MAIN_BOARD_LEN, "开局应立刻刷出恶犬");
+assert(!isExitTile(dogStart.dog.pos) && TILES[dogStart.dog.pos].kind !== "start", "开局恶犬不应在起点或出口");
+assert(!(dogStart.boardSpirits || []).some((s) => s.tile === dogStart.dog.pos), "开局恶犬不应叠在神仙上");
+
+const smallLot = TILES.findIndex((t) => t.kind === "property" && !t.large);
+const otherSmall = TILES.findIndex((t, i) => i !== smallLot && t.kind === "property" && !t.large);
+const largeAnchor = TILES.findIndex((t) => t.large && t.index === t.lotId);
+
+const earthEmpty = make(102);
+earthEmpty.beganTurn = true;
+earthEmpty.players[0].spirit = "earth";
+earthEmpty.players[0].spiritLeft = 5;
+earthEmpty.players[0].pos = smallLot;
+earthEmpty.props[smallLot] = { owner: null, level: 0, mortgaged: false, loan: 0, building: null, researchLeft: 0 };
+const earthCash = earthEmpty.players[0].cash;
+settleLanding(earthEmpty);
+assert(earthEmpty.props[smallLot].owner === 0, "土地公踩空地应免费占领");
+assert(earthEmpty.players[0].cash === earthCash, "土地公占空地不应扣钱");
+assert(earthEmpty.pending == null, "土地公占空地后不应再弹出购买或确认窗口");
+assert(earthEmpty.pending?.type !== "buy" && earthEmpty.pending?.type !== "buyLarge", "土地公占空地不应要求玩家购买");
+assert(/免费占领|土地公/.test(earthEmpty.toast || earthEmpty.spiritTriggerFx?.toast || ""), "占空地应有土地公提示");
+assert(earthEmpty.spiritTriggerFx?.id === "earth", "占空地应发出土地公效果语音线索");
+assert(/这块空地免费归你啦/.test(earthEmpty.spiritTriggerFx?.line || ""), "占空地应播报土地公免费占地语音");
+
+const earthLarge = make(103);
+earthLarge.beganTurn = true;
+earthLarge.players[0].spirit = "earth";
+earthLarge.players[0].spiritLeft = 5;
+earthLarge.players[0].pos = largeAnchor;
+earthLarge.props[largeAnchor] = { owner: null, level: 0, mortgaged: false, loan: 0, building: null, researchLeft: 0 };
+settleLanding(earthLarge);
+assert(earthLarge.props[largeAnchor].owner === 0, "土地公踩无主大地也应免费占领");
+assert(earthLarge.pending?.type !== "buy" && earthLarge.pending?.type !== "buyLarge", "土地公占大地不应弹出购买窗口");
+assert(earthLarge.pending?.type === "chooseLarge", "免费占领大地后只需选择建筑，不必购买");
+
+const earthSeize = make(104);
+earthSeize.beganTurn = true;
+earthSeize.players[0].spirit = "earth";
+earthSeize.players[0].spiritLeft = 5;
+earthSeize.players[0].pos = otherSmall;
+earthSeize.players[0].cash = 20000;
+earthSeize.props[otherSmall] = { owner: 1, level: 3, mortgaged: false, loan: 0, building: null, researchLeft: 0 };
+const seizeCash = earthSeize.players[0].cash;
+const ownerCash = earthSeize.players[1].cash;
+settleLanding(earthSeize);
+assert(earthSeize.props[otherSmall].owner === 0, "土地公应能收下对手 3 级小地");
+assert(earthSeize.players[0].cash === seizeCash, "土地公收地不应支付过路费");
+assert(earthSeize.players[1].cash === ownerCash, "土地公收地时原地主不应收到过路费");
+assert(earthSeize.pending?.type !== "toll", "土地公收地后不应再进入过路费");
+assert(earthSeize.pending == null, "土地公收对手小地后应直接完成，不再弹出购买或确认窗口");
+assert(earthSeize.pending?.type !== "buy", "土地公收地不应要求玩家购买");
+
+const angelGame = make(105);
+angelGame.beganTurn = true;
+angelGame.players[0].spirit = "angel";
+angelGame.players[0].spiritLeft = 5;
+angelGame.players[0].pos = 2;
+angelGame.players[0].from = 1;
+angelGame.players[0].dir = 1;
+angelGame.props[3] = { owner: 0, level: 1, mortgaged: false, loan: 0, building: null, researchLeft: 0 };
+angelGame.dog = { pos: 40, dir: 1 };
+angelGame.boardSpirits = [];
+angelGame.players[0].vehicle = "foot";
+rollAndMove(angelGame, 1);
+resolveForks(angelGame);
+assert(angelGame.players[0].pos === 3, `小天使测试应停在 3，实际 ${angelGame.players[0].pos}`);
+assert(angelGame.props[3].level === 2, `小天使应免费升 1 级，实际 ${angelGame.props[3].level}`);
+assert(angelGame.spiritTriggerFx?.id === "angel" || /小天使/.test(angelGame.toast || ""), "小天使升级应有提示");
+
+const wealthSmall = make(106);
+wealthSmall.beganTurn = true;
+wealthSmall.players[0].spirit = "wealth";
+wealthSmall.players[0].spiritLeft = 5;
+wealthSmall.players[0].pos = otherSmall;
+wealthSmall.players[0].cash = 20000;
+wealthSmall.props[otherSmall] = { owner: 1, level: 2, mortgaged: false, loan: 0, building: null, researchLeft: 0 };
+const wealthCash = wealthSmall.players[0].cash;
+settleLanding(wealthSmall);
+assert(wealthSmall.pending?.type === "info" && /财神/.test(wealthSmall.pending.title), "财神踩对手小地应免租提示");
+assert(wealthSmall.players[0].cash === wealthCash, "财神免租不应扣现金");
+
+const wealthLarge = make(107);
+wealthLarge.beganTurn = true;
+wealthLarge.players[0].spirit = "wealth";
+wealthLarge.players[0].spiritLeft = 5;
+wealthLarge.players[0].pos = largeAnchor;
+wealthLarge.players[0].cash = 20000;
+wealthLarge.props[largeAnchor] = { owner: 1, level: 1, mortgaged: false, loan: 0, building: "mall", researchLeft: 0 };
+const wealthLargeCash = wealthLarge.players[0].cash;
+settleLanding(wealthLarge);
+assert(wealthLarge.players[0].cash === wealthLargeCash, "财神踩对手商业中心也应免付租金");
+assert(/财神/.test(wealthLarge.pending?.text || wealthLarge.toast || ""), "大地免租应提示财神");
+
+const wealthOwner = make(108);
+wealthOwner.players[1].spirit = "wealth";
+wealthOwner.players[1].spiritLeft = 5;
+wealthOwner.props[otherSmall] = { owner: 1, level: 1, mortgaged: false, loan: 0, building: null, researchLeft: 0 };
+const boosted = tollOf(wealthOwner, otherSmall);
+wealthOwner.players[1].spirit = null;
+const baseToll = tollOf(wealthOwner, otherSmall);
+assert(boosted === Math.round(baseToll * 1.5), `财神名下租金应提高 50%，实际 ${boosted} vs ${baseToll}`);
+
+const fortuneBuy = make(109);
+fortuneBuy.beganTurn = true;
+fortuneBuy.players[0].look = "lin";
+fortuneBuy.players[0].spirit = "fortune";
+fortuneBuy.players[0].spiritLeft = 5;
+fortuneBuy.players[0].pos = smallLot;
+fortuneBuy.props[smallLot] = { owner: null, level: 0, mortgaged: false, loan: 0, building: null, researchLeft: 0 };
+settleLanding(fortuneBuy);
+assert(fortuneBuy.pending?.type === "buy", "福神踩空地仍应提示购买");
+const fortunePrice = fortuneBuy.pending.price;
+fortuneBuy.players[0].spirit = null;
+fortuneBuy.pending = null;
+settleLanding(fortuneBuy);
+assert(fortuneBuy.pending.price === fortunePrice * 2 || Math.abs(fortuneBuy.pending.price - fortunePrice * 2) <= 1, "福神买地应半价");
+
+const fortuneTurn = make(110);
+fortuneTurn.players[0].spirit = "fortune";
+fortuneTurn.players[0].spiritLeft = 5;
+fortuneTurn.beganTurn = false;
+const cardsBefore = fortuneTurn.players[0].cards.length;
+startTurn(fortuneTurn);
+assert(fortuneTurn.players[0].cards.length === cardsBefore + 1, "福神回合开始应获得一张道具卡");
+assert(/福神/.test(fortuneTurn.toast || fortuneTurn.spiritTriggerFx?.toast || ""), "福神发卡应有提示");
+
+const fortuneFull = make(111);
+fortuneFull.players[0].spirit = "fortune";
+fortuneFull.players[0].spiritLeft = 5;
+fortuneFull.players[0].cards = Array.from({ length: 8 }, (_, i) => ({ uid: `full-${i}`, id: "block" }));
+fortuneFull.beganTurn = false;
+const pointsBefore = fortuneFull.players[0].points;
+startTurn(fortuneFull);
+assert(fortuneFull.players[0].cards.length === 8, "手牌满时福神不应再塞卡");
+assert(fortuneFull.players[0].points === pointsBefore + 6, "手牌满时福神应改给点券");
+assert(/手牌已满/.test(fortuneFull.toast || fortuneFull.spiritTriggerFx?.toast || ""), "手牌满时应明确提示");
+
+const povertyTurn = make(112);
+povertyTurn.players[0].spirit = "poverty";
+povertyTurn.players[0].spiritLeft = 5;
+povertyTurn.players[0].cash = 1000;
+povertyTurn.beganTurn = false;
+startTurn(povertyTurn);
+assert(povertyTurn.players[0].cash === 800, "穷神回合开始应在现金足够时收走 200");
+assert(/穷神/.test(povertyTurn.toast || povertyTurn.spiritTriggerFx?.toast || ""), "穷神收钱应有提示");
+
+const povertyRent = make(113);
+povertyRent.beganTurn = true;
+povertyRent.players[0].spirit = "poverty";
+povertyRent.players[0].spiritLeft = 5;
+povertyRent.players[0].pos = otherSmall;
+povertyRent.props[otherSmall] = { owner: 1, level: 1, mortgaged: false, loan: 0, building: null, researchLeft: 0 };
+settleLanding(povertyRent);
+const povertyAmount = povertyRent.pending?.amount;
+povertyRent.players[0].spirit = null;
+povertyRent.pending = null;
+settleLanding(povertyRent);
+assert(povertyAmount === povertyRent.pending.amount * 2, `穷神过路费应翻倍，实际 ${povertyAmount} vs ${povertyRent.pending.amount}`);
+
+let badluckHit = false;
+for (let seed = 120; seed < 180 && !badluckHit; seed++) {
+  const badluckTurn = make(seed);
+  badluckTurn.players[0].spirit = "badluck";
+  badluckTurn.players[0].spiritLeft = 5;
+  badluckTurn.players[0].cash = 1000;
+  badluckTurn.beganTurn = false;
+  startTurn(badluckTurn);
+  if (badluckTurn.players[0].cash < 1000) {
+    badluckHit = true;
+    assert(1000 - badluckTurn.players[0].cash <= 300, "衰神掉钱最多 300");
+    assert(/衰神/.test(badluckTurn.toast || badluckTurn.spiritTriggerFx?.toast || ""), "衰神掉钱应有提示");
+  }
+}
+assert(badluckHit, "衰神应能在回合开始触发掉钱");
+
+const badluckOwner = make(114);
+badluckOwner.players[1].spirit = "badluck";
+badluckOwner.props[otherSmall] = { owner: 1, level: 1, mortgaged: false, loan: 0, building: null, researchLeft: 0 };
+const nerfed = tollOf(badluckOwner, otherSmall);
+badluckOwner.players[1].spirit = null;
+const plain = tollOf(badluckOwner, otherSmall);
+assert(nerfed === Math.round(plain * 0.9), `衰神名下租金应为 90%，实际 ${nerfed} vs ${plain}`);
+
+const confuse = make(115);
+confuse.players[0].spirit = "confusion";
+confuse.players[0].spiritLeft = 5;
+confuse.players[0].sleepwalk = 5;
+confuse.beganTurn = false;
+startTurn(confuse);
+assert((confuse.players[0].sleepwalk || 0) > 0, "糊涂神应保持梦游");
+assert(/糊涂神|梦游/.test(confuse.toast || confuse.spiritTriggerFx?.toast || confuse.log[0]?.text || ""), "糊涂神梦游应有提示");
+
+const privateEvt = make(201);
+privateEvt.current = 0;
+privateEvt.pending = { type: "info", title: "灰色扣钱格", text: "被罚了 500 元。", tone: "bad", then: "post" };
+assert(pendingActorId(privateEvt) === 0, "私人事件行动者应是当前玩家");
+assert(shouldShowPendingModal(privateEvt, 0, true), "联机时当事人应看到自己的罚款提示");
+assert(!shouldShowPendingModal(privateEvt, 1, true), "联机时其他玩家不应看到别人的私人罚款弹窗");
+assert(shouldShowPendingModal(privateEvt, 1, false), "单机模式仍应显示人类玩家事件");
+
+const publicNews = make(202);
+publicNews.current = 0;
+publicNews.pending = { type: "news", newsId: "bonus", tileKind: "news", public: true };
+assert(isPublicPending(publicNews.pending), "城市新闻应标记为公共事件");
+assert(shouldShowPendingModal(publicNews, 0, true) && shouldShowPendingModal(publicNews, 1, true), "公共新闻应同时出现在所有联机玩家屏幕上");
+const newsKey = publicPendingKey(publicNews);
+assert(publicModalDismissedLocally(publicNews, 1, newsKey), "非当前玩家点继续后应能在本地关掉公共弹窗");
+assert(!publicModalDismissedLocally(publicNews, 0, newsKey), "当前玩家点继续应推进服务器状态，而不是只做本地关闭");
+
+const lotteryPublic = make(203);
+lotteryPublic.pending = { type: "info", title: "江南彩票月底开奖", text: "开奖", public: true, global: true, then: "post" };
+assert(isPublicPending(lotteryPublic.pending) && shouldShowPendingModal(lotteryPublic, 2, true), "月底开奖应作为公共事件展示给所有人");
+
+const equalPublic = make(204);
+equalPublic.beganTurn = true;
+equalPublic.players[0].cards = [{ uid: "eq-1", id: "equal" }];
+equalPublic.players[0].cash = 1000;
+equalPublic.players[1].cash = 3000;
+assert(useCard(equalPublic, "eq-1", null).ok, "均富卡应能打出");
+assert(equalPublic.pending?.public && isPublicPending(equalPublic.pending), "均富卡应产生公共事件弹窗");
+assert(shouldShowPendingModal(equalPublic, 1, true), "均富卡公共弹窗应给其他玩家看到");
+
+const uiSrc = readFileSync(new URL("../js/ui.js", import.meta.url), "utf8");
+const cssSrc = readFileSync(new URL("../css/style.css", import.meta.url), "utf8");
+assert(uiSrc.includes("角色颜色图例") && uiSrc.includes("lottery-legend"), "彩票界面应有角色颜色图例");
+assert(uiSrc.includes("lottery-owner-pill") && uiSrc.includes("owner.color"), "已售彩票应按角色颜色标出并显示名字");
+assert(cssSrc.includes(".lottery-legend") && cssSrc.includes(".lottery-owner-pill") && cssSrc.includes("--owner"), "彩票格子应按角色颜色着色");
+
+assert(CARDS.monster.desc.includes("立即夷平") && CARDS.monster.desc.includes("沿途继续拆屋"), "怪兽卡说明应写明立即夷平并沿途拆屋");
+const monsterSmall = make(301);
+monsterSmall.beganTurn = true;
+monsterSmall.players[0].pos = 1;
+monsterSmall.players[0].cards = [{ uid: "mon-1", id: "monster" }];
+monsterSmall.props[2] = { owner: 1, level: 3, mortgaged: false, loan: 0, building: null, researchLeft: 0 };
+monsterSmall.items = [{ tile: 2, kind: "bomb", ownerId: 1 }];
+assert(useCard(monsterSmall, "mon-1", 2).ok, "怪兽卡应能放到身边格子");
+assert(monsterSmall.props[2].level === 0, "召唤怪兽应立刻把小地建筑夷为平地");
+assert(monsterSmall.monster?.pos === 2, "怪兽应停留在召唤目标格");
+assert(!(monsterSmall.items || []).some((it) => it.tile === 2), "召唤怪兽应清掉目标格道具");
+assert(/夷平/.test(monsterSmall.toast || monsterSmall.log[0]?.text || ""), "召唤怪兽应有夷平提示");
+
+const monsterLarge = make(302);
+monsterLarge.beganTurn = true;
+monsterLarge.players[0].pos = 18;
+monsterLarge.players[0].cards = [{ uid: "mon-2", id: "monster" }];
+monsterLarge.props[19] = { owner: 1, level: 2, mortgaged: false, loan: 0, building: "mall", researchLeft: 0 };
+assert(useCard(monsterLarge, "mon-2", 19).ok, "怪兽卡应能放到大地格子");
+assert(monsterLarge.props[19].building == null && monsterLarge.props[19].level === 0, "召唤怪兽应立刻拆除大地建筑");
+
+const placeHtml = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+assert(!/拖动棋盘上的道具|拖动预览|点击棋盘高亮格子/.test(placeHtml), "瞄准放置时不应再显示说明文字");
+assert(uiSrc.includes("aim-sheet") && !uiSrc.includes("也可以直接点棋盘上发亮的格子"), "选目标界面不应再附带说明段落");
+
+const stayGame = make(401);
+stayGame.beganTurn = true;
+stayGame.hasRolled = false;
+stayGame.players[0].pos = 5;
+stayGame.players[0].cards = [{ uid: "stay-1", id: "stay" }];
+assert(useCard(stayGame, "stay-1", null).ok, "停留卡应能在掷骰前打出");
+assert(stayGame.forcedRoll === 0, "停留卡应把下次掷骰固定为 0 步");
+assert(!stayGame.hasRolled, "停留卡本身不应直接算作已经掷骰");
+const stayPos = stayGame.players[0].pos;
+rollAndMove(stayGame, stayGame.forcedRoll);
+assert(stayGame.players[0].pos === stayPos, "停留卡生效后应留在原地");
+assert(stayGame.needLanding, "停留后应再次结算当前格子");
+settleLanding(stayGame);
+assert(stayGame.pending?.type === "info" && /加钱/.test(stayGame.pending.title || ""), "停留在加钱格应再次触发该格");
+const stayLate = make(402);
+stayLate.beganTurn = true;
+stayLate.hasRolled = true;
+stayLate.players[0].cards = [{ uid: "stay-2", id: "stay" }];
+assert(!useCard(stayLate, "stay-2", null).ok, "掷骰后不能再使用停留卡");
+
+const missileGame = make(403);
+missileGame.beganTurn = true;
+missileGame.players[0].cards = [{ uid: "ms-1", id: "missile" }];
+missileGame.players[1].pos = 2;
+missileGame.players[1].cash = 900;
+missileGame.players[1].vehicle = "car";
+missileGame.props[2] = { owner: 1, level: 2, mortgaged: false, loan: 0, building: null, researchLeft: 0 };
+assert(!useCard(missileGame, "ms-1", 99).ok, "导弹不能瞄准不存在的玩家编号");
+assert(useCard(missileGame, "ms-1", 1).ok, "导弹卡应按玩家编号瞄准对手");
+assert(missileGame.players[1].cash === 500, "导弹应直接扣最多 400 现金且不打开筹钱窗口");
+assert(missileGame.pending?.type !== "raise", "导弹不应在别人回合打开筹钱弹窗");
+assert(missileGame.players[1].vehicle === "foot", "导弹应摧毁对手载具");
+assert(missileGame.players[1].detainWhere === "hospital", "导弹应把对手送进医院");
+assert(missileGame.props[2].level === 1, "导弹应损坏对手所在地产");
+
+const nukeGame = make(404);
+nukeGame.beganTurn = true;
+nukeGame.players[0].cards = [{ uid: "nk-1", id: "nuke" }];
+nukeGame.players[1].pos = 4;
+nukeGame.players[1].vehicle = "moto";
+nukeGame.items = [{ tile: 4, kind: "bomb", ownerId: 0 }, { tile: 20, kind: "mine", ownerId: 0 }];
+nukeGame.props[4] = { owner: 1, level: 3, mortgaged: false, loan: 0, building: null, researchLeft: 0 };
+assert(useCard(nukeGame, "nk-1", 4).ok, "核弹卡应能轰炸格子");
+assert(nukeGame.players[1].vehicle === "foot", "核弹应摧毁范围内玩家的载具");
+assert(nukeGame.players[1].detainWhere === "hospital", "核弹应把范围内玩家送进医院");
+assert(!(nukeGame.items || []).some((it) => it.tile === 4), "核弹应清除爆炸范围内的路面道具");
+
+const dollNear = make(405);
+dollNear.beganTurn = true;
+dollNear.players[0].pos = 0;
+dollNear.players[0].from = 63;
+dollNear.players[0].dir = 1;
+dollNear.players[0].cards = [{ uid: "dl-1", id: "doll" }];
+dollNear.dog = { pos: 3, dir: 1 };
+assert(useCard(dollNear, "dl-1", null).ok, "机器娃娃应能打出");
+assert(!dollNear.dog, "机器娃娃应清掉自己前进路线上的恶犬");
+const dollFar = make(406);
+dollFar.beganTurn = true;
+dollFar.players[0].pos = 0;
+dollFar.players[0].from = 63;
+dollFar.players[0].dir = 1;
+dollFar.players[0].cards = [{ uid: "dl-2", id: "doll" }];
+dollFar.dog = { pos: 40, dir: 1 };
+assert(useCard(dollFar, "dl-2", null).ok, "机器娃娃应能再次打出");
+assert(dollFar.dog?.pos === 40, "机器娃娃不应清掉路线之外的恶犬");
+
+const auditGame = make(407);
+auditGame.beganTurn = true;
+auditGame.players[0].cards = [{ uid: "au-1", id: "audit" }];
+auditGame.players[0].deposit = 1000;
+auditGame.players[1].cash = 1000;
+const auditDep = auditGame.players[0].deposit;
+assert(useCard(auditGame, "au-1", 1).ok, "查税卡应能打出");
+assert(auditGame.players[1].cash === 850, "查税应直接从对手现金扣 15%");
+assert(auditGame.players[0].deposit === auditDep + 150, "查税所得应进入使用者存款");
+assert(auditGame.pending == null, "查税不应打开筹钱弹窗卡住当前回合");
+
+const itemGame = make(408);
+itemGame.beganTurn = true;
+itemGame.players[0].pos = 8;
+itemGame.players[0].cards = [{ uid: "bm-1", id: "bomb" }];
+assert(!useCard(itemGame, "bm-1", 96).ok, "炸弹不能放到医院出口等非主路格子");
+
+const teleGame = make(409);
+teleGame.beganTurn = true;
+teleGame.players[0].cards = [{ uid: "tp-1", id: "teleport" }];
+teleGame.players[1].pos = 2;
+teleGame.players[1].vehicle = "moto";
+teleGame.items = [{ tile: 8, kind: "mine", ownerId: 0 }];
+assert(useCard(teleGame, "tp-1", { playerId: 1, tile: 8 }).ok, "传送卡应接受 playerId+tile");
+assert(teleGame.players[1].pos === 8, "传送后棋子应落到目标格");
+assert(teleGame.players[1].detainWhere === "hospital", "传送到地雷上应触发地雷");
+assert(teleGame.players[1].vehicle === "foot", "传送踩雷应毁掉载具");
+
+const buyGame = make(410);
+buyGame.beganTurn = true;
+buyGame.players[0].pos = 2;
+buyGame.players[0].cash = 20000;
+buyGame.players[0].cards = [{ uid: "buy-2", id: "buy" }];
+buyGame.props[2] = { owner: 1, level: 1, mortgaged: false, loan: 0, building: null, researchLeft: 0 };
+assert(useCard(buyGame, "buy-2", null).ok && buyGame.props[2].owner === 0, "购地卡应买下当前对手地皮");
+
+const wreckGame = make(411);
+wreckGame.beganTurn = true;
+wreckGame.players[0].pos = 2;
+wreckGame.players[0].cards = [{ uid: "wr-2", id: "wreck" }];
+wreckGame.props[2] = { owner: 1, level: 2, mortgaged: false, loan: 0, building: null, researchLeft: 0 };
+assert(useCard(wreckGame, "wr-2", null).ok && wreckGame.props[2].level === 1, "拆屋卡应拆除当前对手建筑一级");
+
+const turtleGame = make(412);
+turtleGame.beganTurn = true;
+turtleGame.players[0].cards = [{ uid: "tu-9", id: "turtle" }];
+turtleGame.players[1].pos = 2;
+assert(useCard(turtleGame, "tu-9", 1).ok && turtleTurnsOf(turtleGame.players[1]) === 3, "乌龟卡应让目标连续 3 回合只能走 1 步");
 
 console.log("Phase 3 踩中附身、神仙 HUD、加权商店、放置范围、事件停留、乌龟卡、全卡效果、小游戏、音效和角色台词检查通过");

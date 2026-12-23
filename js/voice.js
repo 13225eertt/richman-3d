@@ -226,24 +226,45 @@ export function speak(player, kind, extra = {}) {
   return text;
 }
 
-export function speakSpirit(spiritLine) {
+const SPIRIT_VOICE = {
+  angel: { pitch: 1.58, rate: 1.08, gender: "female", prefer: ["zh-CN", "zh_CN"] },
+  wealth: { pitch: 1.16, rate: 1.16, gender: "male", prefer: ["zh-CN", "zh_CN"] },
+  fortune: { pitch: 1.24, rate: 1.14, gender: "female", prefer: ["zh-CN", "zh_CN"] },
+  earth: { pitch: 0.76, rate: 0.88, gender: "male", prefer: ["zh-CN", "zh_CN"] },
+  poverty: { pitch: 0.58, rate: 0.94, gender: "male", prefer: ["zh-CN", "zh_CN"] },
+  badluck: { pitch: 0.66, rate: 1.0, gender: "male", prefer: ["zh-CN", "zh_CN"] },
+  confusion: { pitch: 1.08, rate: 0.76, gender: "female", prefer: ["zh-CN", "zh_CN"] },
+};
+
+export function speakSpirit(spiritLine, spiritId) {
   if (!spiritLine || isMuted()) return;
   /* Spirit lines stay on the banner; character bubbles come from state.speech. */
+  const persona = SPIRIT_VOICE[spiritId] || { pitch: 1.22, rate: 1.02, gender: "female", prefer: ["zh-CN"] };
   const synth = window.speechSynthesis;
-  if (!unlocked || !synth) {
-    chime({ pitch: 1.3 });
+  if (!unlocked || !synth || typeof SpeechSynthesisUtterance === "undefined") {
+    chime(persona);
     return;
   }
   try {
+    synth.cancel();
     const utter = new SpeechSynthesisUtterance(spiritLine);
     utter.lang = "zh-CN";
-    utter.pitch = 1.35;
-    utter.rate = 1.05;
-    const voice = pickVoice({ gender: "female", prefer: ["zh-CN"] });
+    utter.pitch = persona.pitch;
+    utter.rate = persona.rate;
+    const voice = pickVoice(persona);
     if (voice) utter.voice = voice;
+    speaking = true;
+    utter.onend = () => {
+      speaking = false;
+    };
+    utter.onerror = () => {
+      speaking = false;
+      chime(persona);
+    };
     synth.speak(utter);
+    if (!synth.speaking && !synth.pending) chime(persona);
   } catch {
-    chime({ pitch: 1.3 });
+    chime(persona);
   }
 }
 

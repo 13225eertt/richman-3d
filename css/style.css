@@ -288,7 +288,7 @@ button { cursor: pointer; }
 .speech-bubble.anchored {
   position: fixed;
   transform: translate(-50%, -118%);
-  z-index: 42;
+  z-index: 38;
 }
 .speech-bubble::after {
   content: "";
@@ -320,6 +320,23 @@ button { cursor: pointer; }
   max-width: min(340px, calc(100% - 24px));
   text-align: center;
 }
+.wait-pill {
+  position: absolute;
+  z-index: 34;
+  left: 50%;
+  top: calc(108px + var(--safe-t));
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(255, 248, 236, .94);
+  color: #3a250f;
+  font-weight: 800;
+  font-size: 13px;
+  border: 2px solid #e4b65a;
+  pointer-events: none;
+  box-shadow: 0 8px 18px rgba(40, 28, 12, .16);
+}
+.wait-pill[hidden] { display: none !important; }
 .spirit-banner b { display: block; font-size: 15px; }
 .spirit-banner small { display: block; margin-top: 4px; font-weight: 600; font-size: 12px; opacity: .95; }
 .pick-banner {
@@ -370,11 +387,15 @@ button { cursor: pointer; }
   pointer-events: auto;
 }
 .place-bar[hidden] { display: none !important; }
-.place-bar span {
+.place-bar span,
+.pick-banner .aim-card-name {
   flex: 1;
   min-width: 0;
   line-height: 1.3;
+  font-size: 13px;
 }
+.place-bar .aim-card-name:empty,
+.pick-banner .aim-card-name:empty { display: none; }
 .place-bar button {
   border: 0;
   border-radius: 999px;
@@ -1017,7 +1038,7 @@ button { cursor: pointer; }
 #overlay, #drawer {
   position: fixed;
   inset: 0;
-  z-index: 40;
+  z-index: 50;
   background: rgba(10, 7, 5, .58);
   display: flex;
   align-items: flex-end;
@@ -1083,7 +1104,7 @@ button { cursor: pointer; }
   pointer-events: none;
 }
 #dice-result[hidden] { display: none !important; }
-#drawer { z-index: 46; }
+#drawer { z-index: 52; }
 #bgm-panel {
   position: fixed;
   inset: 0;
@@ -1403,14 +1424,40 @@ button { cursor: pointer; }
   gap: 6px;
   margin: 8px 0;
 }
+.lottery-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  margin: 6px 0 8px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  background: #fff4d8;
+  color: #3a250f;
+  font-size: 12px;
+  font-weight: 800;
+}
+.lottery-legend b { margin-right: 4px; }
+.lottery-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.lottery-legend-item i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+  box-shadow: 0 0 0 1px rgba(58, 37, 15, .18);
+}
 .lottery-num {
   border: 2px solid #e0b84a;
   border-radius: 12px;
   background:
     linear-gradient(180deg, rgba(255,255,255,.7), transparent 40%),
     #fffaf1;
-  min-height: 46px;
-  padding: 4px 2px;
+  min-height: 52px;
+  padding: 4px 2px 5px;
   color: var(--ink);
   box-shadow: inset 0 1px 0 rgba(255,255,255,.8), 0 3px 8px rgba(90, 50, 20, .1);
   transition: transform .2s cubic-bezier(0.22, 1, 0.36, 1);
@@ -1418,8 +1465,30 @@ button { cursor: pointer; }
 .lottery-num:active { transform: scale(.96); }
 .lottery-num b, .lottery-num small { display: block; }
 .lottery-num small { font-size: 10px; color: var(--muted); }
-.lottery-num.mine { background: #d8f5c8; border-color: #1f7a38; }
-.lottery-num.sold { opacity: .7; border-color: var(--owner, #aca69e); background: #f3eee4; }
+.lottery-owner-pill {
+  display: inline-block;
+  margin-top: 2px;
+  max-width: 100%;
+  padding: 0 5px;
+  border-radius: 999px;
+  color: #fff;
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 800;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lottery-num.mine { box-shadow: 0 0 0 2px rgba(255,255,255,.9), 0 0 0 4px var(--owner, #1f7a38); }
+.lottery-num.sold,
+.lottery-num.owned {
+  opacity: 1;
+  cursor: default;
+  border-color: var(--owner, #aca69e);
+  background: color-mix(in srgb, var(--owner, #d9c7a4) 28%, #fffaf1);
+}
+.lottery-num:disabled { cursor: default; }
 .lottery-mine { font-weight: 800; margin: 6px 0; }
 .lottery-ticket img { width: 100%; height: auto; display: block; border-radius: 10px; }
 .lottery-ticket.picked { box-shadow: 0 0 0 3px #9d2430; transform: scale(1.02); }
