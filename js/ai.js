@@ -28,14 +28,14 @@ import {
 function cameFromTile(pos, from, dir) {
   const nbs = neighborsOf(pos);
   if (from != null && nbs.includes(from)) return from;
-  if (pos < 44) {
-    const prev = (pos + 43) % 44;
-    const next = (pos + 1) % 44;
+  if (pos < 40) {
+    const prev = (pos + 39) % 40;
+    const next = (pos + 1) % 40;
     return dir < 0 ? next : prev;
   }
-  const i = pos - 44;
-  const prev = 44 + ((i + 15) % 16);
-  const next = 44 + ((i + 1) % 16);
+  const i = pos - 40;
+  const prev = 40 + ((i + 15) % 16);
+  const next = 40 + ((i + 1) % 16);
   return dir < 0 ? next : prev;
 }
 
@@ -50,7 +50,7 @@ function walkDefault(pos, from, dir, steps) {
     else {
       const forward = nbs.filter((n) => n !== back);
       const opts = forward.length ? forward : nbs;
-      next = opts.find((n) => (p < 44 ? n < 44 : n >= 44)) ?? opts[0] ?? p;
+      next = opts.find((n) => (p < 40 ? n < 40 : n >= 40)) ?? opts[0] ?? p;
     }
     f = p;
     p = next;

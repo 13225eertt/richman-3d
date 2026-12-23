@@ -3,7 +3,7 @@
 import * as THREE from "three";
 import { GROUPS, LINKS, SPIRITS, TILES } from "./data.js";
 import { forkBranchPath } from "./engine.js";
-import { tilePose, wait } from "./util.js";
+import { TILE_TOP_Y, tilePose, wait } from "./util.js";
 import { applyGuofengTextures, buildProperty, makeArchBridge, makeBoat, makeLantern, makeLotPad, makeLotusPond, makePavilionSilhouette, makeRoadTile, makeRoundTree, makeWillow, mats, waterMaterial } from "./build3d.js";
 import { LOOK_ART, SPIRIT_HALO, charUrl, contactShadow, loadGuofeng } from "./guofeng.js";
 import { DIE_FACE_ORDER, dieFaceQuaternion, diceBadgeText } from "./dice.js";
@@ -802,7 +802,7 @@ export function createCityScene(canvas, hooks = {}) {
   pond.position.set(0.15, 0.02, 0.1);
   pond.scale.setScalar(0.72);
   scene.add(pond);
-  const island = makeIslandPad(13.6, 13.6, 0xf2eeff, 0xb48cf2);
+  const island = makeIslandPad(12.4, 12.4, 0xf2eeff, 0xb48cf2);
   island.position.set(0, -0.08, 0);
   scene.add(island);
   function districtPlatform(indices) {
@@ -826,10 +826,10 @@ export function createCityScene(canvas, hooks = {}) {
     plat.position.set((minX + maxX) / 2, -0.1, (minZ + maxZ) / 2);
     scene.add(plat);
   }
-  districtPlatform(TILES.filter((t) => t.index <= 10).map((t) => t.index));
-  districtPlatform(TILES.filter((t) => t.index >= 11 && t.index <= 21).map((t) => t.index));
-  districtPlatform(TILES.filter((t) => t.index >= 22 && t.index <= 32).map((t) => t.index));
-  districtPlatform(TILES.filter((t) => t.index >= 33 && t.index <= 43).map((t) => t.index));
+  districtPlatform(TILES.filter((t) => t.index <= 9).map((t) => t.index));
+  districtPlatform(TILES.filter((t) => t.index >= 10 && t.index <= 19).map((t) => t.index));
+  districtPlatform(TILES.filter((t) => t.index >= 20 && t.index <= 29).map((t) => t.index));
+  districtPlatform(TILES.filter((t) => t.index >= 30 && t.index <= 39).map((t) => t.index));
   const willowLayer = new THREE.Group();
   scene.add(willowLayer);
   function plantWillows() {
@@ -878,7 +878,7 @@ export function createCityScene(canvas, hooks = {}) {
     spoke.rotation.z = (i / 8) * Math.PI;
     waterwheel.add(spoke);
   }
-  waterwheel.position.set(-7.4, 0.7, 7.6);
+  waterwheel.position.set(-14.6, 0.7, 14.2);
   waterwheel.rotation.y = 0.6;
   scene.add(waterwheel);
   const petals = [];
@@ -894,7 +894,7 @@ export function createCityScene(canvas, hooks = {}) {
   }
   function placeForkBridges() {
     const seen = new Set();
-    const cross = new Set(["0-44", "12-56", "22-52", "33-48"]);
+        const cross = new Set(["0-40", "10-44", "20-48", "30-52"]);
     for (const tile of TILES) {
       if (!tile.fork) continue;
       for (const nb of LINKS[tile.index] || []) {
@@ -1099,9 +1099,13 @@ export function createCityScene(canvas, hooks = {}) {
   function slotOffset(playerId) {
     const slot = playerId % 4;
     return {
-      ox: slot % 2 === 0 ? -0.62 : 0.62,
-      oz: slot < 2 ? -0.58 : 0.58,
+      ox: slot % 2 === 0 ? -0.26 : 0.26,
+      oz: slot < 2 ? -0.24 : 0.24,
     };
+  }
+
+  function standY(hop = 0) {
+    return TILE_TOP_Y + hop;
   }
 
   function shortestAngle(from, to) {
@@ -1143,7 +1147,7 @@ export function createCityScene(canvas, hooks = {}) {
     if (g) {
       const last = job.path[job.path.length - 1];
       const p = worldOf(last);
-      g.position.set(p.x + job.ox, 0, p.z + job.oz);
+      g.position.set(p.x + job.ox, standY(0), p.z + job.oz);
       g.userData.moving = false;
       if (g.userData.body) {
         g.userData.body.scale.set(1, 1, 1);
@@ -1190,13 +1194,13 @@ export function createCityScene(canvas, hooks = {}) {
     const to = job.path[job.seg + 1];
     const a = worldOf(from);
     const b = worldOf(to);
-    walkA.set(a.x + job.ox, 0, a.z + job.oz);
-    walkB.set(b.x + job.ox, 0, b.z + job.oz);
+    walkA.set(a.x + job.ox, standY(0), a.z + job.oz);
+    walkB.set(b.x + job.ox, standY(0), b.z + job.oz);
     const u = Math.min(1, job.u);
     const hopH = job.vehicle === "foot" ? 0.34 : 0.1;
     const hop = Math.sin(u * Math.PI) * hopH;
     if (g) {
-      g.position.set(walkA.x + (walkB.x - walkA.x) * u, hop, walkA.z + (walkB.z - walkA.z) * u);
+      g.position.set(walkA.x + (walkB.x - walkA.x) * u, standY(hop), walkA.z + (walkB.z - walkA.z) * u);
       const want = Math.atan2(walkB.x - walkA.x, walkB.z - walkA.z);
       g.rotation.y += shortestAngle(g.rotation.y, want) * (1 - Math.exp(-14 * dt));
       g.userData.moving = true;
@@ -1522,9 +1526,9 @@ export function createCityScene(canvas, hooks = {}) {
     }
     const p = worldOf(index);
     const slot = player.id % 4;
-    const ox = slot % 2 === 0 ? -0.62 : 0.62;
-    const oz = slot < 2 ? -0.58 : 0.58;
-    g.position.set(p.x + ox, hop || 0, p.z + oz);
+    const ox = slot % 2 === 0 ? -0.26 : 0.26;
+    const oz = slot < 2 ? -0.24 : 0.24;
+    g.position.set(p.x + ox, standY(hop || 0), p.z + oz);
     g.visible = !player.bankrupt;
     if (g.userData.holdBadge) {
       g.remove(g.userData.holdBadge);
@@ -1548,7 +1552,7 @@ export function createCityScene(canvas, hooks = {}) {
     for (const it of state.items || []) {
       const prop = it.kind === "roadblock" ? makeRoadblock() : makeMine(it.kind === "bomb");
       const p = worldOf(it.tile);
-      prop.position.set(p.x + 0.55, it.kind === "roadblock" ? 1.3 : 0.16, p.z + 0.55);
+      prop.position.set(p.x + 0.28, it.kind === "roadblock" ? TILE_TOP_Y + 1.05 : TILE_TOP_Y, p.z + 0.28);
       if (it.kind === "roadblock") prop.userData.dropIn = true;
       items.add(prop);
     }
@@ -1558,7 +1562,7 @@ export function createCityScene(canvas, hooks = {}) {
         scene.add(monsterMesh);
       }
       const p = worldOf(state.monster.pos);
-      monsterMesh.position.set(p.x, 0.1, p.z);
+      monsterMesh.position.set(p.x, TILE_TOP_Y, p.z);
       monsterMesh.visible = true;
     } else if (monsterMesh) monsterMesh.visible = false;
   }
@@ -1575,7 +1579,7 @@ export function createCityScene(canvas, hooks = {}) {
     for (const spirit of state.boardSpirits || []) {
       const fig = makeSpirit(spirit.id);
       const p = worldOf(spirit.tile);
-      fig.position.set(p.x, 0.28, p.z);
+      fig.position.set(p.x, TILE_TOP_Y + 0.04, p.z);
       spiritLayer.add(fig);
     }
     if (cam.follow && !animLock) {
@@ -1892,7 +1896,7 @@ export function createCityScene(canvas, hooks = {}) {
     sfx("monster");
     for (const index of info.path) {
       const p = worldOf(index);
-      monsterMesh.position.set(p.x, 0.1, p.z);
+      monsterMesh.position.set(p.x, TILE_TOP_Y, p.z);
       burst(index, 0xb388ff);
       focus(index, false);
       await wait(fast ? 50 : 140);
@@ -2045,10 +2049,10 @@ export function createCityScene(canvas, hooks = {}) {
     }
     for (const actor of tokenMap.values()) {
       if (!actor.userData.moving) {
-        actor.position.y = Math.sin(t * 2.2 + actor.position.x) * 0.035;
+        actor.position.y = standY(Math.sin(t * 2.2 + actor.position.x) * 0.035);
         if (actor.userData.reactUntil && performance.now() < actor.userData.reactUntil) {
           const happy = actor.userData.reactHappy;
-          actor.position.y += happy ? 0.22 : -0.04;
+          actor.position.y = standY((happy ? 0.22 : 0) + Math.sin(t * 2.2 + actor.position.x) * 0.035);
           if (actor.userData.body) actor.userData.body.rotation.x = happy ? 0 : 0.28;
         } else if (actor.userData.body) actor.userData.body.rotation.x = 0;
       }
@@ -2072,7 +2076,7 @@ export function createCityScene(canvas, hooks = {}) {
     if (sparkles.material) sparkles.material.opacity = 0.45 + Math.abs(Math.sin(t * 2.4)) * 0.4;
     sparkles.rotation.y = t * 0.02;
     spiritLayer.children.forEach((fig, i) => {
-      fig.position.y = 0.28 + Math.sin(t * 2.4 + i) * 0.14;
+      fig.position.y = TILE_TOP_Y + 0.04 + Math.sin(t * 2.4 + i) * 0.08;
       if (fig.userData.halo) fig.userData.halo.rotation.z = t * 0.8;
     });
     forkLayer.children.forEach((arrow, i) => {

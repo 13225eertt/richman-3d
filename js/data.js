@@ -91,68 +91,64 @@ const KIND_EMOJI = {
   property: "🏘️",
 };
 
-/** 60 tiles: outer canal loop 0–43, inner treasure island 44–59. */
+/** 56 tiles: outer square loop 0–39, inner square island 40–55. */
 const RAW = [
   ["start", "起点", 0],
   ["prop", "柳岸巷", 0],
-  ["large", "荷香坊", 0],
-  ["fate", "命运", 0],
   ["prop", "石桥头", 0],
-  ["shop", "商店", 0],
   ["prop", "浣纱埠", 0],
-  ["lottery", "元宝", 0],
-  ["large", "听雨轩", 0],
-  ["news", "机会", 0],
-  ["bank", "钱庄", 0],
+  ["prop", "荷香里", 0],
+  ["park", "听雨角", 0],
   ["prop", "青石巷", 1],
-  ["jail", "大牢", 1],
   ["prop", "茶马铺", 1],
+  ["prop", "布庄街", 1],
+  ["prop", "灯市口", 1],
+  ["lottery", "元宝", 1],
+  ["prop", "米行街", 1],
+  ["shop", "商店", 1],
   ["fate", "命运", 1],
   ["large", "集市口", 1],
-  ["shop", "商店", 1],
-  ["prop", "布庄街", 1],
-  ["park", "柳荫", 1],
-  ["prop", "灯市口", 1],
-  ["news", "机会", 1],
-  ["prop", "米行街", 1],
-  ["hospital", "医馆", 2],
+  ["park", "柳荫角", 1],
   ["prop", "朱雀坊", 2],
-  ["large", "长街口", 2],
-  ["fate", "命运", 2],
   ["prop", "状元巷", 2],
-  ["lottery", "彩票", 2],
-  ["bank", "钱庄", 2],
   ["prop", "绣楼街", 2],
-  ["stock", "证券", 2],
   ["prop", "鼓楼巷", 2],
-  ["tax", "税务局", 2],
-  ["prop", "东桥头", 3],
-  ["park", "荷风", 3],
+  ["park", "长街桥", 2],
+  ["large", "南市坊", 2],
+  ["shop", "商店", 2],
+  ["news", "机会", 2],
+  ["large", "朱雀台", 2],
+  ["park", "望湖角", 2],
   ["prop", "东市口", 3],
-  ["news", "机会", 3],
-  ["large", "东岸坊", 3],
-  ["stock", "证券", 3],
-  ["prop", "南市巷", 3],
-  ["fate", "命运", 3],
   ["prop", "归帆埠", 3],
-  ["lottery", "元宝", 3],
   ["prop", "望湖楼", 3],
-  ["prop", "南岛口", 3],
-  ["prop", "莲汀巷", 3],
-  ["large", "聚宝坊", 3],
-  ["fate", "命运", 3],
-  ["prop", "东岛口", 3],
-  ["prop", "金鳞街", 3],
-  ["shop", "商店", 3],
-  ["prop", "宝珠巷", 3],
-  ["large", "北岛台", 3],
+  ["prop", "东桥头", 3],
   ["news", "机会", 3],
-  ["prop", "玉带桥", 3],
+  ["prop", "金鳞街", 3],
+  ["fate", "命运", 3],
+  ["shop", "商店", 3],
+  ["large", "东岸坊", 3],
+  ["park", "荷风角", 3],
+  ["bank", "钱庄", 0],
+  ["jail", "大牢", 1],
+  ["hospital", "医馆", 2],
+  ["tax", "税务局", 3],
+  ["park", "南岛口", 3],
+  ["prop", "莲汀巷", 3],
+  ["park", "莲池角", 3],
+  ["prop", "宝珠巷", 3],
   ["lottery", "彩票", 3],
-  ["prop", "西岛口", 3],
-  ["large", "藏珍坞", 3],
-  ["park", "莲池", 3],
+  ["prop", "玉带桥", 3],
+  ["park", "西岛角", 3],
   ["prop", "回澜亭", 3],
+  ["fate", "命运", 3],
+  ["prop", "北岛台", 3],
+  ["park", "北岛角", 3],
+  ["prop", "藏珍坞", 3],
+  ["news", "机会", 3],
+  ["prop", "聚宝坊", 3],
+  ["shop", "商店", 3],
+  ["stock", "证券", 3],
 ];
 
 export const TILES = RAW.map((row, index) => {
@@ -179,18 +175,18 @@ export const TILES = RAW.map((row, index) => {
 
 export const BOARD_LEN = TILES.length;
 
-/** Outer loop 0-43, inner loop 44-59, four stone-bridge forks. */
+/** Outer loop 0-39, inner loop 40-55, four stone-bridge forks. */
 export const LINKS = TILES.map(() => []);
 function link(a, b) {
   if (!LINKS[a].includes(b)) LINKS[a].push(b);
   if (!LINKS[b].includes(a)) LINKS[b].push(a);
 }
-for (let i = 0; i < 44; i++) link(i, (i + 1) % 44);
-for (let i = 0; i < 16; i++) link(44 + i, 44 + ((i + 1) % 16));
-link(0, 44);
-link(12, 56);
-link(22, 52);
-link(33, 48);
+for (let i = 0; i < 40; i++) link(i, (i + 1) % 40);
+for (let i = 0; i < 16; i++) link(40 + i, 40 + ((i + 1) % 16));
+link(0, 40);
+link(10, 44);
+link(20, 48);
+link(30, 52);
 for (const tile of TILES) tile.fork = LINKS[tile.index].length > 2;
 
 export function neighborsOf(index) {

@@ -64,7 +64,7 @@ export function createGame(opts) {
       deposit: 0,
       points: START_POINTS,
       pos: 0,
-      from: 43,
+      from: 39,
       dir: 1,
       detained: 0,
       detainWhere: null,
@@ -117,6 +117,7 @@ export function createGame(opts) {
     voiceCue: null,
     moveState: null,
     passedBank: false,
+    priceIndex: 1,
     bombFx: null,
     setup: opts.setup || null,
   };
@@ -234,18 +235,47 @@ export function groupMembers(group) {
   return out;
 }
 
-function ownedInGroup(state, group, ownerId, extraIndex) {
-  const members = groupMembers(group);
-  let n = 0;
-  for (const i of members) {
-    if (i === extraIndex) {
-      n += 1;
-      continue;
-    }
-    const p = state.props[i];
-    if (p && p.owner === ownerId && !p.mortgaged) n += 1;
+function isSmallLot(index) {
+  const tile = TILES[index];
+  return !!tile && tile.kind === "property" && !tile.large;
+}
+
+export function streetMembers(tileIndex) {
+  const tile = TILES[tileIndex];
+  if (!isSmallLot(tileIndex)) return [];
+  let lo = tileIndex;
+  let hi = tileIndex;
+  while (lo > 0 && isSmallLot(lo - 1) && TILES[lo - 1].group === tile.group) lo -= 1;
+  while (hi < TILES.length - 1 && isSmallLot(hi + 1) && TILES[hi + 1].group === tile.group) hi += 1;
+  const out = [];
+  for (let i = lo; i <= hi; i++) out.push(i);
+  return out;
+}
+
+function ownsLot(state, index, ownerId, extraIndex) {
+  if (index === extraIndex) return true;
+  const prop = state.props[index];
+  return !!(prop && prop.owner === ownerId && !prop.mortgaged);
+}
+
+function ownedRun(state, tileIndex, ownerId, extraIndex) {
+  const street = streetMembers(tileIndex);
+  if (!street.includes(tileIndex) || !ownsLot(state, tileIndex, ownerId, extraIndex)) {
+    return { run: 0, street: street.length, owned: 0 };
   }
-  return { n, total: members.length };
+  let run = 1;
+  for (let i = tileIndex - 1; street.includes(i) && ownsLot(state, i, ownerId, extraIndex); i--) run += 1;
+  for (let i = tileIndex + 1; street.includes(i) && ownsLot(state, i, ownerId, extraIndex); i++) run += 1;
+  const owned = street.filter((i) => ownsLot(state, i, ownerId, extraIndex)).length;
+  return { run, street: street.length, owned };
+}
+
+export function priceIndexOf(state) {
+  return Math.max(1, Math.round(state?.priceIndex || 1));
+}
+
+export function scaledCost(state, cost) {
+  return Math.max(1, Math.round((Number(cost) || 0) * priceIndexOf(state)));
 }
 
 function templeBoost(state, ownerId) {
@@ -286,9 +316,10 @@ function oilOwners(state, exceptId) {
 
 export function chainInfo(state, tileIndex, ownerId) {
   const tile = TILES[tileIndex];
-  if (!tile || tile.kind !== "property" || tile.large) return { n: 0, total: 0, mono: false, chain: false };
-  const { n, total } = ownedInGroup(state, tile.group, ownerId, tileIndex);
-  return { n, total, mono: n === total && total > 1, chain: n >= 2 };
+  if (!tile || tile.kind !== "property" || tile.large) return { n: 0, total: 0, mono: false, chain: false, run: 0 };
+  const { run, street, owned } = ownedRun(state, tileIndex, ownerId, tileIndex);
+  const mono = street > 1 && owned === street;
+  return { n: owned, total: street, run, mono, chain: run >= 2 || mono };
 }
 
 export function computeToll(state, tileIndex, level, ownerId) {
@@ -296,12 +327,13 @@ export function computeToll(state, tileIndex, level, ownerId) {
   if (!tile || tile.kind !== "property" || tile.large) return 0;
   const g = GROUPS[tile.group];
   let toll = Math.round(g.toll * (TOLL_MULT[level] ?? TOLL_MULT[TOLL_MULT.length - 1]));
-  const { n, total } = ownedInGroup(state, tile.group, ownerId, tileIndex);
-  if (n === total && total > 1) toll = Math.round(toll * 2);
-  else if (n >= 2) toll = Math.round(toll * (1 + 0.22 * (n - 1)));
+  const chain = chainInfo(state, tileIndex, ownerId);
+  if (chain.mono) toll = Math.round(toll * 2);
+  else if (chain.run >= 2) toll = Math.round(toll * (1 + 0.2 * (chain.run - 1)));
   const temple = templeBoost(state, ownerId);
   if (temple) toll = Math.round(toll * (1 + temple));
   toll = Math.round(toll * (state.tollMul || 1));
+  toll = Math.round(toll * priceIndexOf(state));
   const owner = state.players[ownerId];
   if (talentOf(owner) === "qian") toll = Math.round(toll * 1.1);
   if (owner?.spirit === "wealth") toll = Math.round(toll * 1.5);
@@ -634,6 +666,14 @@ function closeDay(state) {
     finish(state, "rich");
   } else {
     state.headline = `第 ${state.day} 日开始了。`;
+    if (state.day > 1 && (state.day - 1) % 7 === 0) {
+      state.priceIndex = priceIndexOf(state) + 1;
+      const week = Math.floor((state.day - 1) / 7) + 1;
+      const line = `第 ${week} 周到来！物价指数上涨至 ×${state.priceIndex}`;
+      state.headline = line;
+      state.toast = line;
+      pushLog(state, line);
+    }
     ensureBoardSpirits(state);
   }
 }
@@ -690,7 +730,7 @@ function defaultNext(pos, from, dir, reverseFirst = false) {
   const opts = nextCandidates(pos, from, dir, reverseFirst);
   if (!opts.length) return pos;
   if (opts.length === 1) return opts[0];
-  const stay = opts.find((n) => (pos < 44 ? n < 44 : n >= 44));
+  const stay = opts.find((n) => (pos < 40 ? n < 40 : n >= 40));
   return stay ?? opts[0];
 }
 
@@ -698,14 +738,14 @@ function defaultNext(pos, from, dir, reverseFirst = false) {
 export function cameFromTile(pos, from, dir) {
   const nbs = neighborsOf(pos);
   if (from != null && nbs.includes(from)) return from;
-  if (pos < 44) {
-    const prev = (pos + 43) % 44;
-    const next = (pos + 1) % 44;
+  if (pos < 40) {
+    const prev = (pos + 39) % 40;
+    const next = (pos + 1) % 40;
     return dir < 0 ? next : prev;
   }
-  const i = pos - 44;
-  const prev = 44 + ((i + 15) % 16);
-  const next = 44 + ((i + 1) % 16);
+  const i = pos - 40;
+  const prev = 40 + ((i + 15) % 16);
+  const next = 40 + ((i + 1) % 16);
   return dir < 0 ? next : prev;
 }
 
@@ -1267,7 +1307,7 @@ function settleProperty(state, player, index) {
   const prop = state.props[index];
   const tile = TILES[index];
   if (prop.owner == null) {
-    state.pending = { type: tile.large ? "buyLarge" : "buy", tile: index, price: landPrice(player, landCost(tile), true) };
+    state.pending = { type: tile.large ? "buyLarge" : "buy", tile: index, price: landPrice(player, scaledCost(state, landCost(tile)), true) };
     return;
   }
   if (prop.owner === player.id) {
@@ -1298,7 +1338,7 @@ function settleProperty(state, player, index) {
       };
       return;
     }
-    state.pending = { type: "upgrade", tile: index, cost: landPrice(player, upgradeCost(tile, prop.level)), level: prop.level };
+    state.pending = { type: "upgrade", tile: index, cost: landPrice(player, scaledCost(state, upgradeCost(tile, prop.level))), level: prop.level };
     return;
   }
   if (tile.large) {
@@ -1731,7 +1771,7 @@ function validateTarget(state, cardId, target, player) {
     if (prop.mortgaged) return "抵押中的地不能买";
     if (prop.owner === player.id) return "这已经是你的地";
     if (prop.owner != null && prop.level > 0) return "只能收购还没盖房子的空地";
-    const base = landCost(tile);
+    const base = scaledCost(state, landCost(tile));
     const raw = prop.owner == null ? base : Math.floor(base * 1.5);
     const price = landPrice(player, raw, prop.owner == null);
     if (!canSpend(player, price)) return "现金和存款不够";
@@ -1822,7 +1862,7 @@ export function useCard(state, uid, target) {
   } else if (cardId === "buy") {
     const tile = TILES[target];
     const prop = state.props[target];
-    const base = landCost(tile);
+    const base = scaledCost(state, landCost(tile));
     const raw = prop.owner == null ? base : Math.floor(base * 1.5);
     const price = landPrice(player, raw, prop.owner == null);
     const seller = prop.owner;
@@ -1978,7 +2018,7 @@ export function upgradeOwned(state, tileIndex) {
   if (!tile || tile.kind !== "property" || !prop || prop.owner !== player.id || prop.mortgaged || prop.level >= maxLevelOf(tile) || (tile.large && !prop.building)) {
     return { ok: false, reason: "这处地产不能升级" };
   }
-  const cost = landPrice(player, upgradeCost(tile, prop.level));
+  const cost = landPrice(player, scaledCost(state, upgradeCost(tile, prop.level)));
   if (!spend(state, player, cost)) return { ok: false, reason: "钱不够升级" };
   prop.level += 1;
   state.upgradesThisTurn = 1;
@@ -2345,7 +2385,7 @@ export function listTargets(state, cardId) {
       const prop = state.props[i];
       if (tile.kind !== "property" || !prop || prop.mortgaged || prop.owner === player.id) continue;
       if (prop.owner != null && prop.level > 0) continue;
-      const base = landCost(tile);
+      const base = scaledCost(state, landCost(tile));
       const raw = prop.owner == null ? base : Math.floor(base * 1.5);
       const price = landPrice(player, raw, prop.owner == null);
       const who = prop.owner == null ? "无主" : state.players[prop.owner].name;

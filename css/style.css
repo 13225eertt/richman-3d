@@ -194,7 +194,7 @@ button { cursor: pointer; }
   padding: calc(8px + var(--safe-t)) 8px 4px;
   background: linear-gradient(180deg, rgba(18, 28, 36, .12), rgba(18, 28, 36, 0));
 }
-.hud-me, .hud-cash, .hud-rank, .hud-right .tools button {
+.hud-me, .hud-cash, .hud-price, .hud-rank, .hud-right .tools button {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -217,6 +217,7 @@ button { cursor: pointer; }
 .hud-meta small { color: #4a7aaa; font-size: 11px; }
 .hud-cash { font-weight: 800; color: #c47a12; padding: 3px 8px; margin: 0 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.15; min-width: 78px; overflow: visible; }
 .hud-cash small { font-size: 10px; color: #2a6a8a; font-weight: 700; white-space: nowrap; }
+.hud-price { font-weight: 800; color: #9d2430; padding: 4px 10px; white-space: nowrap; }
 .hud-me { min-width: 0; }
 .hud-meta b { max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .char small.talent { display: block; color: #9d2430; font-weight: 700; }

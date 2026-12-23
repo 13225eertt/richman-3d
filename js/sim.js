@@ -27,7 +27,7 @@ function checkBoard() {
   const forks = TILES.filter((t) => t.fork);
   assert(forks.length >= 4, "应该有岔路口");
   const larges = TILES.filter((t) => t.large);
-  assert(larges.length >= 6 && larges.length <= 8, `大地数量是 ${larges.length}`);
+  assert(larges.length >= 4 && larges.length <= 5, `大地数量是 ${larges.length}`);
   const districts = new Set(TILES.map((t) => t.group));
   assert(districts.size === 4, "应该有四个街区");
   for (let i = 0; i < TILES.length; i++) {
@@ -78,7 +78,7 @@ function resolveForks(state) {
 
 function scripted() {
   const state = make(7, 8, 2);
-  state.players[0].pos = 43;
+  state.players[0].pos = 39;
   state.players[0].from = 42;
   state.beganTurn = true;
   const before = state.players[0].cash;
@@ -124,36 +124,37 @@ function scripted() {
   assert(state3.players[0].cash === 18000 - price + due, "过路费没进账");
 
   const large = make(12, 6, 2);
-  large.players[0].pos = 2;
+  const largeTile = TILES.findIndex((t) => t.large);
+  large.players[0].pos = largeTile;
   large.beganTurn = true;
   large.needLanding = true;
   settleLanding(large);
   assert(large.pending?.type === "buyLarge", "大地应该弹出购买");
   applyDecision(large, { act: "yes", building: "lab" });
-  assert(large.props[2].owner === 0 && large.props[2].building === "lab", "大地建筑没有选上");
-  large.players[1].pos = 2;
+  assert(large.props[largeTile].owner === 0 && large.props[largeTile].building === "lab", "大地建筑没有选上");
+  large.players[1].pos = largeTile;
   large.current = 1;
   large.beganTurn = true;
   large.needLanding = true;
   large.pending = null;
   settleLanding(large);
   assert(large.pending?.type === "info", "大地不该收过路费");
-  assert(tollOf(large, 2) === 0, "大地过路费必须是 0");
+  assert(tollOf(large, largeTile) === 0, "大地过路费必须是 0");
 
   const fork = make(5, 6, 2);
   fork.players[0].pos = 0;
-  fork.players[0].from = 43;
+  fork.players[0].from = 39;
   fork.beganTurn = true;
   rollAndMove(fork, 1);
   assert(fork.pending?.type === "fork" || fork.players[0].pos !== 0, "起点岔路应该能走出去");
   if (fork.pending?.type === "fork") {
-    const pick = fork.pending.options.includes(44) ? 44 : fork.pending.options[0];
+    const pick = fork.pending.options.includes(40) ? 40 : fork.pending.options[0];
     applyDecision(fork, { act: "fork", next: pick });
     assert(fork.players[0].pos === pick, "岔路选择没有生效");
   }
 
   const jail = make(6, 6, 2);
-  jail.players[0].pos = 12;
+  jail.players[0].pos = TILES.findIndex((t) => t.kind === "jail");
   jail.beganTurn = true;
   jail.needLanding = true;
   settleLanding(jail);
@@ -167,7 +168,7 @@ function scripted() {
   assert(jail.cutin?.at === jailCutAt, "关在牢里休息时不应反复刷新切入");
 
   const hosp = make(8, 6, 2);
-  hosp.players[0].pos = 22;
+  hosp.players[0].pos = TILES.findIndex((t) => t.kind === "hospital");
   hosp.beganTurn = true;
   hosp.needLanding = true;
   settleLanding(hosp);

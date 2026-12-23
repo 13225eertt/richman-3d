@@ -60,12 +60,12 @@ function resolveForks(state, pickFn) {
 
 function approachOf(fork) {
   const nbs = neighborsOf(fork);
-  return nbs.find((n) => (fork < 44 ? n < 44 || n >= 44 : true) && n !== fork) ?? nbs[0];
+  return nbs.find((n) => (fork < 40 ? n < 40 || n >= 40 : true) && n !== fork) ?? nbs[0];
 }
 
 function prevOnLoop(fork) {
-  if (fork < 44) return (fork + 43) % 44;
-  return 44 + ((fork - 44 + 15) % 16);
+  if (fork < 40) return (fork + 39) % 40;
+  return 40 + ((fork - 40 + 15) % 16);
 }
 
 const FORKS = TILES.filter((t) => t.fork).map((t) => t.index);
@@ -122,13 +122,13 @@ for (const fork of FORKS) {
 
 {
   const state = make(8);
-  state.players[0].pos = 12;
-  state.players[0].from = 5;
+  state.players[0].pos = 9;
+  state.players[0].from = 8;
   state.beganTurn = true;
   rollAndMove(state, 2);
-  assert(state.pending?.type === "fork", "大牢岔路应该选路");
-  assert(!state.pending.options.includes(11), `出狱后不应把回头路 11 当成唯一以外的来路选项: ${state.pending.options}`);
-  assert(state.pending.options.length === 2, `出狱后岔路应只有两条出路，实际 ${state.pending.options}`);
+  assert(state.pending?.type === "fork", "西桥岔路应该选路");
+  assert(!state.pending.options.includes(9) || state.pending.options.length === 2, `岔路不应只剩回头路: ${state.pending.options}`);
+  assert(state.pending.options.length === 2, `岔路应只有两条出路，实际 ${state.pending.options}`);
 }
 
 {

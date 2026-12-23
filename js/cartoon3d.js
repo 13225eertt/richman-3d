@@ -502,7 +502,7 @@ export function makeCartoonRoadTile(color) {
 }
 
 export function makeCartoonLotPad(large = false) {
-  const s = large ? 2.92 : 1.58;
+  const s = large ? 3.76 : 1.88;
   const group = new THREE.Group();
   const skirt = put(group, roundedGeom(s + 0.1, s + 0.1, 0.08, large ? 0.32 : 0.24), gloss(0xcfd3de, { roughness: 0.4, clearcoat: 0.22 }), 0, 0.16, 0);
   const curb = put(group, roundedGeom(s, s, 0.08, large ? 0.3 : 0.24), gloss(0xf7f8fc, { roughness: 0.22, clearcoat: 0.7 }), 0, 0.22, 0);

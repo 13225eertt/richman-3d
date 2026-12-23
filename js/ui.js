@@ -204,6 +204,7 @@ export function render(state, session = {}) {
   const hudAvatar = $("hud-avatar");
   const hudLevel = $("hud-level");
   const hudRank = $("hud-rank");
+  const hudPrice = $("hud-price");
   if (hudName) hudName.textContent = player.name;
   if (hudCash) hudCash.innerHTML = `<span>¥${formatMoney(player.cash)}</span><small>存 ¥${formatMoney(player.deposit)}</small>`;
   if (hudAvatar) {
@@ -214,6 +215,7 @@ export function render(state, session = {}) {
     } else hudAvatar.textContent = player.emoji;
   }
   if (hudLevel) hudLevel.textContent = `第 ${state.day} 日`;
+  if (hudPrice) hudPrice.textContent = `物价 ×${Math.max(1, state.priceIndex || 1)}`;
   if (hudRank) {
     const ranks = state.players.slice().sort((a, b) => totalAssets(state, b) - totalAssets(state, a));
     hudRank.textContent = `NO.${Math.max(1, ranks.findIndex((p) => p.id === player.id) + 1)}`;
@@ -657,7 +659,7 @@ function modalHTML(state) {
       return sheet(
         "买入空地",
         `<p class="lead">${esc(tileLabel(tile))}</p>
-         <p class="muted">${esc(g.name)} · 地价 ${formatMoney(pnd.price)} 元 · 同街区 ${set.n}/${set.total}${set.chain ? " · 连锁加租" : ""}${set.mono ? "，成套租金翻倍" : ""}</p>
+         <p class="muted">${esc(g.name)} · 地价 ${formatMoney(pnd.price)} 元 · 本街 ${set.n}/${set.total}${set.chain ? " · 连锁加租" : ""}${set.mono ? " · 整街翻倍 ×2" : ""}</p>
          <ul class="toll-list">${rows}</ul>
          <p class="muted">可用 ${formatMoney(player.cash + player.deposit)} 元（含存款）</p>`,
         `<button type="button" class="btn ghost" data-act="no">放弃</button>
@@ -690,7 +692,7 @@ function modalHTML(state) {
       "支付过路费",
       `<p class="lead">${esc(tileLabel(TILES[pnd.tile]))}</p>
        <p>这是${owner.emoji}${esc(owner.name)}的${levelName(TILES[pnd.tile], prop.level, prop.building)}。</p>
-       ${pnd.chain ? `<p class="muted">同街区连锁加租生效${pnd.mono ? "，成套翻倍" : ""}。</p>` : ""}
+       ${pnd.chain ? `<p class="muted">${pnd.mono ? "整街翻倍 ×2" : "连锁加租"}生效。</p>` : ""}
        <p>应付 <b>${formatMoney(pnd.amount)}</b> 元。现金不够时会先取存款，还不够就要变卖资产。</p>`,
       `<button type="button" class="btn primary" data-act="pay">支付 ${formatMoney(pnd.amount)}</button>`,
     );
@@ -915,7 +917,7 @@ export function assetHTML(state, playerId, manage) {
       if (prop.mortgaged) actions += `<button type="button" class="btn" data-d="redeem" data-tile="${i}">赎回</button>`;
     }
     const chain = chainInfo(state, i, playerId);
-    props.push(`<div class="statline"><span>${esc(tileLabel(tile))}<br><small>${prop.mortgaged ? "抵押中" : levelName(tile, prop.level, prop.building)} · ${tile.large ? "大地不收过路费" : `过路费 ${formatMoney(prop.mortgaged ? 0 : computeToll(state, i, prop.level, playerId))}`}${chain.chain ? " · 连锁加租" : ""}</small></span></div>
+    props.push(`<div class="statline"><span>${esc(tileLabel(tile))}<br><small>${prop.mortgaged ? "抵押中" : levelName(tile, prop.level, prop.building)} · ${tile.large ? "大地不收过路费" : `过路费 ${formatMoney(prop.mortgaged ? 0 : computeToll(state, i, prop.level, playerId))}`}${chain.mono ? " · 整街翻倍 ×2" : chain.chain ? " · 连锁加租" : ""}</small></span></div>
       ${actions ? `<div class="row">${actions}</div>` : ""}`);
   }
   const shares = state.stocks
@@ -965,7 +967,7 @@ export function menuHTML(hasSound) {
 export function rulesHTML() {
   return `<div class="sheet"><h3>规则摘要</h3>
     <p>棋盘是国风水乡的六十格，分成荷花水坊、青石集市、朱雀长街、聚宝内岛，石桥处有岔路。步行只能掷 1 颗骰子。摩托车可选 1 或 2 颗，轿车可选 1 到 3 颗。</p>
-    <p>小地可以盖到聚宝阁。大地可升到 5 级，买下后可选商业中心、研究所、石油公司、大饭店、土地庙或证券中心。同街区小地会连锁加租。</p>
+    <p>小地可以盖到聚宝阁。大地可升到 5 级，买下后可选商业中心、研究所、石油公司、大饭店、土地庙或证券中心。同一条街上相邻小地会连锁加租，整街买齐后过路费翻倍。每周物价指数上涨，过路费和地价一起提高。</p>
     <p>现金和银行存款分开。路过或停在银行可以存取。付账先用现金，不够再自动取存款。</p>
     <p>道具店可以买机车卡和汽车卡。打出卡片才会召唤载具。只有正好停在神明格子上才会附身，路过不会收走。踩中大牢或医馆要休息。</p>
     <p>路障、地雷、炸弹只能放在自己身边 5 步以内。购地卡、拆屋卡和放置卡都直接点棋盘上的高亮格子。</p>
