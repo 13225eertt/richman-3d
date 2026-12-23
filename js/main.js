@@ -1672,14 +1672,13 @@ if (invite) {
   inviteBtn.hidden = false;
   inviteBtn.textContent = `立即加入房间 ${invite}`;
   startRoomListPoll();
+  setNetStatus(`已识别房间 ${invite}，请先填写昵称再点击下方加入`);
 }
 const saved = JSON.parse(sessionStorage.getItem(NET_KEY) || "null");
 if (saved?.token && saved?.code && (!invite || invite === saved.code)) {
   net = { code: saved.code, token: saved.token, you: 0 };
   wantNet = true;
   reconnect();
-} else if (invite) {
-  joinRoom(invite);
 }
 
 document.addEventListener("visibilitychange", () => {
