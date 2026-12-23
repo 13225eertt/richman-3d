@@ -32,6 +32,96 @@ export const CHARACTERS = [
   { id: "chao", name: "潮酷少年", emoji: "🧑", color: "#ff7a18", persona: "balanced", blurb: "真人主角", preset: true, talent: "无特殊天赋", talentDesc: "自定义主角，没有额外天赋。" },
 ];
 
+export const SPEECH_KINDS = [
+  "buyBuild",
+  "payRent",
+  "collectRent",
+  "castCard",
+  "hitTrap",
+  "hospitalPrison",
+  "goodSpirit",
+  "badSpirit",
+  "bankrupt",
+  "victory",
+];
+
+/** Short character lines, keyed by classic Richman 10 trigger moments. */
+export const CHARACTER_VOICES = {
+  shu: {
+    buyBuild: ["这块地我要了！", "盖起来，气派！", "地契到手，继续冲！"],
+    payRent: ["过路费也太狠了！", "哼，这钱我记下了！", "下次绕开你家！"],
+    collectRent: ["租金到手，痛快！", "大奖进账，今晚加菜！", "荷包又鼓了一圈！"],
+    castCard: ["看招！这张给你！", "接好了，别眨眼！", "道具出手，场面我控！"],
+    hitTrap: ["哎呀，中招了！", "谁放的这玩意！", "疼疼疼，阴招！"],
+    hospitalPrison: ["怎么又进医馆了！", "冤枉，放我出去！", "先躺着，回头再算！"],
+    goodSpirit: ["神仙上身，看我发挥！", "好运来了，挡不住！", "神明同行，这把稳！"],
+    badSpirit: ["晦气缠身，走开啊！", "穷神别跟着我！", "今天怎么这么背！"],
+    bankrupt: ["完了，荷包空了……", "这局栽了，不服！"],
+    victory: ["古镇首富，就是我！", "赢了！谁还敢拦我！"],
+  },
+  fu: {
+    buyBuild: ["这笔账算得过，收下。", "先把房子立住。", "地契入册，慢慢经营。"],
+    payRent: ["过路费照付，规矩不能坏。", "这一笔有点沉。", "记下了，下回绕行。"],
+    collectRent: ["租金入账，清楚明白。", "大奖落袋，账目更稳。", "这一笔，值得记下来。"],
+    castCard: ["这一手，早有准备。", "请接招，不必慌。", "卡片落下，局势会变。"],
+    hitTrap: ["失算了，竟中了招。", "这一下，有点疼。", "防不胜防啊。"],
+    hospitalPrison: ["身子不适，先去歇着。", "无妄之灾，静候便是。", "且在这里把伤养好。"],
+    goodSpirit: ["既有神明相随，便顺势而为。", "好运既至，不可辜负。", "心里踏实多了。"],
+    badSpirit: ["恶神缠身，须得小心。", "这一程，运气差了些。", "先稳住，再想办法。"],
+    bankrupt: ["账本合上，这局到此。", "算盘落空，只能认了。"],
+    victory: ["算盘落定，这局是我的。", "细水长流，终究赢了。"],
+  },
+  qian: {
+    buyBuild: ["嘿嘿，好地又进口袋！", "房子一盖，铜钱滚滚！", "这买卖，稳赚！"],
+    payRent: ["哎哟，这租也太贵了吧！", "钱包在哭啊！", "这么贵，下次绕道！"],
+    collectRent: ["租金哗啦啦，听着就开心！", "大奖到手，发财啦！", "荷包鼓鼓，今晚加鸡腿！"],
+    castCard: ["看我这张，嘿嘿！", "接好了，别哭鼻子！", "道具一出，谁也别跑！"],
+    hitTrap: ["完了完了，中招啦！", "谁这么缺德！", "疼死我了，赔钱！"],
+    hospitalPrison: ["快抬我去医馆！", "怎么进大牢了，冤枉！", "先躺平，回头再赚回来！"],
+    goodSpirit: ["神仙来了？那我可要转运！", "财神爷保佑，发财发财！", "好运爆棚，挡不住！"],
+    badSpirit: ["晦气走开，别挡财路！", "穷神缠上我了，救命！", "今天手气怎么这么臭！"],
+    bankrupt: ["荷包空了，金宝哭了……", "这局亏大了，不服！"],
+    victory: ["金宝到手，全场我最阔！", "发财局，赢麻了！"],
+  },
+  lin: {
+    buyBuild: ["这处风景正好，我买下了。", "小楼起来，真好看。", "地契收下，慢慢布置。"],
+    payRent: ["过路费付了，下回绕开走。", "这一笔，有点肉疼。", "付清了，继续赶路。"],
+    collectRent: ["租金收到，多谢光临。", "大奖入账，心里暖暖的。", "这一笔，来得正好。"],
+    castCard: ["看招，可别怪我。", "这一手，请你接住。", "卡片飞出去啦。"],
+    hitTrap: ["哎呀，怎么中招了。", "这一下，真疼。", "谁把陷阱放这儿了。"],
+    hospitalPrison: ["脚下一滑，先去医馆。", "怎么就被关起来了呀？", "先歇一歇，很快就好。"],
+    goodSpirit: ["有神明同行，心里踏实。", "好运来了，真好。", "神仙护着，安心多了。"],
+    badSpirit: ["恶神请回，莫再纠缠。", "运气差了些，先稳住。", "晦气缠身，得想办法。"],
+    bankrupt: ["这一局，翠竹先退下了。", "荷包空了，只能认输。"],
+    victory: ["这一局，翠竹笑到最后。", "赢了，风景正好。"],
+  },
+  chao: {
+    buyBuild: ["这地不错，拿下！", "升级成功，场面更大了。", "地契到手，继续玩。"],
+    payRent: ["行，过路费我给。", "这租有点狠啊。", "付了，下回绕开。"],
+    collectRent: ["租金到账，继续走。", "大奖进账，漂亮！", "这一笔，舒服。"],
+    castCard: ["看招，接好了。", "道具出手，别眨眼。", "这张卡，给你安排上。"],
+    hitTrap: ["不是吧，中招了？", "谁阴我！", "这一下有点疼。"],
+    hospitalPrison: ["闪到了，先去医馆。", "直接进大牢？离谱。", "先躺着，回头再战。"],
+    goodSpirit: ["神仙附体，节奏来了。", "好运上身，继续冲。", "这波稳了。"],
+    badSpirit: ["晦气缠身，真烦。", "今天手气不行。", "恶神走开，别跟着我。"],
+    bankrupt: ["这局栽了，下把再来。", "荷包空了，先撤。"],
+    victory: ["赢了，古镇这一局拿下。", "漂亮，收工！"],
+  },
+};
+
+export function characterVoiceId(player) {
+  const look = player?.look === "custom" ? "chao" : player?.look || player?.id || "shu";
+  return CHARACTER_VOICES[look] ? look : "shu";
+}
+
+export function pickCharacterLine(player, kind, rng = Math.random) {
+  const pack = CHARACTER_VOICES[characterVoiceId(player)] || CHARACTER_VOICES.shu;
+  const lines = pack[kind] || pack.buyBuild;
+  const roll = typeof rng === "function" ? Number(rng()) : Number(rng);
+  const i = Math.max(0, Math.min(lines.length - 1, Math.floor((Number.isFinite(roll) ? roll : 0) * lines.length)));
+  return lines[i];
+}
+
 export function talentOf(player) {
   return player?.look || player?.id || "";
 }
@@ -371,38 +461,110 @@ export function levelName(tile, level, building) {
 }
 
 export const CARDS = {
-  remote: { name: "遥控骰子", emoji: "🎯", cost: 18, desc: "指定本次前进的点数", target: "number" },
-  block: { name: "路障", emoji: "🚧", cost: 8, desc: "放在身边 5 步内的格子上，走到的人会停下", target: "tile" },
-  mine: { name: "地雷", emoji: "💣", cost: 10, desc: "放在身边 5 步内，踩中者被送进医院并毁掉载具", target: "tile" },
-  bomb: { name: "炸弹", emoji: "💥", cost: 14, desc: "放在身边 5 步内，踩中者被送进医院并毁掉载具", target: "tile" },
-  equal: { name: "均富卡", emoji: "⚖️", cost: 16, desc: "与一名玩家平均现金", target: "player" },
-  free: { name: "免费卡", emoji: "🎫", cost: 12, desc: "抵消下一次过路费", target: "none" },
-  audit: { name: "查税卡", emoji: "🔍", cost: 12, desc: "抽查一名玩家 15% 的现金", target: "player" },
-  buy: { name: "购地卡", emoji: "📜", cost: 20, desc: "购买无主土地，或收购别人的空地", target: "lot" },
-  wreck: { name: "拆屋卡", emoji: "🔨", cost: 14, desc: "把一处房产降一级", target: "building" },
-  turtle: { name: "乌龟卡", emoji: "🐢", cost: 10, desc: "目标下一次只能掷一颗骰子", target: "anyplayer" },
-  reverse: { name: "转向卡", emoji: "🔄", cost: 10, desc: "让一名玩家掉转方向", target: "anyplayer" },
-  monster: { name: "怪兽卡", emoji: "👾", cost: 22, desc: "召唤怪兽，沿途拆毁建筑", target: "none" },
-  banish: { name: "送神卡", emoji: "🧿", cost: 16, desc: "立刻送走穷神、衰神或糊涂神", target: "spirit" },
-  moto: { name: "机车卡", emoji: "🏍️", cost: 22, desc: "打出后召唤摩托车，可选 1 或 2 颗骰子", target: "none" },
-  car: { name: "汽车卡", emoji: "🚗", cost: 42, desc: "打出后召唤轿车，可选 1、2 或 3 颗骰子", target: "none" },
-  missile: { name: "导弹卡", emoji: "🚀", cost: 20, desc: "瞄准任意一名对手，送进医院并损失少量现金", target: "player" },
-  stay: { name: "停留卡", emoji: "📌", cost: 8, desc: "立刻再触发一次当前格子", target: "none" },
-  worker: { name: "机器工人卡", emoji: "👷", cost: 16, desc: "把自己的一处房产直接升一级", target: "ownlot" },
-  sleep: { name: "冬眠卡", emoji: "💤", cost: 12, desc: "让一名玩家下一回合无法行动", target: "anyplayer" },
-  doll: { name: "机器娃娃", emoji: "🧸", cost: 14, desc: "向前走 10 步，清除沿途路障、地雷、炸弹和恶犬", target: "none" },
-  summon: { name: "请神卡", emoji: "🙏", cost: 18, desc: "召来最近的好神仙附身；附近没有就请来一位好神仙", target: "none" },
-  sleepwalk: { name: "梦游卡", emoji: "🌙", cost: 14, desc: "让一名玩家梦游 3 回合，只能乱走，不能出牌或买地", target: "anyplayer" },
-  repay: { name: "还贷卡", emoji: "🏧", cost: 18, desc: "研究所专属。让有存款的对手损失一大笔银行存款", target: "player", research: true },
-  teleport: { name: "传送卡", emoji: "🌀", cost: 24, desc: "研究所专属。把一名玩家传送到指定格子", target: "teleport", research: true },
-  nuke: { name: "核弹卡", emoji: "☢️", cost: 36, desc: "研究所专属。轰炸一格，摧毁建筑并把周围 2 步内的人送进医院", target: "tile", research: true },
+  remote: { name: "遥控骰子", emoji: "🎯", cost: 18, desc: "指定本次前进的点数", target: "number", scope: "self" },
+  block: { name: "路障", emoji: "🚧", cost: 8, desc: "放在身边 5 步内的格子上，走到的人会停下", target: "tile", scope: "range" },
+  mine: { name: "地雷", emoji: "💣", cost: 10, desc: "放在身边 5 步内，踩中者被送进医院并毁掉载具", target: "tile", scope: "range" },
+  bomb: { name: "炸弹", emoji: "💥", cost: 14, desc: "放在身边 5 步内，踩中者被送进医院并毁掉载具", target: "tile", scope: "range" },
+  equal: { name: "均富卡", emoji: "⚖️", cost: 16, desc: "与所有在场玩家平均现金", target: "none", scope: "self" },
+  free: { name: "免费卡", emoji: "🎫", cost: 12, desc: "抵消下一次过路费", target: "none", scope: "self" },
+  audit: { name: "查税卡", emoji: "🔍", cost: 12, desc: "抽查任意有现金的对手，收取 15% 现金", target: "player", scope: "global" },
+  buy: { name: "购地卡", emoji: "📜", cost: 20, desc: "只能对当前踩中的对手地皮生效，用现金买下这块地", target: "none", scope: "here" },
+  wreck: { name: "拆屋卡", emoji: "🔨", cost: 14, desc: "只能对当前踩中的对手有建筑地皮生效，拆除一级", target: "none", scope: "here" },
+  turtle: { name: "乌龟卡", emoji: "🐢", cost: 10, desc: "自己或身边 5 步内的玩家变成乌龟，连续 3 回合每回合只走 1 步", target: "anyplayer", scope: "range" },
+  reverse: { name: "转向卡", emoji: "🔄", cost: 10, desc: "让自己或身边 5 步内的玩家掉转方向", target: "anyplayer", scope: "range" },
+  monster: { name: "怪兽卡", emoji: "👾", cost: 22, desc: "在身边 5 步内召唤怪兽，沿途拆毁建筑", target: "tile", scope: "range" },
+  banish: { name: "送神卡", emoji: "🧿", cost: 16, desc: "送走自己身上的恶神；若没有，则送走附近的恶神", target: "none", scope: "self" },
+  moto: { name: "机车卡", emoji: "🏍️", cost: 22, desc: "打出后召唤摩托车，可选 1 或 2 颗骰子", target: "none", scope: "self" },
+  car: { name: "汽车卡", emoji: "🚗", cost: 42, desc: "打出后召唤轿车，可选 1、2 或 3 颗骰子", target: "none", scope: "self" },
+  missile: { name: "导弹卡", emoji: "🚀", cost: 20, desc: "瞄准全图任意对手，送进医院并损坏其所在地产", target: "player", scope: "global" },
+  stay: { name: "停留卡", emoji: "📌", cost: 8, desc: "立刻再触发一次当前格子", target: "none", scope: "self" },
+  worker: { name: "机器工人卡", emoji: "👷", cost: 16, desc: "把自己身边 5 步内的一处房产直接升一级", target: "ownlot", scope: "range" },
+  sleep: { name: "冬眠卡", emoji: "💤", cost: 12, desc: "让全图任意在场玩家冬眠 3 回合", target: "anyplayer", scope: "global" },
+  doll: { name: "机器娃娃", emoji: "🧸", cost: 14, desc: "向前走 10 步，清除沿途路障、地雷、炸弹和恶犬", target: "none", scope: "self" },
+  summon: { name: "请神卡", emoji: "🙏", cost: 18, desc: "召来最近的好神仙附身；附近没有就请来一位好神仙", target: "none", scope: "self" },
+  sleepwalk: { name: "梦游卡", emoji: "🌙", cost: 14, desc: "让身边 5 步内的其他玩家梦游 3 回合", target: "anyplayer", scope: "range" },
+  repay: { name: "还贷卡", emoji: "🏧", cost: 18, desc: "研究所专属。让有存款的对手损失 20% 银行存款", target: "player", research: true, scope: "global" },
+  teleport: { name: "传送卡", emoji: "🌀", cost: 24, desc: "研究所专属。把一名在场玩家传送到任意主路格子", target: "teleport", research: true, scope: "global" },
+  nuke: { name: "核弹卡", emoji: "☢️", cost: 36, desc: "研究所专属。轰炸全图任意一格，摧毁建筑并把周围 2 步内的人送进医院", target: "tile", research: true, scope: "global" },
 };
+
+export const CARD_SCOPE_LABEL = {
+  self: "仅自己",
+  range: "范围 5 格",
+  global: "全图",
+  here: "当前地皮",
+};
+
+export function cardScope(id) {
+  return CARDS[id]?.scope || "self";
+}
+
+export function cardScopeLabel(id) {
+  return CARD_SCOPE_LABEL[cardScope(id)] || "仅自己";
+}
 
 export const RESEARCH_ONLY_CARDS = ["repay", "teleport", "nuke"];
 export const PUBLIC_CARD_IDS = [
   "remote", "block", "mine", "bomb", "equal", "free", "audit", "buy", "wreck",
   "turtle", "reverse", "monster", "banish", "missile", "stay", "worker", "sleep", "doll",
   "summon", "sleepwalk",
+];
+
+/** Shop rarity. Research-only cards stay out of the shop unless noted. */
+export const CARD_RARITY = {
+  block: "common",
+  turtle: "common",
+  reverse: "common",
+  remote: "common",
+  free: "common",
+  doll: "common",
+  mine: "common",
+  bomb: "common",
+  stay: "common",
+  equal: "uncommon",
+  audit: "uncommon",
+  buy: "uncommon",
+  wreck: "uncommon",
+  summon: "uncommon",
+  banish: "uncommon",
+  sleep: "uncommon",
+  sleepwalk: "uncommon",
+  monster: "uncommon",
+  missile: "rare",
+  teleport: "rare",
+  car: "rare",
+  moto: "rare",
+  worker: "exclusive",
+  nuke: "exclusive",
+  repay: "exclusive",
+};
+
+export const SHOP_RARITY_WEIGHT = {
+  common: 11,
+  uncommon: 6,
+  rare: 2,
+  exclusive: 0,
+};
+
+export const RARITY_LABEL = {
+  common: "普通",
+  uncommon: "稀有",
+  rare: "珍稀",
+  exclusive: "研究所",
+};
+
+export function cardRarity(id) {
+  return CARD_RARITY[id] || "uncommon";
+}
+
+export function shopWeightOf(id) {
+  return SHOP_RARITY_WEIGHT[cardRarity(id)] || 0;
+}
+
+export const BOARD_PLACE_CARDS = [
+  "block", "mine", "bomb", "missile", "nuke", "monster", "wreck", "doll",
+  "worker", "teleport", "turtle", "reverse", "sleepwalk", "sleep",
+  "audit", "repay",
 ];
 
 export const SPIRITS = {

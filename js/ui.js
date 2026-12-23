@@ -10,11 +10,14 @@ import {
   LOTTERY_COST,
   MAGIC_SPELLS,
   NEWS,
+  RARITY_LABEL,
   STOCKS,
   TILES,
+  cardRarity,
   isLotAnchor,
   SPIRITS,
   VEHICLES,
+  cardScopeLabel,
   landCost,
   levelName,
   tileLabel,
@@ -42,11 +45,14 @@ import {
   current,
   lotProp,
   shopCost,
+  spiritHudState,
   liquidationOptions,
   setProgress,
   totalAssets,
 } from "./engine.js";
 import { BOARD_PX, TILE, esc, formatCompact, formatMoney, tileXY, wait } from "./util.js";
+import * as audio from "./audio.js";
+import { CUTIN_MS, SPEECH_BUBBLE_MS, SPIRIT_BANNER_MS, TOAST_MS } from "./timing.js";
 
 const PIPS = {
   1: [4],
@@ -133,7 +139,11 @@ export function toast(msg) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     el.hidden = true;
-  }, 2200);
+  }, TOAST_MS);
+}
+
+export function toastDurationMs() {
+  return TOAST_MS;
 }
 
 function blip(freq, dur = 0.07) {
@@ -250,9 +260,9 @@ export function render(state, session = {}) {
     .map((p) => {
       const assets = totalAssets(state, p);
       const face = faceSrc(p);
-      const spec = p.spirit ? SPIRITS[p.spirit] : null;
+      const hud = spiritHudState(p);
       return `<button type="button" class="pchip${p.id === state.current && !state.over ? " now" : ""}${p.bankrupt ? " out" : ""}" data-player="${p.id}">
-        <span class="chip-main">${face ? `<img class="chip-face" src="${esc(face)}" alt="">` : p.emoji}<b>${esc(p.name)}</b>${spec ? `<span class="chip-spirit" data-spirit-player="${p.id}" role="button" tabindex="0" aria-label="${esc(spec.name)}"><img src="${spiritArtUrl(p.spirit)}" alt="${esc(spec.name)}"></span>` : ""}</span>
+        <span class="chip-main">${face ? `<img class="chip-face" src="${esc(face)}" alt="">` : p.emoji}<b>${esc(p.name)}</b>${hud.id ? `<span class="chip-spirit" data-spirit-player="${p.id}" role="button" tabindex="0" aria-label="${esc(hud.name)}"><img src="${spiritArtUrl(hud.id)}" alt="${esc(hud.name)}"></span>` : ""}</span>
         <em>${p.bankrupt ? "破产" : `¥${formatCompact(p.cash)} · 存${formatCompact(p.deposit)}`}</em>
       </button>`;
     })
@@ -301,11 +311,25 @@ export function render(state, session = {}) {
   }
   if (portraitLv) portraitLv.textContent = String(Math.max(1, state.day));
   const spiritBadge = $("portrait-spirit");
+  const myHud = spiritHudState(me);
   if (spiritBadge) {
-    const spec = me.spirit ? SPIRITS[me.spirit] : null;
-    spiritBadge.hidden = !spec;
-    spiritBadge.innerHTML = spec ? `<img src="${spiritArtUrl(me.spirit)}" alt="${esc(spec.name)}"><b>${me.spiritLeft}</b>` : "";
+    spiritBadge.hidden = !myHud.id;
+    spiritBadge.innerHTML = myHud.id ? `<img src="${spiritArtUrl(myHud.id)}" alt="${esc(myHud.name)}"><b>${myHud.left}</b>` : "";
+    spiritBadge.onclick = myHud.id
+      ? (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        showSpiritPop(state, me.id);
+      }
+      : null;
   }
+  const pop = $("spirit-pop");
+  if (pop && !pop.hidden) {
+    const pid = Number(pop.dataset.playerId);
+    const who = Number.isInteger(pid) ? state.players[pid] : me;
+    if (!spiritHudState(who).id) hideSpiritPop();
+  }
+  if (!myHud.id) hideSpiritBanner();
   const fan = $("hand-fan");
   if (fan) fan.hidden = true;
   const pick = $("dice-pick");
@@ -582,6 +606,7 @@ function mountMiniGame(state, watch) {
   miniHandle = startMinigame(canvas, pnd.game, {
     duration: pnd.duration || 15000,
     onDone: (score) => onDecision({ act: "finish", score }),
+    onSfx: (name, extra) => audio.play(name, extra),
   });
 }
 
@@ -649,16 +674,16 @@ function modalHTML(state) {
   const pnd = state.pending;
   const player = state.players[pnd.playerId != null ? pnd.playerId : state.current];
   if (pnd.type === "info") {
-    return card(pnd.title, `<p>${esc(pnd.text)}</p>`, `<button type="button" class="btn primary" data-act="ack">知道了</button>`, pnd.tone);
+    return card(pnd.title, `<p>${esc(pnd.text)}</p><p class="muted">看完后点继续。</p>`, `<button type="button" class="btn primary" data-act="ack">继续 / 知道了</button>`, pnd.tone);
   }
   if (pnd.type === "fate") {
     const fate = FATES.find((f) => f.id === pnd.fateId);
-    return eventModal("fate", "命运", fate.title, fate.text, `<button type="button" class="btn primary" data-act="ack">接受</button>`);
+    return eventModal("fate", "命运", fate.title, fate.text, `<button type="button" class="btn primary" data-act="ack">继续 / 知道了</button>`);
   }
   if (pnd.type === "news") {
     const news = NEWS.find((f) => f.id === pnd.newsId);
     const kind = pnd.tileKind === "chance" ? "chance" : "news";
-    return eventModal(kind, kind === "chance" ? "机会" : "城市新闻", news.title, news.text, `<button type="button" class="btn primary" data-act="ack">知道了</button>`);
+    return eventModal(kind, kind === "chance" ? "机会" : "城市新闻", news.title, news.text, `<button type="button" class="btn primary" data-act="ack">继续 / 知道了</button>`);
   }
   if (pnd.type === "fork") {
     const opts = (pnd.options || []).map((idx, i) => {
@@ -751,14 +776,14 @@ function modalHTML(state) {
        <p>这是${owner.emoji}${esc(owner.name)}的${levelName(TILES[pnd.tile], prop.level, prop.building)}。</p>
        ${pnd.chain ? `<p class="muted">${pnd.mono ? "整街翻倍 ×2" : "连锁加租"}生效。</p>` : ""}
        <p>应付 <b>${formatMoney(pnd.amount)}</b> 元。现金不够时会先取存款，还不够就要变卖资产。</p>`,
-      `<button type="button" class="btn primary" data-act="pay">支付 ${formatMoney(pnd.amount)}</button>`,
+      `<button type="button" class="btn primary" data-act="pay">继续 / 支付 ${formatMoney(pnd.amount)}</button>`,
     );
   }
   if (pnd.type === "tax") {
     return sheet(
       "税务局",
       `<p>根据现金和存款，这次要缴 <b>${formatMoney(pnd.amount)}</b> 元。</p>`,
-      `<button type="button" class="btn primary" data-act="pay">缴税</button>`,
+      `<button type="button" class="btn primary" data-act="pay">继续 / 缴税</button>`,
     );
   }
   if (pnd.type === "detain") {
@@ -797,11 +822,8 @@ function modalHTML(state) {
     ).join("");
     return sheet("魔法屋", `<p>选一道咒语。命运会随机点中一位还在场上的玩家。</p>${opts}`, "");
   }
-  if (pnd.type === "lottery") {
-    return lotteryHTML(state, player, pnd, false);
-  }
-  if (pnd.type === "lotteryResult") {
-    return lotteryHTML(state, player, pnd, true);
+  if (pnd.type === "lottery" || pnd.type === "lotteryResult") {
+    return lotteryHTML(state, player);
   }
   if (pnd.type === "minigame") {
     return `<div class="card-modal minigame-modal">
@@ -826,26 +848,33 @@ function eventModal(kind, title, headline, text, actions) {
   </div>`;
 }
 
-function lotteryHTML(state, player, pnd, revealed) {
-  const tickets = (pnd.tickets || []).map((ticket) => {
-    const selected = revealed && ticket.serial === pnd.serial;
-    return `<button type="button" class="lottery-ticket${ticket.sold ? " sold" : ""}${selected ? " picked" : ""}" data-act="${revealed ? "again" : "buy"}" data-serial="${ticket.serial}"${ticket.sold || (revealed && pnd.plays >= 3) ? " disabled" : ""}>
-      <img src="${lotteryTicketUrl(ticket.serial, selected || ticket.sold)}" alt="彩票 ${ticket.serial}">
-      <b>No.${String(ticket.serial).padStart(4, "0")}</b>
-      <small>${ticket.sold ? "已开奖" : `${formatMoney(pnd.cost || LOTTERY_COST)} 现金`}</small>
-    </button>`;
-  }).join("");
-  const reveal = revealed
-    ? `<div class="lottery-reveal ${pnd.prize ? "win" : ""}">
-        <img src="${lotteryTicketUrl(pnd.serial || 0, true)}" alt="">
-        <h3>${esc(pnd.label)}</h3>
-        <p>${pnd.prize ? `奖金 ${formatMoney(pnd.prize)} 元已存入银行` : "这张没有中奖"} · 已买 ${pnd.plays} 张</p>
-      </div>`
-    : `<p class="muted">点一张彩票，用现金 ${formatMoney(pnd.cost || LOTTERY_COST)} 元购买。奖金存入银行。</p>`;
+function lotteryHTML(state, player) {
+  const lot = state.lottery || { pool: 10000, sold: {}, nextDrawDay: 30 };
+  const sold = lot.sold || {};
+  const mine = [];
+  const buttons = [];
+  for (let n = 1; n <= 30; n++) {
+    const ownerId = sold[String(n)];
+    const owner = ownerId != null ? state.players[ownerId] : null;
+    const minePick = ownerId === player.id;
+    if (minePick) mine.push(String(n).padStart(2, "0"));
+    const cls = minePick ? "mine" : owner ? "sold" : "";
+    const disabled = owner ? " disabled" : player.cash < LOTTERY_COST ? " disabled" : "";
+    buttons.push(`<button type="button" class="lottery-num ${cls}" data-act="buy" data-number="${n}"${disabled} style="${owner ? `--owner:${owner.color}` : ""}">
+      <b>${String(n).padStart(2, "0")}</b>
+      <small>${minePick ? "我的" : owner ? esc(owner.name) : `${LOTTERY_COST}`}</small>
+    </button>`);
+  }
+  const left = Math.max(0, (lot.nextDrawDay || 30) - (state.day || 1));
   return `<div class="card-modal lottery-modal">
-    <h3>彩票摊</h3>
-    ${reveal}
-    <div class="lottery-grid">${tickets}</div>
+    <h3>江南彩票</h3>
+    <div class="lottery-banner">
+      <b>本期奖池 ${formatMoney(lot.pool || 10000)}</b>
+      <span>距月底开奖还剩 ${left} 天</span>
+    </div>
+    <p class="muted">选 01–30 号，每注 ${formatMoney(LOTTERY_COST)} 现金。同一号码本期只能一人购买。中奖奖金进入银行存款。</p>
+    <div class="lottery-nums">${buttons.join("")}</div>
+    <p class="lottery-mine">我的本期号码：${mine.length ? mine.join("、") : "还没有"}</p>
     <p class="muted">现金 ${formatMoney(player.cash)} · 存款 ${formatMoney(player.deposit)}</p>
     <div class="row"><button type="button" class="btn primary" data-act="leave">离开</button></div>
   </div>`;
@@ -890,9 +919,12 @@ function shopHTML(state, player) {
     .map((item) => {
       const spec = CARDS[item.id];
       const cost = shopCost(player, spec);
-      return `<button type="button" class="shop-card" data-act="buy" data-card="${item.id}"${item.sold || player.points < cost ? " disabled" : ""}>
+      const rarity = item.rarity || cardRarity(item.id);
+      return `<button type="button" class="shop-card rarity-${esc(rarity)}" data-act="buy" data-card="${item.id}"${item.sold || player.points < cost ? " disabled" : ""}>
+        <span class="rarity-pill ${esc(rarity)}">${esc(RARITY_LABEL[rarity] || "普通")}</span>
         <img src="${cardArtUrl(item.id)}" alt="">
         <b>${esc(spec.name)}</b>
+        <em class="scope-tag">${esc(cardScopeLabel(item.id))}</em>
         <small>${cost} 点券${item.sold ? " · 售出" : ""}</small>
       </button>`;
     })
@@ -906,7 +938,7 @@ function shopHTML(state, player) {
     .join("");
   return sheet(
     "道具店",
-    `<p>你有 <b>${player.points}</b> 点券，手牌 ${player.cards.length}/8。</p>
+    `<p>你有 <b>${player.points}</b> 点券，手牌 ${player.cards.length}/8。货架每次随机上新，普通卡更常见。</p>
      <div class="shop-grid">${goods}</div>
      ${hand ? `<h3 style="margin-top:12px">卖回手牌</h3>${hand}` : ""}`,
     `<button type="button" class="btn primary" data-act="done">离开</button>`,
@@ -971,6 +1003,7 @@ export function handHTML(state) {
       return `<button type="button" class="illust-card k-${esc(c.id)}" data-d="card" data-uid="${esc(c.uid)}" style="--rot:${rot}deg">
         <img src="${cardArtUrl(c.id)}" alt="">
         <b>${esc(spec.name)}</b>
+        <em class="scope-tag">${esc(cardScopeLabel(c.id))}</em>
         <small>${esc(spec.desc)}</small>
         <span class="cnt">x${counts[c.id]}</span>
       </button>`;
@@ -1068,7 +1101,7 @@ export function rulesHTML() {
     <p>小地可以盖到聚宝阁。大地可升到 5 级，买下后可选商业中心、研究所、石油公司、大饭店、土地庙或证券中心。同一条街上相邻小地会连锁加租，整街买齐后过路费翻倍。每周物价指数上涨，过路费和地价一起提高。</p>
     <p>现金和银行存款分开。路过或停在银行可以存取。付账先用现金，不够再自动取存款。</p>
     <p>道具店可以买机车卡和汽车卡。打出卡片才会召唤载具。只有正好停在神明格子上才会附身，路过不会收走。踩中大牢或医馆要休息。</p>
-    <p>路障、地雷、炸弹只能放在自己身边 5 步以内。购地卡、拆屋卡和放置卡都直接点棋盘上的高亮格子。</p>
+    <p>路障、地雷、炸弹只能放在自己身边 5 步以内。放置类卡片可以在棋盘上拖动 3D 预览，再点「确认布置」。路过神明不会附身，只有正好踩中才会附身。</p>
     <p>银行可存取。存款每天计息，但有上限。点券在道具店买卡，也能把卡卖回一半点券。</p>
     <p>付不起钱时可以卖楼、抵押、抛股票。抵押期间不收租，赎回要多付两成。仍然不够就破产，地产收回。</p>
     <p>选了天数就在那天结束时比总资产（现金、存款、地产、股票）。选无限则玩到只剩一人。</p>
@@ -1090,27 +1123,97 @@ export function spiritsHTML() {
     <div class="row"><button type="button" class="btn primary" data-close="1">知道了</button></div></div>`;
 }
 
-export function showBubble(text) {
+export function showBubble(text, opts = {}) {
   const el = $("speech-bubble");
   if (!el) return;
   if (!text) {
     el.hidden = true;
+    el.classList.remove("anchored", "speaking");
     return;
   }
   el.hidden = false;
-  el.textContent = text;
+  el.classList.toggle("anchored", opts.x != null && opts.y != null);
+  el.classList.add("speaking");
+  if (opts.name) {
+    el.innerHTML = `<b>${esc(opts.name)}</b><span>${esc(text)}</span>`;
+  } else {
+    el.textContent = text;
+  }
+  if (opts.x != null && opts.y != null) {
+    const canvas = $("city");
+    const box = canvas?.getBoundingClientRect();
+    const pad = 18;
+    const w = el.offsetWidth || 220;
+    const maxX = Math.max(pad, (window.innerWidth || 390) - w / 2 - pad);
+    const minX = Math.min(maxX, w / 2 + pad);
+    const x = Math.max(minX, Math.min(maxX, (box?.left || 0) + opts.x));
+    const y = Math.max(118, Math.min((window.innerHeight || 844) - 168, (box?.top || 0) + opts.y));
+    el.style.position = "fixed";
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
+    el.style.zIndex = "42";
+  } else {
+    el.style.position = "";
+    el.style.left = "";
+    el.style.top = "";
+    el.style.zIndex = "";
+  }
+  document.querySelectorAll(".pchip.speaking").forEach((chip) => chip.classList.remove("speaking"));
+  if (opts.playerId != null) {
+    document.querySelector(`.pchip[data-player="${opts.playerId}"]`)?.classList.add("speaking");
+  }
   clearTimeout(showBubble.timer);
   showBubble.timer = setTimeout(() => {
     el.hidden = true;
-  }, 2600);
+    el.classList.remove("anchored", "speaking");
+    document.querySelectorAll(".pchip.speaking").forEach((chip) => chip.classList.remove("speaking"));
+  }, SPEECH_BUBBLE_MS);
+}
+
+let spiritBannerTimer = 0;
+export function hideSpiritBanner() {
+  const el = $("spirit-banner");
+  if (el) {
+    el.hidden = true;
+    el.innerHTML = "";
+  }
+  clearTimeout(spiritBannerTimer);
+  spiritBannerTimer = 0;
 }
 
 export function showSpiritBanner(text, desc) {
   const el = $("spirit-banner");
   if (!el) return;
-  el.hidden = !text;
-  el.innerHTML = text ? `<b>${esc(text)}</b>${desc ? `<small>${esc(desc)}</small>` : ""}` : "";
-  if (text) setTimeout(() => { el.hidden = true; }, 2800);
+  if (!text) {
+    hideSpiritBanner();
+    return;
+  }
+  el.hidden = false;
+  el.innerHTML = `<b>${esc(text)}</b>${desc ? `<small>${esc(desc)}</small>` : ""}`;
+  clearTimeout(spiritBannerTimer);
+  spiritBannerTimer = setTimeout(() => {
+    hideSpiritBanner();
+  }, SPIRIT_BANNER_MS);
+}
+
+export function showPlaceBar(text) {
+  const el = $("place-bar");
+  const label = $("place-bar-text");
+  if (label) label.textContent = text || "拖动棋盘上的道具，放到高亮格子";
+  if (el) el.hidden = false;
+  hidePickBanner();
+}
+
+export function hidePlaceBar() {
+  const el = $("place-bar");
+  if (el) el.hidden = true;
+}
+
+export function bindPlaceBar(onConfirm, onCancel) {
+  const ok = $("place-confirm");
+  const cancel = $("place-cancel");
+  if (ok) ok.onclick = onConfirm;
+  if (cancel) cancel.onclick = onCancel;
 }
 
 export function showPickBanner(text) {
@@ -1145,6 +1248,8 @@ export function showSpiritPop(state, playerId) {
     return;
   }
   el.hidden = false;
+  el.dataset.spiritId = player.spirit;
+  el.dataset.playerId = String(player.id);
   el.innerHTML = `<img class="spirit-pop-art" src="${spiritArtUrl(player.spirit)}" alt="">
     <h3>${esc(spec.name)} <span class="tag ${spec.good ? "good" : "bad"}">${spec.good ? "吉神" : "恶神"}</span></h3>
     <p>${esc(spec.desc || "")}</p>
@@ -1193,8 +1298,8 @@ export function showCutin(kind, title, text, artUrl = "") {
   el.className = `cutin on ${kind}`;
   el.innerHTML = `<div class="panel">${artUrl ? `<img class="cutin-art" src="${esc(artUrl)}" alt="">` : ""}<div>${esc(title)}</div><p>${esc(text)}</p></div>`;
   el.onclick = () => hideCutin();
-  cutinDeadline = Date.now() + 2000;
-  cutinTimer = setTimeout(() => hideCutin(), 2000);
+  cutinDeadline = Date.now() + CUTIN_MS;
+  cutinTimer = setTimeout(() => hideCutin(), CUTIN_MS);
   if (cutinWatch) clearInterval(cutinWatch);
   cutinWatch = setInterval(() => {
     if (cutinDeadline && Date.now() >= cutinDeadline) hideCutin();
@@ -1203,6 +1308,15 @@ export function showCutin(kind, title, text, artUrl = "") {
 
 export function tickCutin() {
   if (cutinDeadline && Date.now() >= cutinDeadline) hideCutin();
+}
+
+export function cutinRemainingMs() {
+  if (!cutinDeadline) return 0;
+  return Math.max(0, cutinDeadline - Date.now());
+}
+
+export function cutinDurationMs() {
+  return CUTIN_MS;
 }
 
 export function liqOption(state, index) {

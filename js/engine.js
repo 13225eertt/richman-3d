@@ -20,12 +20,15 @@ import {
   RESEARCH_CARDS,
   RESEARCH_ONLY_CARDS,
   PUBLIC_CARD_IDS,
+  cardRarity,
+  shopWeightOf,
   SALARY,
   SMALL_MAX_LEVEL,
   START_CASH,
   splitStartingFunds,
   BAD_SPIRITS,
   SPIRITS,
+  pickCharacterLine,
   START_POINTS,
   STOCKS,
   TILES,
@@ -81,6 +84,7 @@ export function createGame(opts) {
       detained: 0,
       detainWhere: null,
       turtle: 0,
+      turtleTurns: 0,
       freeTolls: 0,
       bankrupt: false,
       vehicle: "foot",
@@ -133,6 +137,9 @@ export function createGame(opts) {
     upgradeFx: null,
     cutin: null,
     voiceCue: null,
+    speech: null,
+    speeches: [],
+    speechSeq: 0,
     moveState: null,
     passedBank: false,
     priceIndex: 1,
@@ -141,6 +148,7 @@ export function createGame(opts) {
     dog: null,
     spawnQueue: [],
     setup: opts.setup || null,
+    lottery: { pool: 10000, sold: {}, nextDrawDay: 30, lastDraw: null },
   };
   for (const player of state.players) {
     if (talentOf(player) === "fu") giveCard(state, player, pick(state, PUBLIC_CARD_IDS));
@@ -282,17 +290,87 @@ export function ensureBoardSpirits(state) {
   }
 }
 
+const CAST_SPEAK_CARDS = new Set([
+  "bomb", "mine", "turtle", "missile", "nuke", "wreck", "audit", "reverse",
+  "sleep", "sleepwalk", "monster", "repay", "equal", "buy", "block", "teleport",
+]);
+
+export function emitSpeech(state, player, kind) {
+  if (!state || !player || !kind) return null;
+  if (player.bankrupt && kind !== "bankrupt") return null;
+  const text = pickCharacterLine(player, kind, () => rand(state));
+  if (!text) return null;
+  state.speechSeq = (state.speechSeq || 0) + 1;
+  const ev = {
+    seq: state.speechSeq,
+    playerId: player.id,
+    kind,
+    text,
+    at: Date.now(),
+  };
+  state.speech = ev;
+  state.speeches = [...(state.speeches || []).slice(-11), ev];
+  return ev;
+}
+
 function possess(state, player, id) {
   const spec = SPIRITS[id];
   if (!spec) return;
   player.spirit = id;
   player.spiritLeft = spec.turns;
-  if (id === "confusion") player.sleepwalk = Math.max(player.sleepwalk || 0, spec.turns);
+  if (id === "confusion") {
+    player.sleepwalk = Math.max(player.sleepwalk || 0, spec.turns);
+    clearTurtle(player);
+    clearSleep(player);
+  }
   state.spiritFx = { playerId: player.id, id, good: spec.good, at: state.log.length, line: spec.line, desc: spec.desc, turns: spec.turns };
   state.voiceCue = { playerId: player.id, kind: "spirit", spirit: id, line: spec.line };
+  emitSpeech(state, player, spec.good ? "goodSpirit" : "badSpirit");
   const line = `${player.name} 被${spec.name}附身，持续 ${spec.turns} 回合。`;
   pushLog(state, line);
   state.toast = line;
+}
+
+/** HUD snapshot for the attached spirit. Empty once the spirit has left. */
+export function spiritHudState(player) {
+  const spec = player?.spirit ? SPIRITS[player.spirit] : null;
+  if (!spec) return { id: null, name: null, desc: null, line: null, left: 0, good: null };
+  return {
+    id: spec.id,
+    name: spec.name,
+    desc: spec.desc,
+    line: spec.line,
+    left: Math.max(0, player.spiritLeft || 0),
+    good: spec.good,
+  };
+}
+
+export function clearDepartedSpiritFx(state) {
+  const fx = state?.spiritFx;
+  if (!fx) return;
+  const player = state.players?.[fx.playerId];
+  if (fx.banish) {
+    if (!player?.spirit) return;
+    state.spiritFx = null;
+    return;
+  }
+  if (!player?.spirit || player.spirit !== fx.id) state.spiritFx = null;
+}
+
+function releaseSpirit(state, player) {
+  if (!player) return;
+  player.spirit = null;
+  player.spiritLeft = 0;
+  if (state.spiritFx && state.spiritFx.playerId === player.id) state.spiritFx = null;
+}
+
+/** Map spirits attach only when movement stops on their tile. */
+export function tryAttachBoardSpirit(state, player, pos) {
+  const spirit = (state.boardSpirits || []).find((s) => s.tile === pos);
+  if (!spirit) return null;
+  dismissBoardSpirit(state, spirit);
+  possess(state, player, spirit.id);
+  return spirit;
 }
 
 function markUpgrade(state, tileIndex, level, building) {
@@ -305,6 +383,7 @@ function markUpgrade(state, tileIndex, level, building) {
     at: Date.now(),
   };
   state.voiceCue = { playerId: state.current, kind: "upgrade", level, large: !!tile?.large, building: state.upgradeFx.building };
+  emitSpeech(state, state.players[state.current], "buyBuild");
 }
 
 export function isActivePlayer(player) {
@@ -334,6 +413,7 @@ function sendToHold(state, player, whereKey, turns = 1) {
   state.needLanding = false;
   state.cutin = { kind: whereKey, playerId: player.id, at: Date.now() };
   state.voiceCue = { playerId: player.id, kind: whereKey };
+  if (whereKey === "hospital" || whereKey === "jail") emitSpeech(state, player, "hospitalPrison");
   state.lastMove = { path: [from, dest], events: [], playerId: player.id, teleport: dest, jump: true };
 }
 
@@ -682,6 +762,7 @@ export function declareBankrupt(state, playerId, creditorId) {
   const isCurrent = playerId === state.current;
   releaseHoldings(state, player, creditorId);
   pushLog(state, `${player.name} 破产了，名下资产被清算。`);
+  emitSpeech(state, player, "bankrupt");
   if (state.pending?.type === "raise" && state.pending.playerId === playerId) {
     state.pending = null;
     if (state.payQueue?.length && state.payQueue[0].playerId === playerId) state.payQueue.shift();
@@ -821,6 +902,8 @@ function finish(state, type) {
   const line = type === "last" ? `${names} 是最后没有破产的人，获胜！` : `规定天数到了，${names} 总资产最高，获胜！`;
   pushLog(state, line);
   state.headline = `${names} 获胜`;
+  const champ = state.players[winners[0]];
+  if (champ) emitSpeech(state, champ, "victory");
 }
 
 function driftStocks(state) {
@@ -830,6 +913,48 @@ function driftStocks(state) {
     s.price = Math.max(12, Math.min(480, Math.round(prev * (1 + shock))));
     s.change = s.price - prev;
   }
+}
+
+export function ensureLottery(state) {
+  if (!state.lottery || typeof state.lottery !== "object") {
+    state.lottery = { pool: 10000, sold: {}, nextDrawDay: 30, lastDraw: null };
+  }
+  state.lottery.pool = Math.max(0, Math.round(state.lottery.pool || 10000));
+  state.lottery.sold = state.lottery.sold && typeof state.lottery.sold === "object" ? state.lottery.sold : {};
+  state.lottery.nextDrawDay = state.lottery.nextDrawDay || 30;
+  return state.lottery;
+}
+
+export function lotteryDaysLeft(state) {
+  const lot = ensureLottery(state);
+  return Math.max(0, (lot.nextDrawDay || 30) - (state.day || 1));
+}
+
+export function drawMonthlyLottery(state, forcedNumber = null) {
+  const lot = ensureLottery(state);
+  if ((state.day || 1) < lot.nextDrawDay) return null;
+  const number = forcedNumber != null ? Math.max(1, Math.min(30, forcedNumber | 0)) : 1 + randInt(state, 30);
+  const ownerId = lot.sold[String(number)];
+  const winner = ownerId != null ? state.players[ownerId] : null;
+  let text;
+  if (winner && !winner.bankrupt) {
+    const prize = lot.pool;
+    winner.deposit += prize;
+    text = `江南彩票月底开奖：中奖号码 ${String(number).padStart(2, "0")} 号！恭喜 ${winner.name} 独享大奖 ${prize.toLocaleString("zh-CN")} 元，已存入银行！`;
+    lot.lastDraw = { day: state.day, number, winnerId: winner.id, prize, rollover: false, text, shown: false };
+    lot.pool = 10000;
+  } else {
+    lot.pool += 2000;
+    text = `江南彩票月底开奖：中奖号码 ${String(number).padStart(2, "0")} 号，本期无人中奖，奖池滚存至下期！`;
+    lot.lastDraw = { day: state.day, number, winnerId: null, prize: 0, rollover: true, text, shown: false };
+  }
+  lot.sold = {};
+  lot.nextDrawDay += 30;
+  pushLog(state, text);
+  state.toast = text;
+  state.voiceCue = { playerId: winner?.id ?? state.current, kind: "lottery" };
+  if (winner && !winner.bankrupt) emitSpeech(state, winner, "collectRent");
+  return lot.lastDraw;
 }
 
 function closeDay(state) {
@@ -862,6 +987,7 @@ function closeDay(state) {
     });
     pushLog(state, `收盘：${bits.join("，")}。`);
   }
+  drawMonthlyLottery(state);
   state.day += 1;
   if (state.maxDays && state.day > state.maxDays) {
     state.day = state.maxDays;
@@ -908,15 +1034,19 @@ export function endTurn(state) {
   }
   const leaving = current(state);
   if (leaving?.sleepwalk > 0) leaving.sleepwalk -= 1;
+  if (leaving && turtleTurnsOf(leaving) > 0) {
+    leaving.turtleTurns = turtleTurnsOf(leaving) - 1;
+    syncTurtle(leaving);
+  }
   if (leaving?.spirit) {
     leaving.spiritLeft -= 1;
     if (leaving.spiritLeft <= 0) {
       const spec = SPIRITS[leaving.spirit];
       pushLog(state, `${spec?.name || "神明"}离开了${leaving.name}。`);
-      leaving.spirit = null;
-      leaving.spiritLeft = 0;
+      releaseSpirit(state, leaving);
     }
   }
+  clearDepartedSpiritFx(state);
   state.turnsInDay += 1;
   if (state.turnsInDay >= countLiving(state)) {
     state.turnsInDay = 0;
@@ -1031,10 +1161,12 @@ export function startTurn(state) {
   state.resume = null;
   const monster = state.monster ? moveMonster(state) : null;
   const player = current(state);
+  clearDepartedSpiritFx(state);
   tickResearch(state, player);
   tickSecurities(state, player);
   tickSpawnRespawns(state);
   ensureBoardSpirits(state);
+  ensureLottery(state);
   pushLog(state, `—— ${player.name}的回合 · 第 ${state.day} 日 ——`);
   if (player.detained <= 0 && player.spirit === "poverty" && player.cash >= 200) {
     player.cash -= 200;
@@ -1072,11 +1204,70 @@ export function startTurn(state) {
     const lab = highestLab(state, player.id);
     state.pending = { type: "researchPick", level: lab.prop.level || 1, options: researchCardsFor(lab.prop.level || 1) };
   }
+  if (!state.pending && state.lottery?.lastDraw && !state.lottery.lastDraw.shown) {
+    const draw = state.lottery.lastDraw;
+    draw.shown = true;
+    state.pending = {
+      type: "info",
+      title: "江南彩票月底开奖",
+      text: draw.text,
+      tone: draw.winnerId != null ? "good" : "neutral",
+      then: "post",
+    };
+  }
   return { monster };
 }
 
+export function turtleTurnsOf(player) {
+  return Math.max(0, player?.turtleTurns || player?.turtle || 0);
+}
+
+function syncTurtle(player) {
+  const n = turtleTurnsOf(player);
+  player.turtleTurns = n;
+  player.turtle = n;
+}
+
+function clearTurtle(player) {
+  if (!player) return;
+  player.turtleTurns = 0;
+  player.turtle = 0;
+}
+
+function clearSleep(player) {
+  if (!player) return;
+  if (player.detainWhere === "sleep") {
+    player.detained = 0;
+    player.detainWhere = null;
+  }
+}
+
+function applyTurtle(player) {
+  player.turtleTurns = 3;
+  player.turtle = 3;
+  player.sleepwalk = 0;
+  clearSleep(player);
+}
+
+function applySleepwalk(player) {
+  player.sleepwalk = Math.max(player.sleepwalk || 0, 3);
+  clearTurtle(player);
+  clearSleep(player);
+}
+
+function applySleep(player) {
+  player.detained = Math.max(player.detained || 0, 3);
+  player.detainWhere = "sleep";
+  player.sleepwalk = 0;
+  clearTurtle(player);
+}
+
+function inStepRange(from, to, steps = ITEM_PLACE_RANGE) {
+  return tilesWithinSteps(from, steps).includes(to);
+}
+
 export function allowedDice(player) {
-  if (!player || player.turtle > 0) return 1;
+  if (!player || turtleTurnsOf(player) > 0) return 1;
   return maxDiceOf(player.vehicle);
 }
 
@@ -1089,7 +1280,7 @@ export function clampDicePick(player, count) {
 export function setDicePick(state, player, count) {
   if (!player) return { ok: false, reason: "没有这名玩家" };
   const n = clampDicePick(player, count);
-  if (player.turtle > 0 && Number(count) !== 1) return { ok: false, reason: "乌龟卡生效时只能掷一颗骰子" };
+  if (turtleTurnsOf(player) > 0 && Number(count) !== 1) return { ok: false, reason: "乌龟状态下每回合只能走 1 步" };
   if (Number(count) > allowedDice({ ...player, turtle: 0 })) {
     return { ok: false, reason: `${vehicleOf(player.vehicle).name}最多掷 ${maxDiceOf(player.vehicle)} 颗骰子` };
   }
@@ -1098,6 +1289,7 @@ export function setDicePick(state, player, count) {
 }
 
 export function diceRange(state, player = current(state)) {
+  if (turtleTurnsOf(player) > 0 && state?.forcedRoll == null) return { min: 1, max: 1, dice: 1 };
   const n = clampDicePick(player, player.dicePick || 1);
   return { min: n, max: n * 6, dice: n };
 }
@@ -1200,8 +1392,7 @@ function cleanseIfPark(state, player, tileIndex) {
   if (!tile?.large || !prop || (prop.building !== "temple" && prop.building !== "park") || prop.owner !== player.id || prop.mortgaged) return;
   if (BAD_SPIRITS.includes(player.spirit)) {
     const spec = SPIRITS[player.spirit];
-    player.spirit = null;
-    player.spiritLeft = 0;
+    releaseSpirit(state, player);
     const line = `土地庙驱散了${player.name}身上的${spec?.name || "恶神"}。`;
     pushLog(state, line);
     state.toast = line;
@@ -1218,10 +1409,8 @@ function applyStepEffects(state, player, pos, dir, path, events, landed) {
     pushLog(state, `${player.name} 经过起点，领取薪水 ${SALARY.toLocaleString("zh-CN")} 元并存入银行，点券 +5。`);
   }
   if (landed) {
-    const spirit = (state.boardSpirits || []).find((s) => s.tile === pos);
+    const spirit = tryAttachBoardSpirit(state, player, pos);
     if (spirit) {
-      dismissBoardSpirit(state, spirit);
-      possess(state, player, spirit.id);
       const spec = SPIRITS[spirit.id];
       events.push({ at: path.length - 1, text: spec.name, kind: spec.good ? "good" : "bad" });
     }
@@ -1252,6 +1441,7 @@ function hitRoadHazards(state, player, pos, path, events, landed) {
       events.push({ at: path.length - 1, text: "恶犬", kind: "bad" });
       pushLog(state, `${player.name} 被恶犬咬伤，送进医院。`);
       dismissDog(state);
+      emitSpeech(state, player, "hitTrap");
       sendToHold(state, player, "hospital", 2);
       state.pending = {
         type: "info",
@@ -1281,6 +1471,7 @@ function finishMove(state, player, path, events) {
     destroyVehicle(state, player);
     const r = tryPay(state, player, loss, null);
     state.bombFx = { tile: player.pos, playerId: player.id, kind: boom ? "bomb" : "mine", at: Date.now() };
+    emitSpeech(state, player, "hitTrap");
     sendToHold(state, player, "hospital", 2);
     if (r === "raise") state.resume = "bombInfo";
     else if (!player.bankrupt) {
@@ -1404,18 +1595,22 @@ export function rollAndMove(state, forced, dicePick) {
   }
   if (dicePick != null) setDicePick(state, player, dicePick);
   player.dicePick = clampDicePick(player, player.dicePick || 1);
-  const range = diceRange(state, player);
-  if (player.turtle > 0) {
-    player.turtle -= 1;
+  const remoteOverride = forced != null || state.forcedRoll != null;
+  if (turtleTurnsOf(player) > 0 && !remoteOverride) {
     player.dicePick = 1;
-    pushLog(state, `${player.name} 行动迟缓，这次只掷一颗骰子。`);
+    pushLog(state, `${player.name} 变成乌龟，这回合只能走 1 步。`);
   }
+  const range = diceRange(state, player);
   let total;
   let faces;
   if (forced != null) {
-    total = Math.max(range.min, Math.min(range.max, forced | 0));
-    faces = splitDice(state, total, range.dice);
+    const cap = remoteOverride ? Math.max(range.max, forced | 0) : range.max;
+    total = Math.max(1, Math.min(cap, forced | 0));
+    faces = splitDice(state, total, remoteOverride ? Math.max(1, Math.min(3, total)) : range.dice);
     state.forcedRoll = null;
+  } else if (turtleTurnsOf(player) > 0) {
+    total = 1;
+    faces = [1];
   } else {
     faces = [];
     for (let i = 0; i < range.dice; i++) faces.push(1 + randInt(state, 6));
@@ -1431,15 +1626,23 @@ export function rollAndMove(state, forced, dicePick) {
   return move;
 }
 
-function rollShop(state) {
-  const ids = PUBLIC_CARD_IDS.filter((id) => id !== "moto" && id !== "car");
-  const bag = [...ids];
-  const out = [
-    { id: "moto", sold: false },
-    { id: "car", sold: false },
-  ];
-  while (out.length < 6 && bag.length) {
-    out.push({ id: bag.splice(randInt(state, bag.length), 1)[0], sold: false });
+export function rollShop(state) {
+  const bag = Object.keys(CARDS).filter((id) => shopWeightOf(id) > 0);
+  const count = Math.min(bag.length, 6 + randInt(state, 3));
+  const out = [];
+  while (out.length < count && bag.length) {
+    const total = bag.reduce((sum, id) => sum + shopWeightOf(id), 0);
+    let roll = rand(state) * total;
+    let chosen = bag[bag.length - 1];
+    for (const id of bag) {
+      roll -= shopWeightOf(id);
+      if (roll <= 0) {
+        chosen = id;
+        break;
+      }
+    }
+    out.push({ id: chosen, sold: false, rarity: cardRarity(chosen) });
+    bag.splice(bag.indexOf(chosen), 1);
   }
   return out;
 }
@@ -1548,8 +1751,9 @@ export function settleLanding(state) {
       break;
     }
     case "lottery":
-      state.pending = { type: "lottery", plays: 0, tickets: makeLotteryTickets(state), cost: LOTTERY_COST };
-      pushLog(state, `${player.name} 经过彩票点。`);
+      ensureLottery(state);
+      state.pending = { type: "lottery", playerId: player.id };
+      pushLog(state, `${player.name} 来到江南彩票站。`);
       break;
     case "tax": {
       const amount = Math.max(300, Math.min(4000, Math.round(player.cash * 0.1 + player.deposit * 0.02)));
@@ -1658,6 +1862,7 @@ function settleProperty(state, player, index) {
   const chain = chainInfo(state, index, owner.id);
   state.pending = { type: "toll", tile: index, amount, to: owner.id, chain: chain.chain, mono: chain.mono };
   state.voiceCue = { playerId: player.id, kind: "payRent" };
+  emitSpeech(state, player, "payRent");
 }
 
 function settleLargeVisit(state, player, index) {
@@ -1682,6 +1887,8 @@ function settleLargeVisit(state, player, index) {
     player.detained = skip;
     player.detainWhere = "hotel";
     tryPay(state, player, fee, owner.id);
+    emitSpeech(state, player, "payRent");
+    emitSpeech(state, owner, "collectRent");
     state.cutin = { kind: "hotel", playerId: player.id, at: Date.now() };
     pushLog(state, `${player.name} 住进${owner.name}的大饭店，支付 ${fee.toLocaleString("zh-CN")} 元并休息 ${skip} 回合。`);
     state.pending = {
@@ -1699,6 +1906,8 @@ function settleLargeVisit(state, player, index) {
     const wheel = [2, 3, 4, 5, 6, 8][randInt(state, 6)];
     const amount = base * wheel;
     tryPay(state, player, amount, owner.id);
+    emitSpeech(state, player, "payRent");
+    emitSpeech(state, owner, "collectRent");
     pushLog(state, `${player.name} 在${owner.name}的商业中心转到 ${wheel} 倍，支付 ${amount.toLocaleString("zh-CN")} 元。`);
     state.pending = {
       type: "info",
@@ -2109,61 +2318,80 @@ function validateTarget(state, cardId, target, player) {
     if (state.items.length >= 8) return "地图上的道具太多了";
     return "";
   }
-  if (cardId === "equal" || cardId === "audit") {
+  if (cardId === "equal") return "";
+  if (cardId === "audit") {
     const other = state.players[target];
     if (!other || other.bankrupt || other.id === player.id) return "要选另一名玩家";
+    if (other.cash <= 0) return "对方没有现金可查";
     return "";
   }
   if (cardId === "turtle" || cardId === "reverse") {
     const other = state.players[target];
     if (!other || other.bankrupt) return "要选一名仍在场的玩家";
+    if (!inStepRange(player.pos, other.pos)) return "只能对身边 5 步内的玩家使用";
     return "";
   }
   if (cardId === "banish") {
-    const other = state.players[target];
-    if (!other || other.bankrupt) return "要选一名仍在场的玩家";
-    if (!BAD_SPIRITS.includes(other.spirit)) return "对方没有可送走的恶神";
+    if (player.spirit) return "";
+    const near = (state.boardSpirits || []).find((s) => inStepRange(player.pos, s.tile, 8));
+    if (!near) return "附近没有可送走的神仙";
     return "";
   }
   if (cardId === "buy") {
-    const tile = TILES[target];
-    const prop = lotProp(state, target);
-    if (!tile || tile.kind !== "property" || !prop) return "要选一处地产";
+    const tileIndex = lotIndexOf(player.pos);
+    const tile = TILES[tileIndex];
+    const prop = lotProp(state, tileIndex);
+    if (!tile || tile.kind !== "property" || !prop || prop.owner == null || prop.owner === player.id) {
+      return "只能站在对手地皮上使用购地卡";
+    }
     if (prop.mortgaged) return "抵押中的地不能买";
-    if (prop.owner === player.id) return "这已经是你的地";
-    if (prop.owner != null && prop.level > 0) return "只能收购还没盖房子的空地";
     const base = scaledCost(state, landCost(tile));
-    const raw = prop.owner == null ? base : Math.floor(base * 1.5);
-    const price = landPrice(player, raw, prop.owner == null);
-    if (!canSpend(player, price)) return "现金和存款不够";
+    const price = landPrice(player, Math.floor(base * 1.5), false);
+    if (!canSpend(player, price)) return "现金不够，购地卡没有打出";
     return "";
   }
   if (cardId === "wreck") {
-    const prop = lotProp(state, target);
-    if (!prop || prop.owner == null || prop.owner === player.id) return "要选别人的房产";
-    if (prop.mortgaged || prop.level <= 0) return "这里没有可拆的房子";
+    const tileIndex = lotIndexOf(player.pos);
+    const tile = TILES[tileIndex];
+    const prop = lotProp(state, tileIndex);
+    if (!tile || tile.kind !== "property" || !prop || prop.owner == null || prop.owner === player.id || prop.mortgaged || prop.level <= 0) {
+      return "只能站在对手有建筑的地皮上使用拆屋卡";
+    }
+    if (tile.large && !prop.building && prop.level <= 0) return "只能站在对手有建筑的地皮上使用拆屋卡";
     return "";
   }
   if (cardId === "monster") {
     if (state.monster) return "城里已经有一只怪兽了";
+    if (target == null) return "";
+    if (typeof target !== "number" || target < 0 || target >= BOARD_LEN) return "要选一个格子";
+    if (!inStepRange(player.pos, target)) return "只能把怪兽放到身边 5 步以内";
     return "";
   }
   if (cardId === "moto" || cardId === "car" || cardId === "stay" || cardId === "doll" || cardId === "summon") return "";
   if (cardId === "sleepwalk") {
     const other = state.players[target];
+    if (!other || other.bankrupt || other.id === player.id) return "要选另一名玩家";
+    if (!inStepRange(player.pos, other.pos)) return "只能对身边 5 步内的玩家使用";
+    return "";
+  }
+  if (cardId === "sleep") {
+    const other = state.players[target];
     if (!other || other.bankrupt) return "要选一名仍在场的玩家";
     return "";
   }
-  if (cardId === "missile" || cardId === "sleep") {
-    const other = state.players[target];
-    if (!other || other.bankrupt) return "要选一名仍在场的玩家";
-    if (cardId === "missile" && other.id === player.id) return "导弹要瞄准对手";
+  if (cardId === "missile") {
+    const other = typeof target === "number" && state.players[target]
+      ? state.players[target]
+      : livingPlayers(state).find((p) => p.pos === target && p.id !== player.id);
+    if (!other || other.bankrupt) return "要选一名仍在场的对手";
+    if (other.id === player.id) return "导弹要瞄准对手";
     return "";
   }
   if (cardId === "worker") {
     const tile = TILES[target];
     const prop = lotProp(state, target);
     if (!tile || tile.kind !== "property" || !prop || prop.owner !== player.id) return "要选自己的房产";
+    if (!inStepRange(player.pos, target)) return "只能升级身边 5 步内的房产";
     if (prop.mortgaged || prop.level >= maxLevelOf(tile) || (tile.large && !prop.building)) return "这里不能升级";
     return "";
   }
@@ -2177,7 +2405,7 @@ function validateTarget(state, cardId, target, player) {
     const tile = typeof target === "object" ? target?.tile : target;
     const who = typeof target === "object" ? target?.playerId : player.id;
     if (!state.players[who] || state.players[who].bankrupt) return "要选一名仍在场的玩家";
-    if (tile == null || tile < 0 || tile >= BOARD_LEN) return "要选一个格子";
+    if (tile == null || tile < 0 || tile >= MAIN_BOARD_LEN) return "要选一个主路格子";
     return "";
   }
   if (cardId === "nuke") {
@@ -2209,72 +2437,86 @@ export function useCard(state, uid, target) {
     state.items.push({ tile: target, kind, ownerId: player.id });
     extra = `放在了${tileLabel(TILES[target])}。`;
   } else if (cardId === "equal") {
-    const other = state.players[target];
-    const sum = player.cash + other.cash;
-    player.cash = Math.floor(sum / 2);
-    other.cash = sum - player.cash;
-    extra = `与${other.name}平均现金，你现在有 ${player.cash.toLocaleString("zh-CN")} 元。`;
+    const living = livingPlayers(state);
+    const sum = living.reduce((n, p) => n + p.cash, 0);
+    const share = Math.floor(sum / Math.max(1, living.length));
+    let remain = sum - share * living.length;
+    for (const p of living) {
+      p.cash = share + (remain > 0 ? 1 : 0);
+      if (remain > 0) remain -= 1;
+    }
+    extra = `所有在场玩家平分现金，你现在有 ${player.cash.toLocaleString("zh-CN")} 元。`;
   } else if (cardId === "free") {
     player.freeTolls += 1;
     extra = "下一次过路费可以免掉。";
   } else if (cardId === "audit") {
     const other = state.players[target];
-    const tax = other.cash > 0 ? Math.max(200, Math.round(other.cash * 0.15)) : 0;
+    const tax = other.cash > 0 ? Math.max(1, Math.round(other.cash * 0.15)) : 0;
     if (tax <= 0) extra = `${other.name}没有现金可查。`;
     else {
       extra = `向${other.name}征收 ${tax.toLocaleString("zh-CN")} 元。`;
       tryPay(state, other, tax, player.id);
     }
   } else if (cardId === "buy") {
-    const tile = TILES[target];
-    const prop = lotProp(state, target);
+    const tileIndex = lotIndexOf(player.pos);
+    const tile = TILES[tileIndex];
+    const prop = lotProp(state, tileIndex);
     const base = scaledCost(state, landCost(tile));
-    const raw = prop.owner == null ? base : Math.floor(base * 1.5);
-    const price = landPrice(player, raw, prop.owner == null);
+    const price = landPrice(player, Math.floor(base * 1.5), false);
     const seller = prop.owner;
     spend(state, player, price);
     if (seller != null && !state.players[seller].bankrupt) creditIncome(state.players[seller], price);
     prop.owner = player.id;
     prop.mortgaged = false;
     prop.loan = 0;
-    if (tile.large && !prop.building) {
-      prop.level = 0;
-      state.pending = { type: "chooseLarge", tile: target };
-    }
-    extra = `以 ${price.toLocaleString("zh-CN")} 元得到${tileLabel(tile)}。`;
+    extra = `以 ${price.toLocaleString("zh-CN")} 元现金买下${tileLabel(tile)}。`;
   } else if (cardId === "wreck") {
-    const prop = lotProp(state, target);
-    prop.level -= 1;
-    if (TILES[target].large && prop.level <= 0) prop.building = null;
+    const tileIndex = lotIndexOf(player.pos);
+    const prop = lotProp(state, tileIndex);
     const owner = state.players[prop.owner];
-    extra = `${owner.name}的${tileLabel(TILES[target])}降为${levelName(TILES[target], prop.level, prop.building)}。`;
+    prop.level -= 1;
+    if (TILES[tileIndex].large && prop.level <= 0) prop.building = null;
+    extra = `${owner.name}的${tileLabel(TILES[tileIndex])}降为${levelName(TILES[tileIndex], prop.level, prop.building)}。`;
   } else if (cardId === "turtle") {
-    state.players[target].turtle = Math.max(1, state.players[target].turtle);
-    extra = `${state.players[target].name}下次只能掷一颗骰子。`;
+    applyTurtle(state.players[target]);
+    extra = `${state.players[target].name}变成乌龟，连续 3 回合每回合只走 1 步。`;
   } else if (cardId === "reverse") {
     state.players[target].dir *= -1;
     const now = state.players[target].dir === 1 ? "顺时针" : "逆时针";
     extra = `${state.players[target].name}改为${now}行走。`;
   } else if (cardId === "monster") {
-    state.monster = { pos: player.pos, dir: player.dir || 1, left: 4, ownerId: player.id };
-    extra = "怪兽将在之后的回合里沿街拆房子。";
+    const start = typeof target === "number" ? target : player.pos;
+    state.monster = { pos: start, dir: player.dir || 1, left: 4, ownerId: player.id };
+    extra = `怪兽出现在${tileLabel(TILES[start])}，之后会沿街拆房子。`;
   } else if (cardId === "banish") {
-    const other = state.players[target];
-    const spec = SPIRITS[other.spirit];
-    other.spirit = null;
-    other.spiritLeft = 0;
-    state.spiritFx = { playerId: other.id, id: "banish", good: true, banish: true, at: state.log.length };
+    if (player.spirit) {
+      const spec = SPIRITS[player.spirit];
+      releaseSpirit(state, player);
+      state.spiritFx = { playerId: player.id, id: "banish", good: true, banish: true, at: state.log.length };
+      extra = `${spec?.name || "神仙"}离开了${player.name}。`;
+    } else {
+      const near = (state.boardSpirits || [])
+        .filter((s) => inStepRange(player.pos, s.tile, 8))
+        .sort((a, b) => tilesWithinSteps(player.pos, 8).indexOf(a.tile) - tilesWithinSteps(player.pos, 8).indexOf(b.tile))[0];
+      dismissBoardSpirit(state, near);
+      extra = `${SPIRITS[near.id]?.name || "神仙"}被从${tileLabel(TILES[near.tile])}送走。`;
+    }
     state.voiceCue = { playerId: player.id, kind: "banish" };
-    extra = `${spec?.name || "恶神"}离开了${other.name}。`;
   } else if (cardId === "moto" || cardId === "car") {
     const summoned = grantVehicle(state, player, cardId);
     extra = summoned ? `召唤出${vehicleOf(cardId).name}！` : "已经有更好的车，这张卡换成了点券。";
   } else if (cardId === "missile") {
-    const other = state.players[target];
+    const other = state.players[target] || livingPlayers(state).find((p) => p.pos === target && p.id !== player.id);
+    const hitTile = other.pos;
     tryPay(state, other, 400, null);
+    const prop = lotProp(state, hitTile);
+    if (prop && prop.level > 0) {
+      prop.level -= 1;
+      if (TILES[hitTile].large && prop.level <= 0) prop.building = null;
+    }
     sendToHold(state, other, "hospital", 2);
-    state.bombFx = { tile: other.pos, playerId: other.id, kind: "missile", at: Date.now() };
-    extra = `${other.name} 被导弹击中，送进医院。`;
+    state.bombFx = { tile: hitTile, playerId: other.id, kind: "missile", at: Date.now() };
+    extra = `${other.name} 被导弹击中，送进医院，所在地产也受损。`;
   } else if (cardId === "stay") {
     state.needLanding = true;
     extra = `再次触发${tileLabel(TILES[player.pos])}。`;
@@ -2285,9 +2527,8 @@ export function useCard(state, uid, target) {
     extra = `${tileLabel(TILES[target])}升到${levelName(TILES[target], prop.level, prop.building)}。`;
   } else if (cardId === "sleep") {
     const other = state.players[target];
-    other.detained = Math.max(other.detained, 1);
-    other.detainWhere = "sleep";
-    extra = `${other.name} 陷入冬眠，下一回合无法行动。`;
+    applySleep(other);
+    extra = `${other.name} 陷入冬眠，连续 3 回合无法行动。`;
   } else if (cardId === "doll") {
     let pos = player.pos;
     let from = player.from;
@@ -2308,11 +2549,11 @@ export function useCard(state, uid, target) {
     extra = summonGoodSpirit(state, player);
   } else if (cardId === "sleepwalk") {
     const other = state.players[target];
-    other.sleepwalk = Math.max(other.sleepwalk || 0, 3);
+    applySleepwalk(other);
     extra = `${other.name} 开始梦游，持续 3 回合。`;
   } else if (cardId === "repay") {
     const other = state.players[target];
-    const loss = Math.max(200, Math.round(other.deposit * 0.3));
+    const loss = Math.max(1, Math.round(other.deposit * 0.2));
     other.deposit = Math.max(0, other.deposit - loss);
     extra = `${other.name} 被追缴存款 ${loss.toLocaleString("zh-CN")} 元。`;
   } else if (cardId === "teleport") {
@@ -2322,6 +2563,8 @@ export function useCard(state, uid, target) {
     other.from = other.pos;
     other.pos = tile;
     extra = `${other.name} 被传送到${tileLabel(TILES[tile])}。`;
+    const landedSpirit = tryAttachBoardSpirit(state, other, tile);
+    if (landedSpirit) extra += `正好停在${SPIRITS[landedSpirit.id].name}身边，被附身了。`;
   } else if (cardId === "nuke") {
     const radius = tilesWithinSteps(target, 2);
     const hitLots = new Set();
@@ -2334,11 +2577,11 @@ export function useCard(state, uid, target) {
       prop.level = Math.max(0, prop.level - 2);
       if (TILES[i].large && prop.level <= 0) prop.building = null;
     }
-    for (const other of livingPlayers(state)) {
-      if (radius.includes(other.pos)) sendToHold(state, other, "hospital", 2);
-    }
+    const nukeHits = livingPlayers(state).filter((other) => radius.includes(other.pos));
+    for (const other of nukeHits) sendToHold(state, other, "hospital", 2);
     state.bombFx = { tile: target, playerId: player.id, kind: "nuke", at: Date.now() };
     extra = `${tileLabel(TILES[target])}遭到核弹轰炸。`;
+    state.nukeHits = nukeHits.map((p) => p.id);
   }
   const focusTile = cardFocusTile(state, player, cardId, target);
   state.cardFx = {
@@ -2349,10 +2592,29 @@ export function useCard(state, uid, target) {
     at: Date.now(),
   };
   pushLog(state, `${player.name} 使用「${spec.name}」。${extra}`);
+  if (CAST_SPEAK_CARDS.has(cardId)) emitSpeech(state, player, "castCard");
+  if (cardId === "buy") emitSpeech(state, player, "buyBuild");
+  if (cardId === "turtle" || cardId === "reverse" || cardId === "sleep" || cardId === "sleepwalk" || cardId === "missile") {
+    const victim = state.players[typeof target === "number" ? target : target?.playerId];
+    if (victim && victim.id !== player.id) emitSpeech(state, victim, "hitTrap");
+  }
+  if (cardId === "nuke") {
+    for (const id of state.nukeHits || []) {
+      const other = state.players[id];
+      if (other && other.id !== player.id) emitSpeech(state, other, "hitTrap");
+    }
+    state.nukeHits = null;
+  }
+  if (cardId === "wreck" || cardId === "audit" || cardId === "repay") {
+    const victimId = cardId === "wreck" ? lotProp(state, lotIndexOf(player.pos))?.owner : target;
+    const victim = state.players[victimId];
+    if (victim && victim.id !== player.id) emitSpeech(state, victim, "hitTrap");
+  }
   return { ok: true, reason: extra || `使用了${spec.name}` };
 }
 
 function cardFocusTile(state, player, cardId, target) {
+  if (cardId === "buy" || cardId === "wreck") return lotIndexOf(player.pos);
   if (cardId === "teleport") {
     const tile = typeof target === "object" ? target?.tile : target;
     return Number.isInteger(tile) ? tile : player.pos;
@@ -2380,6 +2642,28 @@ function makeLotteryTickets(state) {
     tickets.push({ serial, sold: false });
   }
   return tickets;
+}
+
+export function buyLotteryNumber(state, player, number) {
+  const lot = ensureLottery(state);
+  const n = Number(number);
+  if (!Number.isInteger(n) || n < 1 || n > 30) {
+    note(state, "请选择 1 到 30 号");
+    return false;
+  }
+  const key = String(n);
+  if (lot.sold[key] != null) {
+    note(state, "这个号码已经有人买了");
+    return false;
+  }
+  if (!spend(state, player, LOTTERY_COST)) {
+    note(state, "现金不够买彩票，请先到银行取款");
+    return false;
+  }
+  lot.sold[key] = player.id;
+  lot.pool += LOTTERY_COST * 2;
+  pushLog(state, `${player.name} 用 ${LOTTERY_COST} 元现金买下本期 ${String(n).padStart(2, "0")} 号，奖池升至 ${lot.pool.toLocaleString("zh-CN")} 元。`);
+  return true;
 }
 
 function playLottery(state, player, serial) {
@@ -2555,6 +2839,7 @@ export function applyDecision(state, decision) {
         prop.loan = 0;
         pushLog(state, `${player.name} 以 ${pnd.price.toLocaleString("zh-CN")} 元买入${tileLabel(tile)}。`);
         state.voiceCue = { playerId: player.id, kind: "buy" };
+        emitSpeech(state, player, "buyBuild");
         if (tile.large) {
           const building = LARGE_BUILDINGS[decision.building] ? decision.building : null;
           if (building) applyLargeChoice(state, player, pnd.tile, building);
@@ -2608,7 +2893,10 @@ export function applyDecision(state, decision) {
     const label = pnd.type === "toll" ? `${tileLabel(TILES[pnd.tile])}过路费` : "税款";
     state.pending = null;
     const r = tryPay(state, player, amount, to);
-    if (r === "paid") pushLog(state, `${player.name} 支付${label} ${amount.toLocaleString("zh-CN")} 元。`);
+    if (r === "paid") {
+      pushLog(state, `${player.name} 支付${label} ${amount.toLocaleString("zh-CN")} 元。`);
+      if (pnd.type === "toll" && to != null) emitSpeech(state, state.players[to], "collectRent");
+    }
     return;
   }
 
@@ -2725,28 +3013,10 @@ export function applyDecision(state, decision) {
     return;
   }
 
-  if (pnd.type === "lottery") {
-    if (act === "play" || act === "buy") {
-      const tickets = pnd.tickets || [];
-      const serial = Number(decision.serial) || tickets.find((t) => !t.sold)?.serial;
-      const ticket = tickets.find((t) => t.serial === serial && !t.sold) || tickets.find((t) => !t.sold);
-      const result = playLottery(state, player, ticket?.serial);
-      if (!result) return;
-      if (ticket) ticket.sold = true;
-      state.pending = { type: "lotteryResult", plays: 1, tickets, cost: LOTTERY_COST, ...result };
-    } else state.pending = null;
-    return;
-  }
-
-  if (pnd.type === "lotteryResult") {
-    if ((act === "again" || act === "play" || act === "buy") && pnd.plays < 3) {
-      const tickets = pnd.tickets || makeLotteryTickets(state);
-      const serial = Number(decision.serial) || tickets.find((t) => !t.sold)?.serial;
-      const ticket = tickets.find((t) => t.serial === serial && !t.sold) || tickets.find((t) => !t.sold);
-      const result = playLottery(state, player, ticket?.serial);
-      if (!result) return;
-      if (ticket) ticket.sold = true;
-      state.pending = { type: "lotteryResult", plays: pnd.plays + 1, tickets, cost: LOTTERY_COST, ...result };
+  if (pnd.type === "lottery" || pnd.type === "lotteryResult") {
+    if (act === "play" || act === "buy" || act === "again") {
+      buyLotteryNumber(state, player, decision.number ?? decision.serial);
+      state.pending = { type: "lottery", playerId: player.id };
     } else state.pending = null;
     return;
   }
@@ -2787,17 +3057,22 @@ export function listTargets(state, cardId) {
     }
     return out;
   }
-  if (cardId === "equal" || cardId === "audit" || cardId === "missile" || cardId === "repay") {
+  if (cardId === "equal" || cardId === "banish") return [];
+  if (cardId === "audit" || cardId === "missile" || cardId === "repay") {
     return livingPlayers(state)
       .filter((p) => p.id !== player.id)
       .filter((p) => cardId !== "repay" || p.deposit > 0)
+      .filter((p) => cardId !== "audit" || p.cash > 0)
       .map((p) => ({ value: p.id, label: `${p.emoji} ${p.name}　现金 ${p.cash.toLocaleString("zh-CN")}　存款 ${p.deposit.toLocaleString("zh-CN")}` }));
   }
   if (cardId === "turtle" || cardId === "reverse" || cardId === "sleep" || cardId === "sleepwalk") {
-    return livingPlayers(state).map((p) => ({
-      value: p.id,
-      label: `${p.emoji} ${p.name}${p.id === player.id ? "（自己）" : ""}　${p.dir === 1 ? "顺时针" : "逆时针"}`,
-    }));
+    return livingPlayers(state)
+      .filter((p) => cardId === "sleep" || inStepRange(player.pos, p.pos))
+      .filter((p) => cardId !== "sleepwalk" || p.id !== player.id)
+      .map((p) => ({
+        value: p.id,
+        label: `${p.emoji} ${p.name}${p.id === player.id ? "（自己）" : ""}　${p.dir === 1 ? "顺时针" : "逆时针"}`,
+      }));
   }
   if (cardId === "teleport") {
     return livingPlayers(state).map((p) => ({
@@ -2810,6 +3085,22 @@ export function listTargets(state, cardId) {
     for (let i = 0; i < BOARD_LEN; i++) out.push({ value: i, label: tileLabel(TILES[i]) });
     return out;
   }
+  if (cardId === "monster") {
+    if (state.monster) return [];
+    return tilesWithinSteps(player.pos, ITEM_PLACE_RANGE).map((i) => ({ value: i, label: tileLabel(TILES[i]) }));
+  }
+  if (cardId === "doll") {
+    const path = [];
+    let pos = player.pos;
+    let from = player.from;
+    for (let i = 0; i < 10; i++) {
+      const next = defaultNext(pos, from, player.dir || 1);
+      from = pos;
+      pos = next;
+      path.push({ value: pos, label: tileLabel(TILES[pos]) });
+    }
+    return path;
+  }
   if (cardId === "worker") {
     const out = [];
     for (let i = 0; i < BOARD_LEN; i++) {
@@ -2817,6 +3108,7 @@ export function listTargets(state, cardId) {
       const tile = TILES[i];
       const prop = lotProp(state, i);
       if (!prop || prop.owner !== player.id || prop.mortgaged || prop.level >= maxLevelOf(tile) || (tile.large && !prop.building)) continue;
+      if (!inStepRange(player.pos, i)) continue;
       out.push({ value: i, label: `${tileLabel(tile)} · ${levelName(tile, prop.level, prop.building)}` });
     }
     return out;
@@ -2826,34 +3118,38 @@ export function listTargets(state, cardId) {
       .filter((p) => BAD_SPIRITS.includes(p.spirit))
       .map((p) => ({ value: p.id, label: `${p.emoji} ${p.name} · ${SPIRITS[p.spirit].name}` }));
   }
-  if (cardId === "buy") {
+  if (cardId === "buy" || cardId === "wreck") return [];
+  return [];
+}
+
+/** Tiles the 3D drag-to-place UI should highlight for a card. */
+export function boardPlaceTiles(state, cardId) {
+  const player = current(state);
+  if (!player) return [];
+  if (cardId === "missile" || cardId === "audit" || cardId === "repay" || cardId === "sleep" || cardId === "turtle" || cardId === "reverse" || cardId === "sleepwalk") {
+    return listTargets(state, cardId)
+      .map((t) => state.players[t.value]?.pos)
+      .filter((pos) => Number.isInteger(pos));
+  }
+  if (cardId === "teleport") {
     const out = [];
-    for (let i = 0; i < BOARD_LEN; i++) {
-      if (!isLotAnchor(i)) continue;
-      const tile = TILES[i];
-      const prop = lotProp(state, i);
-      if (tile.kind !== "property" || !prop || prop.mortgaged || prop.owner === player.id) continue;
-      if (prop.owner != null && prop.level > 0) continue;
-      const base = scaledCost(state, landCost(tile));
-      const raw = prop.owner == null ? base : Math.floor(base * 1.5);
-      const price = landPrice(player, raw, prop.owner == null);
-      const who = prop.owner == null ? "无主" : state.players[prop.owner].name;
-      out.push({ value: i, label: `${tileLabel(tile)} · ${who} · ${price.toLocaleString("zh-CN")} 元` });
-    }
+    for (let i = 0; i < MAIN_BOARD_LEN; i++) out.push(i);
     return out;
   }
-  if (cardId === "wreck") {
-    const out = [];
-    for (let i = 0; i < BOARD_LEN; i++) {
-      if (!isLotAnchor(i)) continue;
-      const prop = lotProp(state, i);
-      if (!prop || prop.owner == null || prop.owner === player.id || prop.mortgaged || prop.level <= 0) continue;
-      out.push({
-        value: i,
-        label: `${tileLabel(TILES[i])} · ${state.players[prop.owner].name} · ${levelName(TILES[i], prop.level, prop.building)}`,
-      });
+  if (cardId === "doll" || cardId === "monster" || cardId === "nuke") {
+    return listTargets(state, cardId).map((t) => t.value);
+  }
+  const spec = CARDS[cardId];
+  if (!spec) return [];
+  if (spec.target === "tile" || spec.target === "lot" || spec.target === "building" || spec.target === "ownlot") {
+    const ids = listTargets(state, cardId).map((t) => t.value);
+    const extra = [];
+    for (const id of ids) {
+      extra.push(id);
+      const pair = TILES[id]?.lotPair;
+      if (pair) extra.push(...pair);
     }
-    return out;
+    return [...new Set(extra)];
   }
   return [];
 }

@@ -918,8 +918,18 @@ export function makeCartoonMushroom() {
 
 export function makeCartoonTurtle() {
   const g = new THREE.Group();
-  put(g, SPHERE, gloss(0x3dce86, { roughness: 0.32 }), 0, 0.22, 0, 0.38, 0.2, 0.32);
-  put(g, SPHERE, gloss(0x7ee0b0), 0.28, 0.22, 0.12, 0.12, 0.1, 0.12);
+  put(g, SPHERE, gloss(0x2f9a58, { roughness: 0.34 }), 0, 0.34, 0, 0.52, 0.28, 0.44);
+  put(g, SPHERE, gloss(0x7ee0b0, { roughness: 0.28 }), 0, 0.4, 0, 0.34, 0.16, 0.28);
+  put(g, SPHERE, gloss(0x49c878), 0.46, 0.3, 0.08, 0.16, 0.13, 0.14);
+  put(g, SPHERE, gloss(0x1f6b3c), 0.56, 0.32, 0.14, 0.035, 0.035, 0.035);
+  put(g, SPHERE, gloss(0x1f6b3c), 0.56, 0.32, 0.02, 0.035, 0.035, 0.035);
+  put(g, SPHERE, gloss(0x3dce86), -0.34, 0.16, 0.28, 0.16, 0.07, 0.1);
+  put(g, SPHERE, gloss(0x3dce86), -0.34, 0.16, -0.28, 0.16, 0.07, 0.1);
+  put(g, SPHERE, gloss(0x3dce86), 0.28, 0.16, 0.3, 0.16, 0.07, 0.1);
+  put(g, SPHERE, gloss(0x3dce86), 0.28, 0.16, -0.3, 0.16, 0.07, 0.1);
+  put(g, SPHERE, gloss(0x2f9a58), -0.5, 0.22, 0, 0.1, 0.06, 0.06);
+  g.userData.kind = "turtle";
+  g.userData.turtlePawn = true;
   return g;
 }
 

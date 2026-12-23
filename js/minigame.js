@@ -13,6 +13,15 @@ const BAD = [
 
 export const MINIGAME_MS = 15000;
 export const MINIGAME_IDS = ["coins", "spirits"];
+export const COIN_FALL_MIN = 54;
+export const COIN_FALL_SPAN = 42;
+export const COIN_SPAWN_MIN = 420;
+export const COIN_SPAWN_SPAN = 280;
+export const COIN_CATCH_X = 50;
+export const COIN_CATCH_Y = 40;
+export const SPIRIT_STAY_MIN = 1300;
+export const SPIRIT_STAY_SPAN = 300;
+export const SPIRIT_SPAWN_MS = 640;
 
 export function minigameTitle(id) {
   return id === "spirits" ? "打神仙" : "接金币";
@@ -43,7 +52,7 @@ function drawRoundRect(g, x, y, w, h, r) {
   g.closePath();
 }
 
-export function startMinigame(canvas, game, { duration = MINIGAME_MS, onDone } = {}) {
+export function startMinigame(canvas, game, { duration = MINIGAME_MS, onDone, onSfx } = {}) {
   const ctx = canvas.getContext("2d");
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const cssW = canvas.clientWidth || 360;
@@ -65,6 +74,10 @@ export function startMinigame(canvas, game, { duration = MINIGAME_MS, onDone } =
     holes: [],
     spawnAt: 0,
     pointer: false,
+    combo: 0,
+    pops: [],
+    lastTick: 99,
+    onSfx: typeof onSfx === "function" ? onSfx : () => {},
   };
 
   if (game === "spirits") {
@@ -89,21 +102,21 @@ export function startMinigame(canvas, game, { duration = MINIGAME_MS, onDone } =
 
   function spawnCoins(now) {
     if (now < state.spawnAt) return;
-    state.spawnAt = now + 280 + Math.random() * 220;
+    state.spawnAt = now + COIN_SPAWN_MIN + Math.random() * COIN_SPAWN_SPAN;
     const bomb = Math.random() < 0.22;
     const pouch = !bomb && Math.random() < 0.18;
     state.items.push({
       x: 28 + Math.random() * (cssW - 56),
       y: 56,
-      vy: 90 + Math.random() * 70,
-      r: pouch ? 18 : bomb ? 16 : 14,
+      vy: COIN_FALL_MIN + Math.random() * COIN_FALL_SPAN,
+      r: pouch ? 20 : bomb ? 17 : 16,
       kind: bomb ? "bomb" : pouch ? "pouch" : "coin",
     });
   }
 
   function spawnSpirit(now) {
     if (now < state.spawnAt) return;
-    state.spawnAt = now + 420;
+    state.spawnAt = now + SPIRIT_SPAWN_MS;
     const idle = state.holes.filter((h) => h.up <= 0);
     if (!idle.length) return;
     const hole = idle[Math.floor(Math.random() * idle.length)];
@@ -111,7 +124,7 @@ export function startMinigame(canvas, game, { duration = MINIGAME_MS, onDone } =
     const pool = bad ? BAD : GOOD;
     hole.kind = pool[Math.floor(Math.random() * pool.length)];
     hole.up = 1;
-    hole.until = now + 780 + Math.random() * 420;
+    hole.until = now + SPIRIT_STAY_MIN + Math.random() * SPIRIT_STAY_SPAN;
   }
 
   function paintBg() {
@@ -125,6 +138,14 @@ export function startMinigame(canvas, game, { duration = MINIGAME_MS, onDone } =
     ctx.ellipse(70, 48, 46, 18, 0, 0, Math.PI * 2);
     ctx.ellipse(280, 70, 38, 16, 0, 0, Math.PI * 2);
     ctx.fill();
+    if (game === "spirits") {
+      ctx.fillStyle = "rgba(157,36,48,.18)";
+      ctx.fillRect(0, cssH - 54, cssW, 54);
+      ctx.fillStyle = "#9d2430";
+      ctx.fillRect(cssW / 2 - 46, 62, 92, 18);
+      ctx.fillStyle = "#e4b65a";
+      ctx.fillRect(cssW / 2 - 38, 56, 76, 10);
+    }
   }
 
   function paintHud() {
@@ -139,17 +160,44 @@ export function startMinigame(canvas, game, { duration = MINIGAME_MS, onDone } =
     ctx.fillText(`得分 ${state.score}`, cssW - 22, 34);
   }
 
+  function addPop(x, y, text, color) {
+    state.pops.push({ x, y, text, color, life: 1 });
+  }
+
+  function paintPops(dt) {
+    state.pops = state.pops.filter((pop) => {
+      pop.life -= dt * 1.15;
+      pop.y -= 28 * dt;
+      if (pop.life <= 0) return false;
+      ctx.globalAlpha = Math.max(0, pop.life);
+      ctx.fillStyle = pop.color;
+      ctx.font = "800 18px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(pop.text, pop.x, pop.y);
+      ctx.globalAlpha = 1;
+      return true;
+    });
+  }
+
   function paintCoins() {
     ctx.fillStyle = "#c4a070";
     ctx.fillRect(0, cssH - 28, cssW, 28);
+    const bounce = Math.sin(performance.now() / 140) * 2;
     ctx.fillStyle = "#fff4c4";
-    drawRoundRect(ctx, state.playerX - 34, cssH - 78, 68, 28, 12);
+    drawRoundRect(ctx, state.playerX - 38, cssH - 80 + bounce, 76, 30, 14);
     ctx.fill();
     ctx.fillStyle = "#9d2430";
     ctx.beginPath();
-    ctx.arc(state.playerX, cssH - 78, 16, Math.PI, 0);
+    ctx.arc(state.playerX, cssH - 80 + bounce, 16, Math.PI, 0);
     ctx.fill();
+    if (state.combo > 1) {
+      ctx.fillStyle = "#9d2430";
+      ctx.font = "800 14px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(`连击 x${state.combo}`, state.playerX, cssH - 96);
+    }
     for (const it of state.items) {
+      it.spin = (it.spin || 0) + 0.18;
       if (it.kind === "bomb") {
         ctx.fillStyle = "#2a2e38";
         ctx.beginPath();
@@ -168,13 +216,21 @@ export function startMinigame(canvas, game, { duration = MINIGAME_MS, onDone } =
         ctx.fillStyle = "#f0c14a";
         ctx.fillRect(it.x - 8, it.y - 4, 16, 6);
       } else {
+        ctx.save();
+        ctx.translate(it.x, it.y);
+        ctx.rotate(it.spin);
         ctx.fillStyle = "#f0c14a";
         ctx.beginPath();
-        ctx.arc(it.x, it.y, it.r, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, it.r, it.r * 0.72, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = "#fff4c4";
         ctx.beginPath();
-        ctx.arc(it.x - 3, it.y - 3, 4, 0, Math.PI * 2);
+        ctx.arc(-3, -3, 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        ctx.fillStyle = "rgba(255, 236, 170, .55)";
+        ctx.beginPath();
+        ctx.arc(it.x + 8, it.y - 10, 2.2, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -193,6 +249,11 @@ export function startMinigame(canvas, game, { duration = MINIGAME_MS, onDone } =
     ctx.beginPath();
     ctx.arc(hole.x, hole.y + 8 - lift, 26, 0, Math.PI * 2);
     ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,.45)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(hole.x, hole.y + 8 - lift, 30, 0, Math.PI * 2);
+    ctx.stroke();
     ctx.fillStyle = hole.kind.hat;
     ctx.beginPath();
     ctx.ellipse(hole.x, hole.y - 14 - lift, 22, 10, 0, 0, Math.PI * 2);
@@ -214,9 +275,23 @@ export function startMinigame(canvas, game, { duration = MINIGAME_MS, onDone } =
     for (const it of state.items) it.y += it.vy * dt;
     state.items = state.items.filter((it) => {
       if (it.y > cssH + 20) return false;
-      if (Math.abs(it.x - state.playerX) < 36 && Math.abs(it.y - catchY) < 28) {
-        if (it.kind === "bomb") state.score = Math.max(0, state.score - 2);
-        else state.score += it.kind === "pouch" ? 3 : 1;
+      if (Math.abs(it.x - state.playerX) < COIN_CATCH_X && Math.abs(it.y - catchY) < COIN_CATCH_Y) {
+        if (it.kind === "bomb") {
+          state.score = Math.max(0, state.score - 2);
+          state.combo = 0;
+          addPop(it.x, it.y, "💥 -50", "#9d2430");
+          state.onSfx("bomb");
+        } else if (it.kind === "pouch") {
+          state.score += 3;
+          state.combo += 1;
+          addPop(it.x, it.y, "+100", "#c42828");
+          state.onSfx("pouch", { combo: state.combo });
+        } else {
+          state.score += 1;
+          state.combo += 1;
+          addPop(it.x, it.y, state.combo > 1 ? `+100 连击` : "+100", "#9a6a10");
+          state.onSfx("coin", { combo: state.combo });
+        }
         return false;
       }
       return true;
@@ -243,6 +318,10 @@ export function startMinigame(canvas, game, { duration = MINIGAME_MS, onDone } =
         const bad = BAD.some((s) => s.id === hole.kind.id);
         state.score += bad ? 2 : -1;
         if (state.score < 0) state.score = 0;
+        addPop(hole.x, hole.y - 20, bad ? "+100" : "-100", bad ? "#1f7a38" : "#9d2430");
+        state.hits = state.hits || [];
+        state.hits.push({ x: hole.x, y: hole.y - 10, life: 1 });
+        state.onSfx(bad ? "spiritHit" : "spiritMiss");
         hole.up = 0;
         hole.kind = null;
         return;
@@ -258,11 +337,30 @@ export function startMinigame(canvas, game, { duration = MINIGAME_MS, onDone } =
     if (game === "spirits") {
       tickSpirits(now);
       for (const hole of state.holes) paintSpirit(hole);
+      state.hits = (state.hits || []).filter((hit) => {
+        hit.life -= dt * 2.2;
+        if (hit.life <= 0) return false;
+        ctx.strokeStyle = `rgba(240, 193, 74, ${hit.life})`;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(hit.x, hit.y, 18 + (1 - hit.life) * 22, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = `rgba(255, 248, 220, ${hit.life})`;
+        ctx.font = "800 16px sans-serif";
+        ctx.fillText("✦", hit.x + 16, hit.y - 10);
+        return true;
+      });
     } else {
       tickCoins(dt);
       paintCoins();
     }
+    paintPops(dt);
     paintHud();
+    const secs = Math.ceil(remaining() / 1000);
+    if (secs <= 3 && secs !== state.lastTick && secs > 0) {
+      state.lastTick = secs;
+      state.onSfx("tick");
+    }
     if (remaining() <= 0) {
       finish();
       return;
@@ -273,6 +371,7 @@ export function startMinigame(canvas, game, { duration = MINIGAME_MS, onDone } =
   function finish() {
     if (!state.running) return;
     state.running = false;
+    state.onSfx("fanfare");
     onDone?.(state.score);
   }
 
@@ -294,8 +393,9 @@ export function startMinigame(canvas, game, { duration = MINIGAME_MS, onDone } =
     else state.playerX = Math.max(34, Math.min(cssW - 34, pointerX(ev)));
   }
   function onMove(ev) {
-    if (!state.pointer || game === "spirits") return;
+    if (game === "spirits") return;
     ev.preventDefault();
+    state.pointer = true;
     state.playerX = Math.max(34, Math.min(cssW - 34, pointerX(ev)));
   }
   function onUp() {

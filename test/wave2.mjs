@@ -174,7 +174,8 @@ assert(cards.players[1].detainWhere === "hospital", "导弹应把对手送进医
 cards.players[1].detained = 0;
 cards.players[1].detainWhere = null;
 cards.cardsUsed = 0;
-cards.players[0].pos = 7;
+cards.players[0].pos = 1;
+cards.players[0].from = 0;
 assert(useCard(cards, "s1", null).ok && cards.needLanding, "停留卡应再次触发当前格");
 cards.needLanding = false;
 cards.cardsUsed = 0;

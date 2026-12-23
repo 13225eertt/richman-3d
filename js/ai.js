@@ -146,7 +146,7 @@ function others(state, player) {
 }
 
 function bestRemote(state, player) {
-  if (state.hasRolled || player.turtle > 0) return null;
+  if (state.hasRolled) return null;
   const card = cardById(player, "remote");
   if (!card) return null;
   const range = diceRange(state, player);
@@ -249,38 +249,24 @@ function placeAhead(state, player, cardId, minStep, maxStep) {
 function bestWreck(state, player) {
   const card = cardById(player, "wreck");
   if (!card) return null;
-  let best = null;
-  for (let i = 0; i < TILES.length; i++) {
-    const prop = state.props[i];
-    if (!prop || prop.owner == null || prop.owner === player.id || prop.mortgaged || prop.level <= 0) continue;
-    const toll = tollOf(state, i);
-    const score = prop.level * 1000 + toll;
-    if (!best || score > best.score) best = { i, score, level: prop.level };
-  }
-  if (!best) return null;
-  if (best.level >= 2 || (best.level >= 1 && player.persona === "aggressive")) return { uid: card.uid, target: best.i };
+  const tileIndex = TILES[player.pos]?.lotId ?? player.pos;
+  const prop = lotProp(state, tileIndex);
+  if (!prop || prop.owner == null || prop.owner === player.id || prop.mortgaged || prop.level <= 0) return null;
+  if (prop.level >= 2 || (prop.level >= 1 && player.persona === "aggressive")) return { uid: card.uid, target: null };
   return null;
 }
 
 function bestLot(state, player) {
   const card = cardById(player, "buy");
   if (!card) return null;
-  let best = null;
-  for (let i = 0; i < TILES.length; i++) {
-    const tile = TILES[i];
-    const prop = state.props[i];
-    if (tile.kind !== "property" || !prop || prop.mortgaged) continue;
-    if (prop.owner === player.id) continue;
-    if (prop.owner != null && prop.level > 0) continue;
-    const raw = prop.owner == null ? landCost(tile) : Math.floor(landCost(tile) * 1.5);
-    const price = landPrice(player, raw);
-    if (!wantBuy(state, player, i, price)) continue;
-    const set = setProgress(state, i, player.id);
-    const score = (set.n === set.total ? 100000 : 0) + GROUPS[tile.group].land - price;
-    if (!best || score > best.score) best = { i, score };
-  }
-  if (!best) return null;
-  return { uid: card.uid, target: best.i };
+  const tileIndex = TILES[player.pos]?.lotId ?? player.pos;
+  const tile = TILES[tileIndex];
+  const prop = lotProp(state, tileIndex);
+  if (!tile || tile.kind !== "property" || !prop || prop.mortgaged) return null;
+  if (prop.owner == null || prop.owner === player.id) return null;
+  const price = landPrice(player, Math.floor(landCost(tile) * 1.5));
+  if (!wantBuy(state, player, tileIndex, price)) return null;
+  return { uid: card.uid, target: null };
 }
 
 function bestSummon(player) {
@@ -308,7 +294,7 @@ export function pickCard(state) {
     .map((f) => ({ f, gap: f.cash - player.cash }))
     .sort((a, b) => b.gap - a.gap)[0];
   const equal = cardById(player, "equal");
-  if (equal && poorGap && poorGap.gap >= 4000) return { uid: equal.uid, target: poorGap.f.id };
+  if (equal && poorGap && poorGap.gap >= 4000) return { uid: equal.uid, target: null };
 
   const wreck = bestWreck(state, player);
   if (wreck) return wreck;
@@ -344,20 +330,22 @@ export function pickCard(state) {
   if (banish) {
     const victims = livingPlayers(state).filter((p) => ["poverty", "badluck", "confusion"].includes(p.spirit));
     victims.sort((a, b) => (a.id === player.id ? -1 : 1));
-    if (victims.length) return { uid: banish.uid, target: victims[0].id };
+    if (player.spirit || victims.length) return { uid: banish.uid, target: null };
   }
 
   const turtle = cardById(player, "turtle");
-  if (turtle && leader && leader.turtle <= 0 && totalAssets(state, leader) > totalAssets(state, player) * 1.12) {
-    return { uid: turtle.uid, target: leader.id };
+  if (turtle && leader && (leader.turtleTurns || leader.turtle || 0) <= 0 && totalAssets(state, leader) > totalAssets(state, player) * 1.12) {
+    const reach = listTargets(state, "turtle").map((t) => t.value);
+    if (reach.includes(leader.id)) return { uid: turtle.uid, target: leader.id };
   }
 
   const reverse = cardById(player, "reverse");
   if (reverse) {
     const ahead = pathLoss(state, player, 1);
     const back = pathLoss(state, player, -1);
-    if (ahead.loss > back.loss + 900) return { uid: reverse.uid, target: player.id };
-    if (leader) {
+    const reverseReach = new Set(listTargets(state, "reverse").map((t) => t.value));
+    if (ahead.loss > back.loss + 900 && reverseReach.has(player.id)) return { uid: reverse.uid, target: player.id };
+    if (leader && reverseReach.has(leader.id)) {
       const threat = pathLoss(state, leader, 1);
       if (threat.hits >= 2 && threat.loss >= 1200) return { uid: reverse.uid, target: leader.id };
     }
@@ -398,7 +386,10 @@ export function pickCard(state) {
       if (prop && prop.owner != null && prop.owner !== player.id && !prop.mortgaged) levels += prop.level;
     }
     const need = player.persona === "aggressive" ? 4 : 6;
-    if (levels >= need) return { uid: monster.uid, target: null };
+    if (levels >= need) {
+      const spots = listTargets(state, "monster");
+      return { uid: monster.uid, target: spots[0]?.value ?? player.pos };
+    }
   }
 
   return null;
@@ -540,18 +531,18 @@ export function decide(state) {
       }
       return { act: "done" };
     }
-    case "lottery": {
-      const serial = (pnd.tickets || []).find((t) => !t.sold)?.serial;
-      if (player.persona === "careful") return funds(player) > 28000 ? { act: "play", serial } : { act: "leave" };
-      if (player.persona === "gambler" && canSpend(player, 800 + 500)) return { act: "play", serial };
-      if (canSpend(player, 500) && player.cash > 12000) return { act: "play", serial };
-      return { act: "leave" };
-    }
+    case "lottery":
     case "lotteryResult": {
-      const serial = (pnd.tickets || []).find((t) => !t.sold)?.serial;
-      if (pnd.plays >= 3) return { act: "leave" };
-      if (player.persona === "gambler" && pnd.plays < 3 && player.cash > 4000) return { act: "again", serial };
-      return { act: "leave" };
+      const sold = state.lottery?.sold || {};
+      const mine = Object.values(sold).filter((id) => id === player.id).length;
+      const cap = player.persona === "gambler" ? 2 : 1;
+      if (mine >= cap || !canSpend(player, 500)) return { act: "leave" };
+      if (player.persona === "careful" && player.cash < 12000) return { act: "leave" };
+      const open = [];
+      for (let n = 1; n <= 30; n++) if (sold[String(n)] == null) open.push(n);
+      if (!open.length) return { act: "leave" };
+      const number = open[(player.id + (state.day || 1) + mine) % open.length];
+      return { act: "buy", number };
     }
     case "minigame":
       return { act: "auto" };

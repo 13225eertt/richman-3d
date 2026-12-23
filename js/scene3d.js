@@ -517,7 +517,7 @@ function setActorVehicle(actor, vehicle) {
   if (actor.userData.moto) actor.userData.moto.visible = kind === "moto";
   if (actor.userData.car) actor.userData.car.visible = kind === "car";
   const body = actor.userData.body;
-  if (!body) return;
+  if (!body || !actor.userData.legL || !actor.userData.legR || !actor.userData.armL || !actor.userData.armR) return;
   if (kind === "moto") {
     body.position.set(0, 0.42, -0.04);
     body.scale.setScalar(0.92);
@@ -543,7 +543,8 @@ function setActorVehicle(actor, vehicle) {
 }
 
 function poseWalk(actor, t, moving) {
-  if (actor.userData.standee) return;
+  if (actor.userData.standee || actor.userData.turtlePawn) return;
+  if (!actor.userData.legL || !actor.userData.legR || !actor.userData.armL || !actor.userData.armR) return;
   const kind = actor.userData.vehicle;
   if (kind === "moto" || kind === "car") {
     const ride = kind === "moto" ? actor.userData.moto : actor.userData.car;
@@ -1083,6 +1084,8 @@ export function createCityScene(canvas, hooks = {}) {
   scene.add(items);
   const spiritLayer = new THREE.Group();
   scene.add(spiritLayer);
+  const placeLayer = new THREE.Group();
+  scene.add(placeLayer);
   const fx = new THREE.Group();
   scene.add(fx);
   const cardAnims = [];
@@ -1122,6 +1125,9 @@ export function createCityScene(canvas, hooks = {}) {
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
   let pick = null;
+  let placeMode = null;
+  const boardPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -TILE_TOP_Y);
+  const boardHit = new THREE.Vector3();
   let animLock = false;
   const tokenMap = new Map();
   let monsterMesh = null;
@@ -1309,7 +1315,8 @@ export function createCityScene(canvas, hooks = {}) {
       g.userData.fast = job.fastRun;
       poseWalk(g, now / 1000, true);
       if (g.userData.body) {
-        const squash = job.vehicle === "foot" ? 1 + Math.sin(u * Math.PI) * 0.08 : 1;
+        const land = u > 0.86 ? 0.86 : 1;
+        const squash = job.vehicle === "foot" ? (u < 0.18 ? 0.88 : 1 + Math.sin(u * Math.PI) * 0.12) * land : 1;
         g.userData.body.scale.set(1 / squash, squash, 1 / squash);
         g.userData.body.rotation.z = job.vehicle === "foot" ? 0 : Math.sin(u * Math.PI * 2) * 0.06;
       }
@@ -1444,6 +1451,97 @@ export function createCityScene(canvas, hooks = {}) {
         paintLot(slot, owner ? new THREE.Color(owner.color).getHex() : 0xaca69e, !!owner);
       }
     }
+  }
+
+  function makePlaceGhost(cardId) {
+    const g = new THREE.Group();
+    if (cardId === "block") g.add(makeRoadblock());
+    else if (cardId === "mine") g.add(makeCartoonMine(false));
+    else if (cardId === "bomb") g.add(makeCartoonBomb());
+    else if (cardId === "missile") {
+      g.add(makeCartoonMissile());
+      const ring = makeCartoonShockwave();
+      g.add(ring);
+    } else if (cardId === "nuke") g.add(makeCartoonNuke());
+    else if (cardId === "monster") g.add(makeMonster());
+    else if (cardId === "doll") g.add(makeCartoonDoll());
+    else if (cardId === "worker") g.add(makeCartoonWorker());
+    else if (cardId === "wreck") g.add(makeCartoonWreckBall());
+    else if (cardId === "teleport") g.add(makeCartoonPortal());
+    else if (cardId === "buy") {
+      addBox(g, 0xe0b84a, 0.55, 0.04, 0.38, 0, 0.7, 0, { metalness: 0.4, roughness: 0.3 });
+    } else g.add(makeCartoonShockwave());
+    g.traverse((obj) => {
+      if (!obj.material) return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      const cloned = mats.map((m) => {
+        const next = m.clone();
+        next.transparent = true;
+        next.opacity = Math.min(next.opacity ?? 1, 0.92);
+        next.depthWrite = false;
+        return next;
+      });
+      obj.material = Array.isArray(obj.material) ? cloned : cloned[0];
+    });
+    g.userData.placeGhost = true;
+    g.scale.setScalar(1.35);
+    return g;
+  }
+
+  function clearPlaceGhost() {
+    while (placeLayer.children.length) placeLayer.remove(placeLayer.children[0]);
+  }
+
+  function setPlaceTile(tile) {
+    if (!placeMode || tile == null || !placeMode.tiles.has(tile)) return;
+    placeMode.tile = tile;
+    const p = worldOf(tile);
+    if (placeMode.ghost) placeMode.ghost.position.set(p.x, TILE_TOP_Y, p.z);
+    hooks.onPlaceSelect?.(tile);
+  }
+
+  function nearestPlaceTile(e) {
+    if (!placeMode) return null;
+    const rect = canvas.getBoundingClientRect();
+    pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(pointer, camera);
+    if (!raycaster.ray.intersectPlane(boardPlane, boardHit)) return placeMode.tile;
+    let best = placeMode.tile;
+    let bestD = Infinity;
+    for (const id of placeMode.tiles) {
+      const p = worldOf(id);
+      const d = (p.x - boardHit.x) ** 2 + (p.z - boardHit.z) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = id;
+      }
+    }
+    return best;
+  }
+
+  function beginPlaceMode(opts = {}) {
+    endPlaceMode();
+    const tiles = new Set(opts.tiles || []);
+    if (!tiles.size) return;
+    const start = tiles.has(opts.tile) ? opts.tile : [...tiles][0];
+    placeMode = {
+      cardId: opts.cardId || "block",
+      tiles,
+      tile: start,
+      dragging: false,
+      ghost: makePlaceGhost(opts.cardId || "block"),
+    };
+    placeLayer.add(placeMode.ghost);
+    setPick([...tiles]);
+    setPlaceTile(start);
+    canvas.style.touchAction = "none";
+  }
+
+  function endPlaceMode() {
+    placeMode = null;
+    clearPlaceGhost();
+    canvas.style.touchAction = "";
   }
 
   function rebuildTile(slot, state, tile) {
@@ -1599,16 +1697,19 @@ export function createCityScene(canvas, hooks = {}) {
 
   function placeToken(player, index, hop) {
     const sprite = player.sprite || "";
-    const key = `c:${player.look}:${sprite.length}:${sprite.slice(-18)}:${LOOK_ART[player.look] || ""}`;
+    const turtleOn = Math.max(0, player.turtleTurns || player.turtle || 0) > 0;
+    const key = `c:${player.look}:${sprite.length}:${sprite.slice(-18)}:${LOOK_ART[player.look] || ""}:t${turtleOn ? 1 : 0}`;
     let g = tokenMap.get(player.id);
     if (!g || g.userData.key !== key) {
       if (g) actors.remove(g);
-      g = makeStandee(player);
+      g = turtleOn ? makeCartoonTurtle() : makeStandee(player);
+      if (turtleOn) g.scale.setScalar(1.55);
       g.userData.key = key;
+      g.userData.turtlePawn = turtleOn;
       tokenMap.set(player.id, g);
       actors.add(g);
     }
-    setActorVehicle(g, player.vehicle);
+    setActorVehicle(g, turtleOn ? "foot" : player.vehicle);
     if (g.userData.summonPop) {
       g.userData.summonPop = false;
       burst(index, 0xffd76a);
@@ -1705,21 +1806,27 @@ export function createCityScene(canvas, hooks = {}) {
 
   function burst(index, color) {
     const p = worldOf(index);
-    for (let i = 0; i < 6; i++) {
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(0.28, 0.035, 8, 24),
+      new THREE.MeshBasicMaterial({ color: color || 0xffe7a0, transparent: true, opacity: 0.7, depthWrite: false }),
+    );
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(p.x, 0.62, p.z);
+    fx.add(ring);
+    bursts.push({ m: ring, vx: 0, vy: 0.02, vz: 0, life: 1, ring: true });
+    for (let i = 0; i < 10; i++) {
       const spark = new THREE.Mesh(
         geo.sphere,
-        new THREE.MeshBasicMaterial({ color: 0xffe7a0, transparent: true, opacity: 0.38, depthWrite: false }),
+        new THREE.MeshBasicMaterial({ color: color || 0xffe7a0, transparent: true, opacity: 0.55, depthWrite: false }),
       );
-      spark.scale.setScalar(0.035);
+      spark.scale.setScalar(0.04);
       spark.position.set(p.x, 0.55, p.z);
-      const m = spark;
-      void color;
-      fx.add(m);
+      fx.add(spark);
       bursts.push({
-        m,
-        vx: (Math.random() - 0.5) * 0.12,
-        vy: 0.08 + Math.random() * 0.1,
-        vz: (Math.random() - 0.5) * 0.12,
+        m: spark,
+        vx: (Math.random() - 0.5) * 0.16,
+        vy: 0.1 + Math.random() * 0.12,
+        vz: (Math.random() - 0.5) * 0.16,
         life: 1,
       });
     }
@@ -2034,6 +2141,13 @@ export function createCityScene(canvas, hooks = {}) {
     canvas.setPointerCapture?.(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     pendingForkHit = hitForkArrow(e);
+    if (placeMode) {
+      placeMode.dragging = true;
+      const tile = nearestPlaceTile(e);
+      if (tile != null) setPlaceTile(tile);
+      canvas.dataset.dragged = "0";
+      return;
+    }
     if (pointers.size === 2) {
       const pts = [...pointers.values()];
       pinch = { dist: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y), yaw: cam.yaw, ang: Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x) };
@@ -2043,6 +2157,12 @@ export function createCityScene(canvas, hooks = {}) {
     if (!pointers.has(e.pointerId)) return;
     const prev = pointers.get(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (placeMode?.dragging) {
+      const tile = nearestPlaceTile(e);
+      if (tile != null) setPlaceTile(tile);
+      canvas.dataset.dragged = "1";
+      return;
+    }
     if (pointers.size === 2 && pinch) {
       const pts = [...pointers.values()];
       const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
@@ -2075,6 +2195,13 @@ export function createCityScene(canvas, hooks = {}) {
     if (!start) return;
     const moved = Math.hypot(e.clientX - start.x, e.clientY - start.y) > 8 || canvas.dataset.dragged === "1";
     canvas.dataset.dragged = "0";
+    if (placeMode) {
+      placeMode.dragging = false;
+      const tile = nearestPlaceTile(e);
+      if (tile != null) setPlaceTile(tile);
+      pendingForkHit = null;
+      return;
+    }
     if (moved || !hooks.onTile) {
       pendingForkHit = null;
       return;
@@ -2120,6 +2247,10 @@ export function createCityScene(canvas, hooks = {}) {
     const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameAt) / 1000));
     lastFrameAt = now;
     const t = (now - startedAt) / 1000;
+    if (placeMode?.ghost) {
+      placeMode.ghost.position.y = TILE_TOP_Y + Math.sin(now / 220) * 0.06;
+      placeMode.ghost.rotation.y += dt * 0.8;
+    }
     if (walkJob) stepWalk(dt, now);
     else if (cam.follow && lastState && !animLock) {
       const cur = lastState.players[lastState.current];
@@ -2166,6 +2297,13 @@ export function createCityScene(canvas, hooks = {}) {
       if (!actor.userData.moving) {
         const riding = actor.userData.vehicle === "moto" || actor.userData.vehicle === "car";
         actor.position.y = standY(riding ? 0 : Math.max(0, Math.sin(t * 2.2 + actor.position.x) * 0.035));
+        if (actor.userData.turtlePawn) {
+          actor.position.y = standY(Math.abs(Math.sin(t * 3.4)) * 0.05);
+          actor.rotation.z = Math.sin(t * 6.2) * 0.06;
+          actor.children.forEach((part, i) => {
+            if (i >= 5 && i <= 8 && part.rotation) part.rotation.x = Math.sin(t * 8 + i) * 0.35;
+          });
+        }
         if (actor.userData.reactUntil && performance.now() < actor.userData.reactUntil) {
           const happy = actor.userData.reactHappy;
           actor.position.y = standY((happy ? 0.22 : 0) + Math.sin(t * 2.2 + actor.position.x) * 0.035);
@@ -2274,6 +2412,7 @@ export function createCityScene(canvas, hooks = {}) {
     });
     for (let i = bursts.length - 1; i >= 0; i--) {
       const b = bursts[i];
+      if (b.ring) b.m.scale.setScalar(1 + (1 - b.life) * 2.4);
       b.life -= b.fx ? 0.018 : 0.03;
       if (b.fx) {
         if (b.m.userData.spin) b.m.userData.spin.rotation.y += 0.14;
@@ -2333,8 +2472,19 @@ export function createCityScene(canvas, hooks = {}) {
         moving: !!g.userData.moving,
       };
     },
+    actorScreen(playerId) {
+      const g = tokenMap.get(playerId);
+      if (!g) return null;
+      return projectWorld(g.position.x, g.position.y + 2.35, g.position.z);
+    },
     burst,
     setPick,
+    beginPlaceMode,
+    endPlaceMode,
+    setPlaceTile,
+    placeTile() {
+      return placeMode?.tile ?? null;
+    },
     showForkGuides,
     clearForkGuides,
     forkChoiceMeta,
@@ -2419,23 +2569,28 @@ export function createCityScene(canvas, hooks = {}) {
       const actor = tokenMap.get(playerId);
       if (!actor || !text) return;
       if (actor.userData.emote) actor.remove(actor.userData.emote);
-      const tex = canvasTex(256, 80, (g) => {
-        g.clearRect(0, 0, 256, 80);
-        g.fillStyle = "rgba(255,248,236,.94)";
-        roundRect(g, 8, 10, 240, 60, 18);
+      const line = String(text).slice(0, 16);
+      const tex = canvasTex(384, 96, (g) => {
+        g.clearRect(0, 0, 384, 96);
+        g.fillStyle = "rgba(255,248,236,.96)";
+        roundRect(g, 8, 10, 368, 70, 20);
         g.fill();
+        g.strokeStyle = "#e4b65a";
+        g.lineWidth = 4;
+        roundRect(g, 8, 10, 368, 70, 20);
+        g.stroke();
         g.fillStyle = "#3a250f";
         g.font = "800 28px sans-serif";
         g.textAlign = "center";
         g.textBaseline = "middle";
-        g.fillText(String(text).slice(0, 10), 128, 42);
+        g.fillText(line, 192, 46);
       });
       const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
-      sprite.scale.set(1.8, 0.56, 1);
-      sprite.position.set(0, 2.15, 0);
+      sprite.scale.set(2.35, 0.62, 1);
+      sprite.position.set(0, 2.28, 0);
       actor.add(sprite);
       actor.userData.emote = sprite;
-      actor.userData.emoteUntil = performance.now() + 2200;
+      actor.userData.emoteUntil = performance.now() + 3300;
     },
     playBanishFx(playerId) {
       const player = lastState?.players?.[playerId];

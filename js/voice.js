@@ -195,7 +195,7 @@ export function speak(player, kind, extra = {}) {
   if (!player || isMuted()) return "";
   const text = extra.line || lineFor(player, kind, extra);
   if (!text) return "";
-  onBubble?.(player, text);
+  if (extra.bubble !== false) onBubble?.(player, text);
   const persona = personaOf(player);
   const synth = window.speechSynthesis;
   if (!unlocked || !synth || typeof SpeechSynthesisUtterance === "undefined") {
@@ -228,7 +228,7 @@ export function speak(player, kind, extra = {}) {
 
 export function speakSpirit(spiritLine) {
   if (!spiritLine || isMuted()) return;
-  onBubble?.(null, spiritLine);
+  /* Spirit lines stay on the banner; character bubbles come from state.speech. */
   const synth = window.speechSynthesis;
   if (!unlocked || !synth) {
     chime({ pitch: 1.3 });

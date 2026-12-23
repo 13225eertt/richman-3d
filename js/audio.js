@@ -851,33 +851,44 @@ export function stopBgm() {
   stopCustomPlayback();
 }
 
-export function play(name) {
+export const SFX_NAMES = [
+  "ui", "turn", "diceShake", "diceTumble", "diceLand", "step", "moto", "car",
+  "buy", "build", "toll", "card", "block", "boom", "monster", "remote", "turtle",
+  "reverse", "audit", "equal", "wreck", "deed", "shield", "teleport", "siren",
+  "bank", "lottery", "news", "bankrupt", "spiritGood", "spiritBad", "summon",
+  "banish", "gong", "bell", "upgrade", "research", "win", "cash", "fine", "rent",
+  "whoosh", "clang", "coin", "pouch", "bomb", "spiritHit", "spiritMiss", "tick", "fanfare", "pop",
+];
+
+export function play(name, extra = {}) {
   if (!ensure()) return;
   if (ctx.state === "suspended") unlock();
   if (muted || !sfxOn) return;
   switch (name) {
     case "ui":
-      tone(740, 0.05, "square", 0.05);
+      tone(620, 0.04, "triangle", 0.045);
+      tone(930, 0.05, "sine", 0.03);
       break;
     case "turn":
-      chord([523.25, 659.25, 783.99], 0.28, "triangle", 0.1);
+      chord([523.25, 587.33, 659.25, 783.99], 0.3, "sine", 0.09);
       break;
     case "diceShake":
-      noise(0.08, 0.12, 400);
-      tone(180, 0.07, "square", 0.04);
+      noise(0.1, 0.08, 280);
+      tone(140, 0.06, "triangle", 0.04);
+      tone(190, 0.05, "sine", 0.03);
       break;
     case "diceTumble":
-      noise(0.05, 0.08, 900);
-      tone(320 + Math.random() * 180, 0.04, "triangle", 0.04);
+      noise(0.05, 0.06, 700);
+      tone(280 + Math.random() * 120, 0.04, "triangle", 0.035);
       break;
     case "diceLand":
-      tone(520, 0.08, "square", 0.08);
-      tone(780, 0.12, "triangle", 0.07);
-      noise(0.06, 0.08, 1200);
+      tone(392, 0.07, "triangle", 0.07);
+      tone(587.33, 0.1, "sine", 0.06);
+      noise(0.05, 0.05, 900);
       break;
     case "step":
-      tone(210, 0.05, "triangle", 0.06);
-      noise(0.03, 0.04, 600);
+      tone(196, 0.05, "sine", 0.05, sfxGain, 140);
+      tone(247, 0.04, "triangle", 0.03);
       break;
     case "moto":
       tone(140, 0.12, "sawtooth", 0.05, sfxGain, 180);
@@ -910,8 +921,9 @@ export function play(name) {
       noise(0.1, 0.1, 200);
       break;
     case "boom":
-      noise(0.28, 0.22, 80);
-      tone(80, 0.3, "sawtooth", 0.12, sfxGain, 40);
+      noise(0.32, 0.18, 60);
+      tone(55, 0.34, "sine", 0.14, sfxGain, 32);
+      tone(110, 0.18, "triangle", 0.06, sfxGain, 50);
       break;
     case "monster":
       tone(90, 0.28, "sawtooth", 0.12, sfxGain, 55);
@@ -924,8 +936,9 @@ export function play(name) {
       tone(1760, 0.12, "sine", 0.05);
       break;
     case "turtle":
-      tone(196, 0.16, "triangle", 0.08);
-      tone(247, 0.18, "sine", 0.06);
+      tone(180, 0.08, "sine", 0.07, sfxGain, 420);
+      tone(320, 0.16, "triangle", 0.08, sfxGain, 180);
+      tone(140, 0.12, "sine", 0.05);
       break;
     case "reverse":
       tone(520, 0.1, "square", 0.07, sfxGain, 260);
@@ -1007,6 +1020,62 @@ export function play(name) {
     case "win":
       chord([523.25, 659.25, 783.99], 0.22, "triangle", 0.1);
       setTimeout(() => chord([659.25, 783.99, 1046.5], 0.4, "triangle", 0.12), 180);
+      break;
+    case "cash":
+      chord([784, 988, 1174], 0.22, "triangle", 0.09);
+      tone(1568, 0.12, "sine", 0.05);
+      break;
+    case "fine":
+      tone(220, 0.12, "square", 0.07, sfxGain, 140);
+      tone(160, 0.18, "sawtooth", 0.05);
+      break;
+    case "rent":
+      tone(520, 0.08, "triangle", 0.07);
+      tone(390, 0.12, "sine", 0.06);
+      tone(260, 0.14, "triangle", 0.05);
+      break;
+    case "whoosh":
+      noise(0.12, 0.08, 1400);
+      tone(480, 0.1, "sine", 0.05, sfxGain, 920);
+      break;
+    case "clang":
+      tone(180, 0.08, "square", 0.1);
+      tone(90, 0.22, "triangle", 0.08);
+      noise(0.16, 0.1, 300);
+      break;
+    case "coin": {
+      const combo = Math.max(0, Number(extra.combo) || 0);
+      const pitch = 784 + combo * 36;
+      tone(pitch, 0.07, "sine", 0.07);
+      tone(pitch * 1.25, 0.09, "triangle", 0.045);
+      tone(pitch * 1.5, 0.11, "sine", 0.03);
+      break;
+    }
+    case "pouch":
+      chord([988, 1318, 1568, 1976], 0.24, "sine", 0.08);
+      break;
+    case "bomb":
+      noise(0.22, 0.2, 90);
+      tone(70, 0.24, "sawtooth", 0.12, sfxGain, 36);
+      break;
+    case "spiritHit":
+      tone(640, 0.06, "square", 0.08);
+      tone(420, 0.1, "triangle", 0.06, sfxGain, 180);
+      break;
+    case "spiritMiss":
+      tone(180, 0.16, "sawtooth", 0.08, sfxGain, 90);
+      tone(140, 0.18, "square", 0.05);
+      break;
+    case "tick":
+      tone(980, 0.05, "square", 0.06);
+      break;
+    case "fanfare":
+      chord([523.25, 659.25, 783.99], 0.2, "triangle", 0.1);
+      setTimeout(() => chord([659.25, 783.99, 1046.5], 0.36, "triangle", 0.12), 140);
+      break;
+    case "pop":
+      tone(880, 0.05, "sine", 0.045);
+      tone(1320, 0.07, "triangle", 0.03);
       break;
     default:
       tone(600, 0.06, "triangle", 0.05);

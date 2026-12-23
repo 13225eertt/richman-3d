@@ -1,6 +1,6 @@
 /** Solo loop, online rooms, and 3D board wiring. */
 
-import { CHARACTERS, CARDS, TILES, SPIRITS, START_CASH, normalizeStartingCash } from "./data.js";
+import { BOARD_PLACE_CARDS, CHARACTERS, CARDS, TILES, SPIRITS, START_CASH, lotIndexOf, normalizeStartingCash } from "./data.js";
 import { cardArtUrl } from "./art.js";
 import { cutoutFile } from "./chroma.js";
 import { aiDevelop, chooseDice, decide, pickCard } from "./ai.js";
@@ -10,24 +10,30 @@ import { JOIN_ERRORS, normalizeRoomCode } from "./net-util.js";
 import { bindVoiceBubble, speak, speakSpirit, unlockVoice } from "./voice.js";
 import {
   applyDecision,
+  boardPlaceTiles,
   canEnd,
   canManage,
   canPlayCards,
   canRoll,
+  clearDepartedSpiritFx,
   createGame,
   current,
+  emitSpeech,
   endTurn,
   listTargets,
   manageAsset,
   rollAndMove,
+  rollShop,
   setDicePick,
   settleLanding,
+  spiritHudState,
   startTurn,
   upgradeOwned,
   useCard,
 } from "./engine.js";
 import { createCityScene } from "./scene3d.js";
 import { wait } from "./util.js";
+import { AI_CARD_LINGER_MS, SPEECH_COOLDOWN_MS, TOAST_MS, aiEventPauseMs } from "./timing.js";
 import * as ui from "./ui.js";
 
 const SAVE_KEY = "dushi-dafuweng-v1";
@@ -234,10 +240,12 @@ function sfxForPending(state) {
   if (!p || key === lastSfxKey) return;
   lastSfxKey = key;
   if (p.type === "buy" || p.type === "upgrade") audio.play(p.type === "buy" ? "buy" : "build");
-  else if (p.type === "toll" || p.type === "tax") audio.play("toll");
+  else if (p.type === "toll") audio.play("rent");
+  else if (p.type === "tax") audio.play("fine");
   else if (p.type === "bank" || p.type === "stock") audio.play("bank");
   else if (p.type === "lottery" || p.type === "lotteryResult") audio.play("lottery");
   else if (p.type === "fate" || p.type === "news") audio.play("news");
+  else if (p.whereKey === "jail" || p.type === "detain" && /牢|监狱/.test(p.where || p.title || "")) audio.play("clang");
   else if (p.type === "detain" || p.whereKey === "hospital" || p.whereKey === "jail") audio.play("siren");
   else if (p.type === "info" && /医院|监狱/.test(p.title || "")) audio.play("siren");
   else if (p.type === "info" && p.tone === "bad" && /破产/.test(p.title || "")) audio.play("bankrupt");
@@ -268,8 +276,11 @@ function loadGame() {
       if (!p.dicePick) p.dicePick = 1;
       if (!("spirit" in p)) p.spirit = null;
       if (!p.spiritLeft) p.spiritLeft = 0;
+      if (p.turtleTurns == null) p.turtleTurns = p.turtle || 0;
+      if (p.turtle == null) p.turtle = p.turtleTurns || 0;
     }
     if (!Array.isArray(data.boardSpirits)) data.boardSpirits = [];
+    if (!data.lottery) data.lottery = { pool: 10000, sold: {}, nextDrawDay: 30, lastDraw: null };
     if (!Array.isArray(data.spawnQueue)) data.spawnQueue = [];
     if (data.needLanding && !data.pending && !data.over) settleLanding(data);
     return data;
@@ -324,11 +335,7 @@ function bindSeg(id, key, parse) {
 }
 
 function thinkTime(type) {
-  if (session.fast) return 70;
-  if (type === "fate" || type === "news" || type === "info") return 700;
-  if (type === "minigame") return 480;
-  if (type === "buy" || type === "upgrade" || type === "toll" || type === "raise") return 480;
-  return 320;
+  return aiEventPauseMs(type, session.fast);
 }
 function alive(gen) {
   return gen === generation && state && !session.online;
@@ -342,7 +349,10 @@ function abortWaits() {
   ui.closeDrawer();
   ui.setPickSet(null);
   ui.hidePickBanner();
+  ui.hidePlaceBar();
   ui.hideSpiritPop();
+  ui.hideSpiritBanner();
+  scene?.endPlaceMode?.();
 }
 function decisionIsHuman() {
   if (session.autoplay || !state?.pending) return false;
@@ -354,8 +364,33 @@ let lastCueKey = "";
 let lastCutinAt = 0;
 let lastBombAt = 0;
 let lastCardAt = 0;
+let lastSpiritFxAt = 0;
+let lastSpeechSeq = 0;
+let speechBusyUntil = 0;
+const speechCoolUntil = new Map();
+function playCharacterSpeech() {
+  if (!state) return;
+  const list = state.speeches || (state.speech ? [state.speech] : []);
+  const fresh = list.filter((ev) => ev && ev.seq > lastSpeechSeq);
+  if (!fresh.length) return;
+  lastSpeechSeq = Math.max(lastSpeechSeq, ...fresh.map((ev) => ev.seq));
+  const now = Date.now();
+  const ev = [...fresh].reverse().find((item) => (speechCoolUntil.get(item.playerId) || 0) <= now) || fresh[fresh.length - 1];
+  if (!ev) return;
+  if (now < speechBusyUntil && (speechCoolUntil.get(ev.playerId) || 0) > now) return;
+  const who = state.players[ev.playerId];
+  const screen = ensureScene().actorScreen?.(ev.playerId);
+  ui.showBubble(ev.text, { name: who?.name, playerId: ev.playerId, x: screen?.x, y: screen?.y });
+  audio.play("pop");
+  if (who) speak(who, ev.kind, { line: ev.text, bubble: false });
+  ensureScene().showEmote?.(ev.playerId, ev.text);
+  speechCoolUntil.set(ev.playerId, now + SPEECH_COOLDOWN_MS);
+  speechBusyUntil = now + SPEECH_COOLDOWN_MS;
+}
 function playCues() {
   if (!state) return;
+  clearDepartedSpiritFx(state);
+  playCharacterSpeech();
   const cue = state.voiceCue;
   const spirit = state.spiritFx;
   const cut = state.cutin;
@@ -363,15 +398,26 @@ function playCues() {
   const key = JSON.stringify({ cue, spirit: spirit?.at, cut: cut?.at, up: up?.at, bomb: state.bombFx?.at, card: state.cardFx?.at });
   if (key === lastCueKey) return;
   lastCueKey = key;
-  if (spirit?.line) {
+  if (spirit?.line && spirit.at !== lastSpiritFxAt) {
+    lastSpiritFxAt = spirit.at;
     ui.showSpiritBanner(spirit.line, spirit.desc || SPIRITS[spirit.id]?.desc);
     speakSpirit(spirit.line);
     ensureScene().playSpiritFx?.(spirit);
     ensureScene().zoomPulse?.();
   }
-  if (spirit?.banish) {
+  if (spirit?.banish && spirit.at !== lastSpiritFxAt) {
+    lastSpiritFxAt = spirit.at;
+    ui.hideSpiritBanner();
+    ui.hideSpiritPop();
     audio.play("banish");
     ensureScene().playBanishFx?.(spirit.playerId);
+  }
+  if (!spirit) {
+    const viewer = state.players[session.online ? session.you : (state.players.find((p) => p.human)?.id ?? 0)];
+    if (!spiritHudState(viewer).id) {
+      ui.hideSpiritBanner();
+      ui.hideSpiritPop();
+    }
   }
   if (cut && cut.at && cut.at !== lastCutinAt) {
     lastCutinAt = cut.at;
@@ -379,8 +425,6 @@ function playCues() {
     const text = cut.text || (cut.kind === "jail" ? "铁栏落下，先在牢里歇着。" : cut.kind === "hotel" ? "对手的饭店留你休息。" : "药香升起，先去医馆歇一歇。");
     ui.showCutin(cut.kind, title, text);
     audio.play(cut.kind === "jail" ? "gong" : "bell");
-    const who = state.players[cut.playerId];
-    if (who) speak(who, cut.kind === "jail" ? "jail" : "hospital");
   }
   if (state.bombFx?.at && state.bombFx.at !== lastBombAt) {
     lastBombAt = state.bombFx.at;
@@ -392,6 +436,7 @@ function playCues() {
     const spec = CARDS[state.cardFx.id];
     ui.showCutin("card", spec?.name || "道具卡", "镜头对准目标，看招！", cardArtUrl(state.cardFx.id));
     ensureScene().playCardFx?.(state.cardFx);
+    audio.play("whoosh");
     audio.play("card");
   }
   if (cue?.kind === "payRent") ensureScene().reactRent?.(cue.playerId, false);
@@ -399,13 +444,7 @@ function playCues() {
   if (up) {
     audio.play("upgrade");
     ensureScene().playUpgradeFx?.(up);
-    const who = state.players[state.current];
-    if (who) speak(who, "upgrade", { level: up.level, large: TILES[up.tile]?.large });
     ui.toast(`Lv.${up.level} 升级成功! ${up.name || ""}`);
-  }
-  if (cue && !cut && !up && !spirit?.line) {
-    const who = state.players[cue.playerId];
-    if (who) speak(who, cue.kind, cue);
   }
   state.voiceCue = null;
 }
@@ -448,6 +487,10 @@ function paint() {
   ui.render(state, session);
   sfxForPending(state);
   playCues();
+  if (session.online && state.toast) {
+    ui.toast(state.toast);
+    state.toast = "";
+  }
 }
 function resolveAmounts(decision) {
   if (!state?.pending) return;
@@ -497,7 +540,11 @@ async function drain(gen) {
     if (!decision || decision.aborted || !alive(gen)) return;
     resolveAmounts(decision);
     applyDecision(state, decision);
-    if (state.toast) { ui.toast(state.toast); state.toast = ""; }
+    if (state.toast) {
+      ui.toast(state.toast);
+      state.toast = "";
+      if (!session.fast) await wait(TOAST_MS);
+    }
     paint();
     wakeIfTurnFinished();
     if (!state.beganTurn || state.over) break;
@@ -516,7 +563,7 @@ async function aiPrelude(gen) {
     const res = useCard(state, pick.uid, pick.target);
     ui.toast(res.reason || "");
     paint();
-    await wait(session.fast ? 90 : 420);
+    await wait(session.fast ? 90 : AI_CARD_LINGER_MS);
     if (state.pending || state.lastMove || state.needLanding) await drain(gen);
   }
 }
@@ -608,6 +655,10 @@ async function playOneTurn(gen) {
   } else if (state.beganTurn && state.hasRolled && !state.pending && !state.needLanding && !state.over) {
     endTurn(state);
   }
+  if (!session.fast) {
+    const left = ui.cutinRemainingMs?.() || 0;
+    if (left > 0) await wait(left);
+  }
   ui.hideCutin();
   paint();
 }
@@ -638,6 +689,10 @@ function bootSolo(next) {
   lastCutinAt = 0;
   lastCardAt = 0;
   lastCueKey = "";
+  lastSpiritFxAt = 0;
+  lastSpeechSeq = 0;
+  speechBusyUntil = 0;
+  speechCoolUntil.clear();
   ui.hideCutin();
   window.__DFW = {
     get state() { return state; },
@@ -657,20 +712,56 @@ function bootSolo(next) {
       ui.hideCutin();
       state.beganTurn = true;
       state.players[state.current].points = 99;
-      state.shop = Object.keys(CARDS).map((id) => ({ id, sold: false }));
+      state.shop = rollShop(state);
       state.pending = { type: "shop" };
       paint();
+    },
+    debugSpeak(kind = "buyBuild") {
+      if (!state) return null;
+      ui.hideCutin();
+      state.pending = null;
+      const player = state.players[state.current];
+      const ev = emitSpeech(state, player, kind);
+      paint();
+      scene?.sync(state);
+      scene?.recenter?.(player.pos);
+      return ev;
+    },
+    debugShowTurtle() {
+      if (!state) return;
+      ui.hideCutin();
+      state.pending = null;
+      const player = state.players[state.current];
+      player.turtleTurns = 3;
+      player.turtle = 3;
+      paint();
+      scene?.sync(state);
+      scene?.recenter?.(player.pos);
+    },
+    debugBeginPlace(cardId = "block") {
+      if (!state) return null;
+      ui.hideCutin();
+      ui.closeDrawer();
+      state.beganTurn = true;
+      state.pending = null;
+      const player = state.players[state.current];
+      player.cards = [{ uid: "place-debug", id: cardId }];
+      const tiles = boardPlaceTiles(state, cardId);
+      const tile = tiles.find((id) => id !== player.pos) ?? tiles[0] ?? player.pos;
+      ui.setPickSet(tiles);
+      ensureScene().framePick?.(tiles);
+      ensureScene().beginPlaceMode?.({ cardId, tiles, tile });
+      ui.showPlaceBar("拖动预览到高亮格子");
+      paint();
+      ensureScene().beginPlaceMode?.({ cardId, tiles, tile });
+      return { cardId, tiles, tile };
     },
     debugOpenLottery() {
       if (!state) return;
       ui.hideCutin();
       state.beganTurn = true;
-      state.pending = {
-        type: "lottery",
-        plays: 0,
-        cost: 500,
-        tickets: [1208, 3341, 4580, 5622, 6719, 7834].map((serial) => ({ serial, sold: false })),
-      };
+      state.lottery = state.lottery || { pool: 10000, sold: { 3: 1 }, nextDrawDay: 30, lastDraw: null };
+      state.pending = { type: "lottery", playerId: state.current };
       paint();
     },
     debugOpenMinigame(game = "coins") {
@@ -1080,7 +1171,7 @@ async function useFromHand(uid) {
   }
   const spec = CARDS[card.id];
   let target = null;
-  if (spec.target !== "none") {
+  if (spec.target !== "none" || BOARD_PLACE_CARDS.includes(card.id)) {
     target = await askTarget(spec, card.id);
     if (target == null) return;
   }
@@ -1090,7 +1181,7 @@ async function useFromHand(uid) {
   }
   const res = useCard(state, uid, target);
   if (res.ok) {
-    const sfx = { remote: "remote", block: "block", mine: "boom", bomb: "boom", monster: "monster", free: "shield", reverse: "reverse", banish: "banish", moto: "summon", car: "summon", turtle: "turtle", audit: "audit", equal: "equal", wreck: "wreck", buy: "deed" }[card.id] || "card";
+    const sfx = { remote: "remote", block: "block", mine: "boom", bomb: "boom", monster: "monster", free: "shield", reverse: "reverse", banish: "banish", moto: "summon", car: "summon", turtle: "turtle", audit: "audit", equal: "equal", wreck: "wreck", buy: "deed", missile: "boom", nuke: "boom", teleport: "teleport" }[card.id] || "whoosh";
     audio.play(sfx);
   }
   ui.toast(res.reason || (res.ok ? "已使用" : "用不了"));
@@ -1099,34 +1190,72 @@ async function useFromHand(uid) {
   paint();
   saveGame();
 }
-function askTarget(spec, cardId) {
-  const targets = listTargets(state, cardId);
-  if (!targets.length) {
+function finishPlaceMode() {
+  ui.setPickSet(null);
+  ui.hidePickBanner();
+  ui.hidePlaceBar();
+  ensureScene().endPlaceMode?.();
+}
+
+function engineTargetFromTile(cardId, tile) {
+  if (tile == null) return null;
+  if (["missile", "audit", "repay", "sleep", "turtle", "reverse", "sleepwalk"].includes(cardId)) {
+    const victim = state.players.find((p) => !p.bankrupt && p.pos === tile && (cardId === "turtle" || cardId === "reverse" || cardId === "sleep" || p.id !== current(state).id));
+    return victim ? victim.id : null;
+  }
+  if (cardId === "buy" || cardId === "wreck" || cardId === "worker") return lotIndexOf(tile);
+  if (cardId === "doll") return current(state).pos;
+  return tile;
+}
+
+function askBoardPlace(cardId, tiles, mapValue) {
+  if (!tiles.length) {
     ui.toast(cardId === "buy" ? "没有能买的地" : "没有合适的目标");
     return Promise.resolve(null);
   }
-  const tileLike = spec.target === "tile" || spec.target === "lot" || spec.target === "building" || spec.target === "ownlot" || cardId === "nuke";
-  if (tileLike) {
-    const ids = targets.map((t) => t.value);
-    ui.closeDrawer();
-    ui.setPickSet(ids);
-    const verb = cardId === "buy" ? "购买" : cardId === "wreck" ? "拆除" : cardId === "worker" ? "升级" : cardId === "nuke" ? "轰炸" : "放置";
-    ui.showPickBanner(`点击棋盘高亮格子${verb}${spec.name}`);
-    if (cardId === "bomb") ui.showPickBanner("点击棋盘高亮格子放置炸弹");
-    ui.bindPickCancel(() => {
+  ui.closeDrawer();
+  ui.setPickSet(tiles);
+  const start = tiles.find((id) => id !== current(state).pos) ?? tiles[0];
+  ensureScene().framePick?.(tiles);
+  ensureScene().beginPlaceMode?.({ cardId, tiles, tile: start });
+  const verb = cardId === "buy" ? "购买" : cardId === "wreck" ? "拆除" : cardId === "worker" ? "升级" : cardId === "nuke" ? "轰炸" : cardId === "missile" ? "瞄准" : cardId === "teleport" ? "传送" : "布置";
+  ui.showPlaceBar(`拖动预览${verb}${CARDS[cardId].name}`);
+  ui.bindPlaceBar(
+    () => {
+      const tile = ensureScene().placeTile?.();
+      const value = mapValue ? mapValue(tile) : tile;
+      if (value == null) {
+        ui.toast("请选一个有效目标");
+        return;
+      }
+      if (targetWait) targetWait(value);
+    },
+    () => {
       if (targetWait) targetWait(null);
-    });
-    ensureScene().framePick?.(ids);
-    paint();
-    return new Promise((resolve) => {
-      targetWait = (value) => {
-        targetWait = null;
-        ui.setPickSet(null);
-        ui.hidePickBanner();
-        paint();
-        resolve(value);
-      };
-    });
+    },
+  );
+  paint();
+  ensureScene().beginPlaceMode?.({ cardId, tiles, tile: start });
+  return new Promise((resolve) => {
+    targetWait = (value) => {
+      targetWait = null;
+      finishPlaceMode();
+      paint();
+      resolve(value);
+    };
+  });
+}
+
+function askTarget(spec, cardId) {
+  const targets = listTargets(state, cardId);
+  const boardPlace = BOARD_PLACE_CARDS.includes(cardId);
+  if (boardPlace && cardId !== "teleport") {
+    const tiles = boardPlaceTiles(state, cardId);
+    return askBoardPlace(cardId, tiles, (tile) => engineTargetFromTile(cardId, tile));
+  }
+  if (!targets.length) {
+    ui.toast(cardId === "buy" ? "没有能买的地" : "没有合适的目标");
+    return Promise.resolve(null);
   }
   paint();
   ui.openDrawer(ui.targetHTML(`使用${spec.name}`, targets));
@@ -1137,23 +1266,8 @@ function askTarget(spec, cardId) {
       ui.closeDrawer();
       paint();
       if (cardId === "teleport" && value != null) {
-        const tiles = [];
-        for (let i = 0; i < TILES.length; i++) tiles.push({ value: i, label: TILES[i].name });
-        ui.setPickSet(tiles.map((t) => t.value));
-        ui.showPickBanner("点击棋盘格子传送过去");
-        ui.bindPickCancel(() => {
-          if (targetWait) targetWait(null);
-        });
-        ensureScene().framePick?.(tiles.map((t) => t.value));
-        const tile = await new Promise((res) => {
-          targetWait = (v) => {
-            targetWait = null;
-            ui.setPickSet(null);
-            ui.hidePickBanner();
-            paint();
-            res(v);
-          };
-        });
+        const tiles = boardPlaceTiles(state, "teleport");
+        const tile = await askBoardPlace("teleport", tiles, (picked) => picked);
         resolve(tile == null ? null : { playerId: value, tile });
         return;
       }
